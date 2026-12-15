@@ -7,12 +7,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#0f766e" />
   <title>حسابداری گالری پرشین</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=5" />
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <style>
     :root {
       --primary: #0f766e;
@@ -320,255 +317,66 @@
     .header-brand img { width:46px; height:46px; border-radius:10px; object-fit:cover; background:#000; border:1px solid rgba(255,255,255,.35); flex-shrink:0; }
 
   
-    /* Desktop presentation: keep the mobile experience unchanged. */
-    @media (min-width: 720px) {
-      :root {
-        --primary: #087f8c;
-        --primary-dark: #066874;
-        --bg: #edf2f7;
-        --card: #ffffff;
-        --text: #172b3a;
-        --muted: #526579;
-        --border: #cbd5e1;
-        --shadow: 0 3px 12px rgba(15, 35, 55, .08);
-      }
-      body {
-        font-family: Tahoma, "Segoe UI", Arial, sans-serif;
-        font-size: 15px;
-        color: #172b3a;
-        background: #edf2f7;
-        padding-bottom: 28px;
-        line-height: 1.65;
-      }
-      .header {
-        padding: 18px 30px;
-        background: linear-gradient(120deg, #075985, #087f8c);
-      }
-      .header h1 { font-size: 1.55rem; font-weight: 800; }
-      .header .sub { font-size: .95rem; opacity: .96; }
-      .header-brand img { width: 54px; height: 54px; }
-      .nav {
-        position: sticky;
-        top: 0;
-        flex-wrap: wrap;
-        overflow: visible;
-        gap: 9px;
-        padding: 12px 28px;
-        background: #fff;
-        border-bottom: 1px solid #cbd5e1;
-        box-shadow: 0 2px 7px rgba(15, 35, 55, .05);
-      }
-      .nav button {
-        padding: 10px 18px;
-        border: 1px solid #d5dee8;
-        border-radius: 9px;
-        background: #f1f5f9;
-        color: #243b53;
-        font-size: .98rem;
-        font-weight: 700;
-      }
-      .nav button.active {
-        background: #087f8c;
-        border-color: #087f8c;
-        color: #fff;
-        box-shadow: 0 2px 5px rgba(8, 127, 140, .2);
-      }
-      .page {
-        width: min(100% - 56px, 1440px);
-        max-width: 1440px;
-        padding: 26px 0 40px;
-        margin: 0 auto;
-      }
-      .card {
-        border-color: #d5dee8;
-        border-radius: 12px;
-        padding: 20px;
-        margin-bottom: 16px;
-        box-shadow: 0 3px 12px rgba(15, 35, 55, .07);
-      }
-      .section-title { font-size: 1.15rem; font-weight: 800; color: #183b56; }
-      .btn {
-        min-height: 42px;
-        padding: 10px 18px;
-        border-radius: 9px;
-        font-family: inherit;
-        font-size: .98rem;
-        font-weight: 700;
-      }
-      .btn-sm { min-height: 36px; padding: 7px 13px; font-size: .9rem; }
-      .search-box, input, select, textarea {
-        border-color: #b8c6d6;
-        border-radius: 9px;
-        font-family: inherit;
-        font-size: 1rem;
-        color: #172b3a;
-      }
-      input:focus, select:focus, textarea:focus, .search-box:focus {
-        border-color: #087f8c;
-        box-shadow: 0 0 0 3px rgba(8, 127, 140, .12);
-      }
-      label { color: #243b53; font-size: .95rem; font-weight: 700; }
-      .text-muted, .stat-card .label, .inventory-value-card .caption {
-        color: #526579;
-      }
-      .text-muted { font-size: .92rem; }
-      .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-      .stat-card {
-        border-color: #d5dee8;
-        border-radius: 12px;
-        padding: 18px;
-        box-shadow: 0 2px 8px rgba(15, 35, 55, .05);
-      }
-      .stat-card .num { font-size: 1.55rem; }
-      .stat-card .label { font-size: .9rem; font-weight: 700; }
-      .grid-products { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 14px; }
-      .product-tile {
-        border-color: #d5dee8;
-        border-radius: 11px;
-        padding: 16px 12px;
-        min-height: 112px;
-      }
-      .product-tile .name { font-size: .98rem; font-weight: 700; }
-      .product-tile .stock, .product-tile .price { font-size: .88rem; }
-      .list-item { padding: 16px 8px; }
-      .badge { font-size: .82rem; font-weight: 700; }
-      .modal-overlay { align-items: center; padding: 24px; }
-      .modal {
-        width: min(100%, 760px);
-        max-width: 760px;
-        border-radius: 14px;
-        padding: 26px;
-        max-height: 88vh;
-      }
-      .modal h3 { font-size: 1.25rem; }
-      .cart-bar {
-        left: 28px;
-        right: 28px;
-        bottom: 18px;
-        border: 1px solid #cbd5e1;
-        border-radius: 12px;
-        padding: 14px 22px;
-        box-shadow: 0 8px 24px rgba(15, 35, 55, .14);
-      }
-      .toast { bottom: 28px; font-size: .98rem; }
+    /* Desktop workspace based on the approved Gallery Persian layout. Mobile rules above remain unchanged. */
+    @media (min-width:720px) {
+      :root{--primary:#168b83;--primary-dark:#11766f;--bg:#f9fbfd;--card:#fff;--text:#172b3a;--muted:#6b7b8d;--border:#e4eaf0;--shadow:0 8px 26px rgba(27,52,71,.07)}
+      html,body{height:100%;overflow:hidden}
+      body{margin:0;padding:0;min-height:100vh;background:#f9fbfd;color:#172b3a;font:500 14px 'Vazirmatn',Tahoma,sans-serif;line-height:1.7}
+      #appShell{height:100vh;min-height:0}
+      .header{position:fixed;z-index:30;top:0;left:0;right:258px;height:82px;display:flex;align-items:center;padding:12px 30px;background:#fff;color:#172b3a;border-bottom:1px solid #e4eaf0;box-shadow:0 2px 12px rgba(27,52,71,.04)}
+      .header-line{width:100%;display:flex;align-items:center;justify-content:space-between;gap:18px}
+      .header-brand{gap:13px}.header-brand img{width:44px;height:44px;border-radius:13px;border:0}
+      .header h1{color:#172b3a;font-size:18px;font-weight:700}.header .sub{color:#6b7b8d;font-size:11px;opacity:1}
+      .header-lock{background:#f5f8fa;color:#385265;border:1px solid #e1e8ed}
+      #mainNav{position:fixed;z-index:40;top:0;right:0;bottom:0;left:auto;width:258px;height:100vh;min-height:0;overflow-x:hidden;overflow-y:auto;display:flex;flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:3px;padding:20px 15px 24px;margin:0;direction:ltr;background:#173b4b;color:#eaf4f5;border:0;border-radius:0;box-shadow:none}
+      #mainNav>*{direction:rtl}
+      .desktop-brand{display:flex;align-items:center;gap:12px;padding:4px 9px 22px;margin-bottom:10px;border-bottom:1px solid #ffffff20;color:#fff}
+      .desktop-brand img{width:44px;height:44px;object-fit:cover;border-radius:13px}
+      .desktop-brand strong{display:block;font-size:16px;font-weight:700}.desktop-brand small{display:block;color:#a9c5ca;font-size:11px}
+      .desktop-nav-label{padding:14px 12px 6px;color:#8eafb6;font-size:10px;font-weight:600}
+      #mainNav button{display:flex;align-items:center;justify-content:flex-start;flex:0 0 auto;width:100%;min-height:42px;margin:2px 0;padding:9px 13px;border:0;border-radius:10px;background:transparent;color:#d9e8e9;text-align:right;font:600 13px 'Vazirmatn',Tahoma,sans-serif;cursor:pointer;transition:background .16s ease,color .16s ease}
+      #mainNav button:hover{background:#ffffff12;color:#fff}
+      #mainNav button.active{background:#ffffff19;color:#fff;border:0;box-shadow:inset -3px 0 #62cbb7}
+      #mainNav .nav-ico{width:23px;flex:0 0 23px;text-align:center;color:#9bc9c6;font-size:16px;margin-left:8px}
+      #mainNav .nav-group{color:#e2eeee;font-weight:700}
+      #mainNav .nav-chev{margin-right:auto;color:#9db8bd}
+      #mainNav .nav-submenu{display:none;padding:1px 0 5px}
+      #mainNav .nav-submenu.open{display:block}
+      #mainNav .sub-link{min-height:36px;padding:7px 44px 7px 10px;color:#b9d1d3;font-size:12px}
+      #mainNav .sub-link.active{color:#fff;background:#ffffff12;box-shadow:none}
+      .desktop-nav-foot{margin-top:auto;padding:16px 12px 2px;border-top:1px solid #ffffff20;color:#a9c5ca;font-size:10px}
+      .page{display:none;position:absolute;top:82px;right:258px;bottom:0;left:0;width:auto;max-width:none;height:auto;overflow-y:auto;overflow-x:hidden;direction:ltr;padding:25px 30px 42px;margin:0;background:#f9fbfd}
+      .page>*{direction:rtl;max-width:1500px;margin-left:auto;margin-right:auto}
+      .page.active{display:block}
+      .stats{grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:20px}
+      .stat-card{border:1px solid #e4eaf0;border-radius:13px;padding:18px;background:#fff;box-shadow:var(--shadow)}
+      .stat-card .num{font-size:22px;font-weight:700;color:#168b83}.stat-card .label{font-size:12px;color:#6b7b8d;font-weight:600}
+      .card{border:1px solid #e4eaf0;border-radius:14px;padding:20px;background:#fff;box-shadow:var(--shadow);margin-bottom:16px}
+      .section-title{color:#172b3a;font-size:16px;font-weight:700}
+      .btn{min-height:40px;padding:9px 16px;border-radius:9px;font:600 12px 'Vazirmatn',Tahoma,sans-serif}
+      .btn-primary{background:#168b83;color:#fff}.btn-outline{color:#16766f;border-color:#cfe4e1;background:#fff}
+      .search-box,input,select,textarea{border:1px solid #e0e7ed;border-radius:10px;background:#fff;color:#172b3a;font:500 13px 'Vazirmatn',Tahoma,sans-serif}
+      label{color:#344b5c;font-size:12px;font-weight:600}
+      .grid-products{grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:14px}
+      .product-tile{min-height:132px;padding:18px 15px;border:1px solid #e4eaf0;border-radius:13px;background:#fff;box-shadow:0 3px 12px rgba(32,60,74,.035);transition:transform .16s,border-color .16s,box-shadow .16s;cursor:pointer}
+      .product-tile:hover{transform:translateY(-2px);border-color:#9bcfc6;box-shadow:var(--shadow)}
+      .product-tile .name{color:#172b3a;font-size:13px;font-weight:700}.product-tile .stock{color:#6b7b8d;font-size:11px;font-weight:600}.product-tile .price{color:#177f77;font-size:12px;font-weight:700}
+      .list-item,.invoice-item{border-color:#e4eaf0}.text-muted{color:#6b7b8d;font-size:12px;font-weight:500}
+      .modal-overlay{align-items:center;padding:24px}.modal{width:min(680px,calc(100% - 40px));max-width:680px;max-height:88vh;border-radius:17px;padding:24px}
+      .modal h3{font-size:17px;font-weight:700}
+      .cart-bar{left:28px;right:286px;bottom:18px;padding:13px 24px;border:1px solid #e4eaf0;border-radius:12px;box-shadow:0 8px 24px rgba(15,35,55,.14)}
+      .toast{bottom:24px;font:600 12px 'Vazirmatn',Tahoma,sans-serif}
+      .page::-webkit-scrollbar{width:11px}.page::-webkit-scrollbar-thumb{background:#cbd6df;border:3px solid #f9fbfd;border-radius:12px}.page::-webkit-scrollbar-track{background:#edf2f6}
+      #mainNav::-webkit-scrollbar{width:11px}#mainNav::-webkit-scrollbar-thumb{background:#66828d;border:3px solid #173b4b;border-radius:12px}#mainNav::-webkit-scrollbar-track{background:#173b4b}
     }
-
-  
-    
-    /* Approved desktop workspace — visual/layout layer only; app logic remains unchanged. */
-    .desktop-brand, .desktop-nav-label { display:none; }
-    @media (min-width: 900px) {
-      :root {
-        --primary: #168b83;
-        --primary-dark: #11766f;
-        --bg: #f9fbfd;
-        --card: #ffffff;
-        --text: #172b3a;
-        --muted: #6b7b8d;
-        --border: #e4eaf0;
-        --shadow: 0 8px 26px rgba(27,52,71,.07);
-      }
-      html, body { height:100%; overflow:hidden; }
-      body {
-        margin:0; padding:0; min-height:100vh; background:#f9fbfd; color:#172b3a;
-        font:500 14px 'Vazirmatn', Tahoma, sans-serif; line-height:1.7;
-      }
-      #appShell { height:100vh; min-height:0; }
-      .header {
-        position:fixed; z-index:30; top:0; left:0; right:258px; height:88px;
-        display:flex; align-items:center; padding:14px 30px;
-        background:#fff; color:#172b3a; border-bottom:1px solid #e4eaf0;
-        box-shadow:0 2px 12px rgba(27,52,71,.04);
-      }
-      .header-line { width:100%; }
-      .header-brand { gap:13px; }
-      .header-brand img { width:46px; height:46px; border-radius:13px; border:0; }
-      .header h1 { color:#172b3a; font-size:19px; font-weight:700; }
-      .header .sub { color:#6b7b8d; font-size:12px; opacity:1; }
-      .header-lock { background:#f5f8fa; color:#385265; border:1px solid #e1e8ed; }
-      #mainNav {
-        position:fixed; z-index:40; top:0; right:0; bottom:0; left:auto;
-        width:258px; height:100vh; min-height:0; overflow-x:hidden; overflow-y:auto;
-        display:flex; flex-direction:column; flex-wrap:nowrap; align-items:stretch;
-        gap:3px; padding:20px 15px 24px; margin:0;
-        direction:ltr; background:#173b4b; color:#eaf4f5;
-        border:0; border-radius:0; box-shadow:none;
-      }
-      #mainNav > * { direction:rtl; }
-      .desktop-brand {
-        display:flex; align-items:center; gap:12px; padding:4px 9px 22px;
-        margin-bottom:13px; border-bottom:1px solid #ffffff20; color:#fff;
-      }
-      .desktop-brand img { width:44px; height:44px; object-fit:cover; border-radius:13px; }
-      .desktop-brand strong { display:block; font-size:16px; font-weight:700; }
-      .desktop-brand small { display:block; color:#a9c5ca; font-size:11px; }
-      .desktop-nav-label { padding:9px 12px 7px; color:#8eafb6; font-size:10px; font-weight:600; }
-      #mainNav button {
-        display:flex; align-items:center; justify-content:flex-start; flex:0 0 auto;
-        width:100%; min-height:43px; margin:2px 0; padding:10px 13px;
-        border:0; border-radius:10px; background:transparent; color:#d9e8e9;
-        text-align:right; font:600 13px 'Vazirmatn',Tahoma,sans-serif; cursor:pointer;
-        transition:background .16s ease,color .16s ease;
-      }
-      #mainNav button:hover { background:#ffffff12; color:#fff; }
-      #mainNav button.active {
-        background:#ffffff19; color:#fff; border:0;
-        box-shadow:inset -3px 0 #62cbb7;
-      }
-      .page {
-        display:none; position:absolute; top:88px; right:258px; bottom:0; left:0;
-        width:auto; max-width:none; height:auto; overflow-y:auto; overflow-x:hidden;
-        direction:ltr; padding:26px 30px 44px; margin:0;
-        background:#f9fbfd;
-      }
-      .page > * { direction:rtl; }
-      .page.active { display:block; }
-      .page > * { max-width:1500px; margin-left:auto; margin-right:auto; }
-      .stats { grid-template-columns:repeat(4,minmax(0,1fr)); gap:13px; margin-bottom:22px; }
-      .stat-card { border:1px solid #e4eaf0; border-radius:13px; padding:17px; box-shadow:var(--shadow); }
-      .stat-card .num { font-size:21px; font-weight:700; color:#168b83; }
-      .stat-card .label { font-size:12px; color:#6b7b8d; font-weight:600; }
-      .card { border:1px solid #e4eaf0; border-radius:14px; padding:19px; box-shadow:var(--shadow); }
-      .section-title { color:#172b3a; font-size:16px; font-weight:700; }
-      .btn { min-height:40px; padding:9px 16px; border-radius:9px; font:600 12px 'Vazirmatn',Tahoma,sans-serif; }
-      .btn-primary { background:#168b83; color:#fff; }
-      .btn-outline { color:#16766f; border-color:#cfe4e1; background:#fff; }
-      .search-box, input, select, textarea {
-        border:1px solid #e0e7ed; border-radius:10px; background:#fff;
-        color:#172b3a; font:500 13px 'Vazirmatn',Tahoma,sans-serif;
-      }
-      label { color:#344b5c; font-size:12px; font-weight:600; }
-      .grid-products { grid-template-columns:repeat(auto-fill,minmax(165px,1fr)); gap:13px; }
-      .product-tile {
-        min-height:112px; padding:17px 13px; border:1px solid #e4eaf0; border-radius:13px;
-        background:#fff; box-shadow:0 3px 12px rgba(32,60,74,.035);
-        transition:transform .16s,border-color .16s,box-shadow .16s;
-      }
-      .product-tile:hover { transform:translateY(-2px); border-color:#9bcfc6; box-shadow:var(--shadow); }
-      .product-tile .name { color:#172b3a; font-size:13px; font-weight:700; }
-      .product-tile .stock { color:#6b7b8d; font-size:11px; font-weight:600; }
-      .product-tile .price { color:#177f77; font-size:12px; font-weight:700; }
-      .list-item, .invoice-item { border-color:#e4eaf0; }
-      .text-muted { color:#6b7b8d; font-size:12px; font-weight:500; }
-      .modal-overlay { align-items:center; }
-      .modal { width:min(620px,calc(100% - 40px)); max-width:620px; border-radius:17px; padding:24px; }
-      .modal h3 { font-size:17px; font-weight:700; }
-      .cart-bar { right:258px; padding:13px 30px; border-color:#e4eaf0; }
-      .toast { bottom:24px; font:600 12px 'Vazirmatn',Tahoma,sans-serif; }
-      .page::-webkit-scrollbar { width:11px; }
-      .page::-webkit-scrollbar-thumb { background:#cbd6df; border:3px solid #f9fbfd; border-radius:12px; }
-      .page::-webkit-scrollbar-track { background:#edf2f6; }
-      #mainNav::-webkit-scrollbar { width:11px; }
-      #mainNav::-webkit-scrollbar-thumb { background:#66828d; border:3px solid #173b4b; border-radius:12px; }
-      #mainNav::-webkit-scrollbar-track { background:#173b4b; }
+    @media (min-width:720px) and (max-width:1100px){
+      .header{right:220px}#mainNav{width:220px}.page{right:220px;padding-left:22px;padding-right:22px}.cart-bar{right:248px}
     }
-    @media (min-width:720px) and (max-width:1100px) {
-      .header { right:220px; }
-      #mainNav { width:220px; }
-      .page { right:220px; padding-left:22px; padding-right:22px; }
-      .cart-bar { right:220px; }
+    @media (max-width:719px){
+      #mainNav .desktop-brand,#mainNav .desktop-nav-label,#mainNav .nav-group,#mainNav .desktop-nav-foot{display:none}
+      #mainNav .nav-submenu{display:contents}
+      #mainNav .nav-link{display:flex}
     }
-
   </style>
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=5" />
 </head>
@@ -602,21 +410,27 @@
     </div>
   </div>
 
-  <div class="nav" id="mainNav">
+  <nav class="nav" id="mainNav" aria-label="منوی اصلی">
     <div class="desktop-brand"><img src="icon-192.png?v=5" alt=""><div><strong>حساب من ۲۱</strong><small>Gallery Persian</small></div></div>
     <div class="desktop-nav-label">فضای کاری</div>
-    <button class="active" data-page="dashboard">خانه</button>
-    <button data-page="products">کالاها</button>
-    <button data-page="sale">فروش</button>
-    <button data-page="purchase">خرید</button>
-    <button data-page="parties">طرف‌حساب</button>
-    <button data-page="checks">چک‌ها</button>
-    <button data-page="payments">اسناد پرداختی</button>
-    <button data-page="staff">فروشنده‌ها</button>
-    <button data-page="reports">گزارش</button>
-    <button data-page="backup">بک‌آپ</button>
-    <button data-page="about">درباره برنامه</button>
-  </div>
+    <button class="nav-link active" data-page="dashboard"><span class="nav-ico">⌂</span>داشبورد</button>
+    <button class="nav-group" type="button" aria-expanded="true"><span class="nav-ico">▦</span>انبار و کالاها<span class="nav-chev">⌄</span></button>
+    <div class="nav-submenu open"><button class="nav-link sub-link" data-page="products">موجودی و مدیریت کالا</button></div>
+    <button class="nav-group" type="button" aria-expanded="true"><span class="nav-ico">▤</span>فاکتورها<span class="nav-chev">⌄</span></button>
+    <div class="nav-submenu open">
+      <button class="nav-link sub-link" data-page="sale">ثبت فاکتور فروش</button>
+      <button class="nav-link sub-link" data-page="purchase">ثبت فاکتور خرید</button>
+    </div>
+    <button class="nav-link" data-page="parties"><span class="nav-ico">♙</span>طرف‌حساب‌ها</button>
+    <button class="nav-link" data-page="checks"><span class="nav-ico">▣</span>چک‌ها</button>
+    <button class="nav-link" data-page="payments"><span class="nav-ico">⇄</span>اسناد پرداختی</button>
+    <button class="nav-link" data-page="reports"><span class="nav-ico">▥</span>گزارش‌ها</button>
+    <div class="desktop-nav-label">مدیریت</div>
+    <button class="nav-link" data-page="staff"><span class="nav-ico">♧</span>فروشنده‌ها</button>
+    <button class="nav-link" data-page="backup"><span class="nav-ico">◷</span>پشتیبان‌گیری</button>
+    <button class="nav-link" data-page="about"><span class="nav-ico">ⓘ</span>درباره برنامه</button>
+    <div class="desktop-nav-foot">نسخه ۲۱ · Gallery Persian</div>
+  </nav>
 
   <!-- Dashboard -->
   <div class="page active" id="page-dashboard">
@@ -1177,7 +991,15 @@
     }
 
     document.getElementById('mainNav').addEventListener('click', (e) => {
-      if (e.target.tagName === 'BUTTON') showPage(e.target.dataset.page);
+      const group = e.target.closest('.nav-group');
+      if (group) {
+        const submenu = group.nextElementSibling;
+        const isOpen = submenu.classList.toggle('open');
+        group.setAttribute('aria-expanded', String(isOpen));
+        return;
+      }
+      const pageButton = e.target.closest('button[data-page]');
+      if (pageButton) showPage(pageButton.dataset.page);
     });
 
     // ========== Load Data ==========
