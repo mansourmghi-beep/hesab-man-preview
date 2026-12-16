@@ -188,3 +188,16 @@ test('rejects invalid period report boundaries', () => {
     startDate: '1405/02/01', endDate: '1405/01/01'
   }), /invalid_report_period/);
 });
+
+
+test('includes sale refunds as outflows and purchase-return receipts as inflows', () => {
+  const result = calculateCashFlow({
+    events: [
+      { id: 'SR', date: '1405/01/01', type: 'sale_refund', amount: 150, status: 'cleared' },
+      { id: 'PR', date: '1405/01/01', type: 'purchase_return_receipt', amount: 250, status: 'cleared' }
+    ]
+  });
+  assert.equal(result.inflows, 250);
+  assert.equal(result.outflows, 150);
+  assert.equal(result.netCashFlow, 100);
+});
