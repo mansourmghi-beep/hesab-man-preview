@@ -425,3 +425,14 @@ test('mobile cloud return snapshot maps each original line using its matching in
   assert.match(mobile, /quantity:original\.items\[index\]\.qty/);
   assert.match(mobile, /finalAmount:original\.items\[index\]\.finalAmount/);
 });
+
+test('desktop exposes payment history and manager-protected check status screens', async () => {
+  const controller = await read(fileURLToPath(new URL('../desktop/app.js', import.meta.url)));
+  assert.match(controller, /async function renderDesktopPaymentsPage/);
+  assert.match(controller, /async function renderDesktopChecksPage/);
+  assert.match(controller, /core\(\)\.listChecks\(context\(\)\)/);
+  assert.match(controller, /core\(\)\.transitionCheckStatus\(context\(\)/);
+  assert.match(controller, /if \(name === 'اسناد پرداختی'\)/);
+  assert.match(controller, /if \(name === 'چک‌ها'\)/);
+  assert.match(controller, /if\(!navigator\.onLine\)return notice/);
+});
