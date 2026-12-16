@@ -83,6 +83,7 @@ function setPage(name,el){document.getElementById('pageTitle').textContent=name;
 function openProduct(name,emoji,price,stock,cat){document.getElementById('pName').textContent=name;document.getElementById('pEmoji').textContent=emoji;document.getElementById('pPrice').textContent=price+' تومان';document.getElementById('pMeta').textContent=cat+' · موجودی: '+stock;document.getElementById('overlay').classList.add('show')}
 function closeProduct(){document.getElementById('overlay').classList.remove('show')}
 </script>
+<script>
 let desktopAuthMode = 'signin';
 let desktopAuthBusy = false;
 function setDesktopAuthMessage(message, isError=false) {
@@ -158,6 +159,7 @@ async function lockDesktopAuth(){
 if(globalThis.HesabManAuth) beginDesktopAuth();
 else document.addEventListener('hesabman:auth-ready',beginDesktopAuth,{once:true});
 
+</script>
 <script type="module" src="../shared/core-bridge.js"></script>
 <script type="module" src="../shared/supabase-auth-bridge.js"></script>
 <script type="module" src="app.js"></script>
