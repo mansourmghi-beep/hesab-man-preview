@@ -173,6 +173,7 @@ async function renderDesktopLivePage(name) {
   if (name === 'اسناد پرداختی') { await renderDesktopPaymentsPage(); return; }
   if (name === 'چک‌ها') { await renderDesktopChecksPage(); return; }
   if (name === 'گزارش خرید') { await renderDesktopPurchaseReport(); return; }
+  if (name === 'پشتیبان‌گیری') { await renderDesktopBackupPage(); return; }
   if (name === 'گزارش فروش') {
     host.innerHTML = '<section class="panel"><h3>گزارش سود فروش</h3><p class="desktop-muted">فقط فاکتورهای فروش تسویه‌شده در سود قطعی محاسبه می‌شوند.</p><div class="desktop-toolbar"><input id="desktopLiveReportFrom" placeholder="از تاریخ شمسی · ۱۴۰۵/۰۱/۰۱"><input id="desktopLiveReportTo" placeholder="تا تاریخ شمسی · ۱۴۰۵/۱۲/۲۹"><button class="btn primary" id="desktopLiveReportRun">دریافت گزارش</button></div><div id="desktopLiveReportResult"></div></section>';
     document.getElementById('desktopLiveReportRun').addEventListener('click', loadDesktopLiveSalesReport);
@@ -189,13 +190,62 @@ async function renderDesktopLivePage(name) {
     'چک‌ها':'ثبت و پیگیری چک‌ها با وضعیت وصول در مرحله بعد متصل می‌شود.',
     'گزارش خرید':'گزارش خرید و مانده تأمین‌کنندگان در مرحله بعد متصل می‌شود.',
     'فروشنده‌ها':'مدیریت کارکنان، تعهد حقوق و پرداخت واقعی در مرحله بعد متصل می‌شود.',
-    'پشتیبان‌گیری':'پشتیبان‌گیری و بازیابی اتمیک پس از اتصال صفحات اصلی فعال می‌شود.',
+    'پشتیبان‌گیری':'پشتیبان‌گیری و بازیابی امن اطلاعات همین فروشگاه.'
     'تنظیمات':'تنظیمات فروشگاه و تنظیمات محرمانه محلی در مرحله بعد تکمیل می‌شود.'
   };
   host.innerHTML = '<section class="panel"><h3>' + esc(name) + '</h3><p class="desktop-muted">' + esc(descriptions[name] || 'این بخش در حال آماده‌سازی است.') + '</p></section>';
 }
 
 
+
+async function renderDesktopBackupPage() {
+  const host=document.getElementById('desktopPageContent');
+  host.innerHTML=[
+    '<section class="panel"><h3>پشتیبان‌گیری و بازیابی</h3>',
+    '<p class="desktop-muted">فایل پشتیبان شامل اطلاعات محلی، فاکتورها، پرداخت‌ها، چک‌ها و عملیات همگام‌نشده همین فروشگاه است. این کار بدون اینترنت هم انجام می‌شود.</p>',
+    '<div class="desktop-actions"><button class="btn primary" id="desktopCreateBackup">ساخت فایل پشتیبان</button><button class="btn" id="desktopChooseBackup">انتخاب فایل برای بازیابی</button><input id="desktopBackupFile" type="file" accept=".json,application/json" hidden></div>',
+    '<div id="desktopBackupStatus" class="desktop-muted" aria-live="polite">بازیابی ابتدا بررسی می‌شود؛ هیچ اطلاعات موجودی بدون تأیید جایگزین نخواهد شد.</div>',
+    '<div id="desktopBackupPreview"></div></section>'
+  ].join('');
+  const status=document.getElementById('desktopBackupStatus');
+  const preview=document.getElementById('desktopBackupPreview');
+  document.getElementById('desktopCreateBackup').onclick=async function(){
+    const button=this;button.disabled=true;status.textContent='در حال آماده‌سازی پشتیبان...';
+    try{
+      const json=await core().createLocalBackup({context:context()});
+      const blob=new Blob([json],{type:'application/json;charset=utf-8'});
+      const url=URL.createObjectURL(blob);
+      const link=document.createElement('a');
+      link.href=url;link.download='hesab-man-backup-'+new Date().toISOString().slice(0,10)+'.json';
+      document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
+      status.textContent='فایل پشتیبان با موفقیت ساخته شد. آن را در محل امن نگهداری کنید.';
+    }catch(error){status.textContent='ساخت پشتیبان انجام نشد: '+(error.message||'خطای نامشخص');}
+    finally{button.disabled=false;}
+  };
+  const fileInput=document.getElementById('desktopBackupFile');
+  document.getElementById('desktopChooseBackup').onclick=function(){fileInput.click();};
+  fileInput.onchange=async function(){
+    const file=fileInput.files&&fileInput.files[0];if(!file)return;
+    preview.innerHTML='';status.textContent='در حال بررسی فایل پشتیبان...';
+    try{
+      const text=await file.text();
+      const plan=await core().previewLocalBackup(text,{context:context()});
+      if(plan.conflicts.length){
+        status.textContent='بازیابی متوقف شد؛ '+money(plan.conflicts.length)+' تعارض وجود دارد و هیچ داده‌ای تغییر نکرده است.';
+        preview.innerHTML='<div class="desktop-muted">'+plan.conflicts.slice(0,8).map(function(item){return esc(item.storeName)+' · '+esc(item.key);}).join('<br>')+'</div>';
+        return;
+      }
+      preview.innerHTML='<div class="desktop-muted">داده جدید برای افزودن: '+money(plan.additions)+' · به‌روزرسانی cursor: '+money(plan.cursorUpdates)+' · رکوردهای یکسان: '+money(plan.identical)+' · تنظیمات اختصاصی دستگاه که حفظ می‌شوند: '+money(plan.skippedDeviceMetadata)+'</div>';
+      status.textContent='فایل معتبر است و با اطلاعات موجود تعارض ندارد.';
+      if(!window.confirm('این اطلاعات به‌صورت ادغام غیرمخرب اضافه شود؟ داده‌های موجود جایگزین یا حذف نمی‌شوند.'))return;
+      const result=await core().restoreLocalBackup(text,{context:context()});
+      status.textContent='بازیابی انجام شد؛ '+money(result.added)+' رکورد اضافه و '+money(result.cursorUpdates)+' نشانگر همگام‌سازی به‌روزرسانی شد.';
+      await renderDesktopLivePage('پشتیبان‌گیری');
+    }catch(error){
+      status.textContent='بازیابی انجام نشد: '+(error.code||error.message||'خطای نامشخص')+'؛ داده‌های موجود حفظ شدند.';
+    }finally{fileInput.value='';}
+  };
+}
 
 async function reverseDesktopPayment(paymentId) {
   const reason=window.prompt('علت برگشت پرداخت را بنویسید (حداکثر ۵۰۰ حرف):');
