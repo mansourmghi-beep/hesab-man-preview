@@ -84,7 +84,7 @@ function dayNumberToJalali(jdn) {
 }
 export function gregorianToJalali(value) {
   const text=normalizeDigits(typeof value==='string'?value:value instanceof Date?value.toISOString().slice(0,10):'').trim();
-  const match=/^(\\d{4})-(\\d{1,2})-(\\d{1,2})$/.exec(text);
+  const match=/^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(text);
   if(!match)throw new TypeError('invalid_gregorian_date_format');
   const year=Number(match[1]),month=Number(match[2]),day=Number(match[3]);
   const check=new Date(Date.UTC(year,month-1,day));
