@@ -1,0 +1,276 @@
+/**
+ * Supabase sync transport for the offline command queue.
+ *
+ * Uses only public RPC wrappers and authenticated user sessions. Remote pull
+ * pages are acknowledged only after the caller has durably applied them.
+ */
+import {
+  listSyncCommands,
+  markSyncCommandSending,
+  acknowledgeSyncCommand,
+  recordSyncConflict,
+  markSyncCommandFailed,
+  getSyncCursor,
+  saveSyncCursor
+} from './sync-queue.js';
+
+const SUPPORTED_ENTITIES = new Set([
+  'products',
+  'suppliers',
+  'staff',
+  'store_expenses',
+  'invoices',
+  'invoice_items',
+  'payment_commands',
+  'independent_payment_commands',
+  'stock_commands'
+]);
+const MANAGER_ROLES = new Set(['owner', 'admin', 'manager']);
+const COMMAND_ROLES = new Set(['owner', 'admin', 'manager', 'cashier']);
+
+function required(value, field) {
+  if (typeof value !== 'string' || !value.trim()) throw new TypeError(field + '_required');
+  return value.trim();
+}
+
+function sameId(left, right) {
+  return String(left || '').toLowerCase() === String(right || '').toLowerCase();
+}
+
+export function toSupabaseSyncChange(command, context) {
+  if (!command || typeof command !== 'object') throw new TypeError('sync_command_required');
+  const storeId = required(context?.storeId, 'context_store_id');
+  const deviceId = required(context?.deviceId, 'context_device_id');
+  const userId = required(context?.userId, 'context_user_id');
+  if (!sameId(command.storeId, storeId)) throw new Error('sync_command_store_mismatch');
+  if (!sameId(command.deviceId, deviceId)) throw new Error('sync_command_device_mismatch');
+  if (!sameId(command.actorId, userId)) throw new Error('sync_command_actor_mismatch');
+  if (!SUPPORTED_ENTITIES.has(command.entityType)) throw new TypeError('unsupported_sync_entity');
+  if (!['insert', 'update', 'delete'].includes(command.operation)) throw new TypeError('invalid_sync_operation');
+  if (!command.payload || typeof command.payload !== 'object' || Array.isArray(command.payload)) {
+    throw new TypeError('sync_payload_must_be_object');
+  }
+  if (!sameId(command.payload.id, command.entityId) ||
+      !sameId(command.payload.store_id, storeId)) {
+    throw new Error('sync_payload_identity_mismatch');
+  }
+  if (['stock_commands', 'payment_commands', 'independent_payment_commands'].includes(command.entityType) &&
+      (command.operation !== 'insert' || command.baseRevision !== 0)) {
+    throw new Error('command_entity_must_be_insert_with_zero_revision');
+  }
+  if (command.entityType === 'stock_commands' && !sameId(command.entityId, command.commandId)) {
+    throw new Error('stock_command_id_must_match_idempotency_key');
+  }
+  return Object.freeze({
+    entity_table: command.entityType,
+    entity_id: command.entityId,
+    operation: command.operation,
+    idempotency_key: command.commandId,
+    base_revision: command.baseRevision,
+    payload: command.payload
+  });
+}
+
+function assertContext(context) {
+  required(context?.storeId, 'context_store_id');
+  required(context?.deviceId, 'context_device_id');
+  required(context?.userId, 'context_user_id');
+  if (!COMMAND_ROLES.has(context.role)) throw new Error('store_role_cannot_sync_commands');
+}
+
+async function pushBatch({ supabase, context, commands, queue, queueOptions, processInbox }) {
+  const changes = commands.map(command => toSupabaseSyncChange(command, context));
+  for (const command of commands) {
+    await queue.markSyncCommandSending(command.commandId, queueOptions);
+  }
+
+  const { data: received, error: receiveError } = await supabase.rpc('receive_sync_batch', {
+    p_store_id: context.storeId,
+    p_device_id: context.deviceId,
+    p_changes: changes
+  });
+  if (receiveError) throw receiveError;
+
+  let processed = null;
+  if (processInbox && MANAGER_ROLES.has(context.role)) {
+    const { data, error } = await supabase.rpc('process_sync_inbox_batch', {
+      p_store_id: context.storeId,
+      p_limit: Math.min(100, Math.max(commands.length, 1))
+    });
+    if (error) throw error;
+    processed = data;
+  }
+
+  const commandIds = commands.map(command => command.commandId);
+  const { data: inboxRows, error: inboxError } = await supabase
+    .from('sync_inbox')
+    .select('id, idempotency_key, status, result')
+    .eq('store_id', context.storeId)
+    .eq('device_id', context.deviceId)
+    .in('idempotency_key', commandIds);
+  if (inboxError) throw inboxError;
+
+  const inbox = inboxRows || [];
+  const conflicted = inbox.filter(row => row.status === 'conflict');
+  let conflictRows = [];
+  if (conflicted.length) {
+    const { data, error } = await supabase
+      .from('sync_conflicts')
+      .select('id, inbox_id, entity_table, entity_id, base_revision, server_revision, client_payload, server_payload, status')
+      .in('inbox_id', conflicted.map(row => row.id));
+    if (error) throw error;
+    conflictRows = data || [];
+  }
+
+  const commandById = new Map(commands.map(command => [command.commandId, command]));
+  const inboxByKey = new Map(inbox.map(row => [row.idempotency_key, row]));
+  const conflictByInbox = new Map(conflictRows.map(row => [row.inbox_id, row]));
+  const outcomes = [];
+
+  for (const command of commands) {
+    const row = inboxByKey.get(command.commandId);
+    if (!row) {
+      outcomes.push({ commandId: command.commandId, status: 'unconfirmed' });
+      continue;
+    }
+    if (row.status === 'applied') {
+      await queue.acknowledgeSyncCommand(command.commandId, queueOptions);
+      outcomes.push({ commandId: command.commandId, status: 'applied' });
+    } else if (row.status === 'conflict') {
+      const conflict = conflictByInbox.get(row.id);
+      if (conflict) {
+        await queue.recordSyncConflict(command.commandId, {
+          conflictId: conflict.id,
+          entityTable: conflict.entity_table,
+          entityId: conflict.entity_id,
+          baseRevision: conflict.base_revision,
+          serverRevision: conflict.server_revision,
+          clientPayload: conflict.client_payload,
+          serverPayload: conflict.server_payload,
+          status: conflict.status
+        }, queueOptions);
+      }
+      outcomes.push({ commandId: command.commandId, status: 'conflict', conflictId: conflict?.id || null });
+    } else if (row.status === 'rejected') {
+      await queue.markSyncCommandFailed(command.commandId, row.result?.reason || row.result?.error_code || 'server_rejected', queueOptions);
+      outcomes.push({ commandId: command.commandId, status: 'rejected' });
+    } else {
+      outcomes.push({ commandId: command.commandId, status: row.status || 'queued' });
+    }
+  }
+
+  return Object.freeze({
+    received: received?.received ?? commands.length,
+    conflicts: received?.conflicts ?? conflicted.length,
+    processed,
+    outcomes: Object.freeze(outcomes)
+  });
+}
+
+async function pullPages({ supabase, context, applyRemoteChanges, queue, queueOptions, maxPages, pageSize }) {
+  if (typeof applyRemoteChanges !== 'function') {
+    throw new TypeError('durable_remote_change_applier_required');
+  }
+  const saved = await queue.getSyncCursor(context.storeId, queueOptions);
+  let cursor = Number(saved?.cursor ?? 0);
+  if (!Number.isSafeInteger(cursor) || cursor < 0) throw new Error('invalid_local_sync_cursor');
+
+  let pageCount = 0;
+  let changeCount = 0;
+  let hasMore = true;
+
+  while (hasMore && pageCount < maxPages) {
+    const { data: page, error } = await supabase.rpc('pull_device_sync_page', {
+      p_store_id: context.storeId,
+      p_device_id: context.deviceId,
+      p_after_revision: cursor,
+      p_limit: pageSize
+    });
+    if (error) throw error;
+    if (!page || !Array.isArray(page.changes) || !Number.isSafeInteger(Number(page.next_revision))) {
+      throw new Error('invalid_sync_page_response');
+    }
+
+    if (page.changes.length) {
+      await applyRemoteChanges(page.changes, context);
+      changeCount += page.changes.length;
+    }
+
+    const nextRevision = Number(page.next_revision);
+    if (nextRevision < cursor) throw new Error('server_sync_cursor_moved_backwards');
+
+    const { error: ackError } = await supabase.rpc('ack_device_sync', {
+      p_store_id: context.storeId,
+      p_device_id: context.deviceId,
+      p_last_revision: nextRevision
+    });
+    if (ackError) throw ackError;
+
+    await queue.saveSyncCursor(context.storeId, nextRevision, queueOptions);
+    cursor = nextRevision;
+    pageCount += 1;
+    hasMore = page.has_more === true;
+  }
+
+  return Object.freeze({ cursor, pageCount, changeCount, hasMore });
+}
+
+export async function syncWithSupabase({
+  supabase,
+  context,
+  applyRemoteChanges,
+  queue = {
+    listSyncCommands,
+    markSyncCommandSending,
+    acknowledgeSyncCommand,
+    recordSyncConflict,
+    markSyncCommandFailed,
+    getSyncCursor,
+    saveSyncCursor
+  },
+  db,
+  batchSize = 50,
+  maxPullPages = 5,
+  pageSize = 500,
+  processInbox = true
+} = {}) {
+  if (!supabase?.rpc || !supabase?.from) throw new TypeError('supabase_client_required');
+  assertContext(context);
+  if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 100) throw new RangeError('invalid_sync_batch_size');
+  if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 1000) throw new RangeError('invalid_sync_page_size');
+  if (!Number.isInteger(maxPullPages) || maxPullPages < 1 || maxPullPages > 50) throw new RangeError('invalid_max_pull_pages');
+
+  const queueOptions = db ? { db } : {};
+  const pending = await queue.listSyncCommands({
+    storeId: context.storeId,
+    statuses: ['pending', 'sending']
+  }, queueOptions);
+
+  const pushes = [];
+  for (let offset = 0; offset < pending.length; offset += batchSize) {
+    pushes.push(await pushBatch({
+      supabase,
+      context,
+      commands: pending.slice(offset, offset + batchSize),
+      queue,
+      queueOptions,
+      processInbox
+    }));
+  }
+
+  const pull = await pullPages({
+    supabase,
+    context,
+    applyRemoteChanges,
+    queue,
+    queueOptions,
+    maxPages: maxPullPages,
+    pageSize
+  });
+
+  return Object.freeze({
+    pushedCommands: pending.length,
+    pushBatches: Object.freeze(pushes),
+    pull
+  });
+}
