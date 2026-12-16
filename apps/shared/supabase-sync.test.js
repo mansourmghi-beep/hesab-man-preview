@@ -34,6 +34,7 @@ function queueMock(commands = [command], cursor = 0) {
   return {
     calls,
     async listSyncCommands() { return commands; },
+    async getLocalEntity() { return { payload: { status: 'posted' } }; },
     async markSyncCommandSending(id) { calls.push(['sending', id]); },
     async acknowledgeSyncCommand(id) { calls.push(['ack-command', id]); },
     async recordSyncConflict(id, conflict) { calls.push(['conflict', id, conflict]); },
@@ -263,4 +264,57 @@ test('staff personal expense commands are sent through the dedicated inbox proce
   assert.equal(envelope.entity_table, 'staff_personal_expense_commands');
   assert.equal(envelope.operation, 'insert');
   assert.equal(envelope.base_revision, 0);
+});
+
+
+test('defers invoice payment commands while their invoice is still a draft', async () => {
+  const payment = {
+    ...command,
+    commandId: '7a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+    entityType: 'payment_commands',
+    entityId: '8a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+    payload: {
+      id: '8a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+      store_id: context.storeId,
+      invoice_id: '9a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+      payment_kind: 'receipt',
+      method: 'cash',
+      amount_toman: 1000,
+      paid_at: '2026-12-16T00:00:00.000Z',
+      is_cleared: true
+    }
+  };
+  const queue = queueMock([payment]);
+  queue.getLocalEntity = async () => ({ payload: { status: 'draft' } });
+  const supabase = fakeSupabase();
+  const result = await syncWithSupabase({ supabase, context, queue, applyRemoteChanges: async () => {} });
+  assert.equal(result.deferredInvoicePaymentCommands, 1);
+  assert.equal(supabase.calls.some(([name]) => name === 'receive_sync_batch'), false);
+});
+
+test('releases invoice payment commands after the invoice is posted', async () => {
+  const payment = {
+    ...command,
+    commandId: 'aa3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+    entityType: 'payment_commands',
+    entityId: 'ba3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+    payload: {
+      id: 'ba3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+      store_id: context.storeId,
+      invoice_id: 'ca3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+      payment_kind: 'receipt',
+      method: 'cash',
+      amount_toman: 1000,
+      paid_at: '2026-12-16T00:00:00.000Z',
+      is_cleared: true
+    }
+  };
+  const queue = queueMock([payment]);
+  queue.getLocalEntity = async () => ({ payload: { status: 'posted' } });
+  const supabase = fakeSupabase();
+  const result = await syncWithSupabase({ supabase, context, queue, applyRemoteChanges: async () => {} });
+  const receive = supabase.calls.find(([name]) => name === 'receive_sync_batch');
+  assert.equal(result.deferredInvoicePaymentCommands, 0);
+  assert.equal(receive[1].p_changes.length, 1);
+  assert.equal(receive[1].p_changes[0].entity_table, 'payment_commands');
 });
