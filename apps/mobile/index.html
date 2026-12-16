@@ -932,8 +932,13 @@
             conflicts.createIndex('by_entity', ['storeId', 'entityTable', 'entityId'], { unique: false });
           }
         };
-        req.onsuccess = (e) => { db = e.target.result; resolve(db); };
+        req.onsuccess = (e) => {
+          db = e.target.result;
+          db.onversionchange = () => { db.close(); db = null; };
+          resolve(db);
+        };
         req.onerror = (e) => reject(e.target.error);
+        req.onblocked = () => reject(new Error('database_upgrade_blocked_close_old_tabs'));
       });
     }
 
