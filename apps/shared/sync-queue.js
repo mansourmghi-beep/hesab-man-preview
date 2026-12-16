@@ -1,0 +1,266 @@
+/**
+ * حساب من ۲۱ – durable offline command queue.
+ *
+ * This database is deliberately separate from the legacy HesabManDB v4.
+ * It stores only sync envelopes/cursors/conflicts; it does not migrate or
+ * rewrite existing accounting records.
+ */
+
+export const SYNC_DB_NAME = 'HesabManCoreStagingDB';
+export const SYNC_DB_VERSION = 1;
+
+const OPERATIONS = new Set(['create', 'update', 'cancel', 'reverse']);
+const COMMAND_STATES = new Set(['pending', 'sending', 'acknowledged', 'conflict', 'failed']);
+
+function requiredString(value, field) {
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new TypeError(field + '_required');
+  }
+  return value.trim();
+}
+
+function safeJson(value, seen = new Set()) {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new TypeError('payload_numbers_must_be_finite');
+    return value;
+  }
+  if (Array.isArray(value)) {
+    if (seen.has(value)) throw new TypeError('payload_must_not_be_circular');
+    seen.add(value);
+    const result = value.map(item => safeJson(item, seen));
+    seen.delete(value);
+    return result;
+  }
+  if (typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+    if (seen.has(value)) throw new TypeError('payload_must_not_be_circular');
+    seen.add(value);
+    const result = {};
+    for (const key of Object.keys(value).sort()) {
+      if (value[key] === undefined) throw new TypeError('payload_undefined_not_allowed');
+      result[key] = safeJson(value[key], seen);
+    }
+    seen.delete(value);
+    return result;
+  }
+  throw new TypeError('payload_must_be_json_compatible');
+}
+
+export function canonicalizePayload(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new TypeError('command_payload_must_be_object');
+  }
+  return JSON.stringify(safeJson(payload));
+}
+
+export function createSyncCommand(input = {}) {
+  const command = {
+    commandId: requiredString(input.commandId, 'command_id'),
+    storeId: requiredString(input.storeId, 'store_id'),
+    deviceId: requiredString(input.deviceId, 'device_id'),
+    actorId: requiredString(input.actorId, 'actor_id'),
+    entityType: requiredString(input.entityType, 'entity_type'),
+    entityId: requiredString(input.entityId, 'entity_id'),
+    operation: input.operation,
+    baseRevision: input.baseRevision,
+    createdAt: input.createdAt ?? new Date().toISOString(),
+    schemaVersion: input.schemaVersion ?? 1,
+    payload: safeJson(input.payload)
+  };
+  validateSyncCommand(command);
+  return Object.freeze({ ...command, status: 'pending', attempts: 0 });
+}
+
+export function validateSyncCommand(command) {
+  if (!command || typeof command !== 'object') throw new TypeError('sync_command_required');
+  for (const [field, value] of [
+    ['command_id', command.commandId],
+    ['store_id', command.storeId],
+    ['device_id', command.deviceId],
+    ['actor_id', command.actorId],
+    ['entity_type', command.entityType],
+    ['entity_id', command.entityId]
+  ]) requiredString(value, field);
+
+  if (!OPERATIONS.has(command.operation)) throw new TypeError('invalid_sync_operation');
+  if (!Number.isSafeInteger(command.baseRevision) || command.baseRevision < 0) {
+    throw new RangeError('invalid_base_revision');
+  }
+  if (!Number.isSafeInteger(command.schemaVersion) || command.schemaVersion < 1) {
+    throw new RangeError('invalid_schema_version');
+  }
+  if (!Number.isFinite(Date.parse(command.createdAt))) throw new TypeError('invalid_command_created_at');
+  canonicalizePayload(command.payload);
+  if (command.status !== undefined && !COMMAND_STATES.has(command.status)) {
+    throw new TypeError('invalid_sync_command_status');
+  }
+  return true;
+}
+
+function requestResult(request) {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error('indexeddb_request_failed'));
+  });
+}
+
+function transactionResult(transaction) {
+  return new Promise((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error || new Error('indexeddb_transaction_aborted'));
+    transaction.onerror = () => reject(transaction.error || new Error('indexeddb_transaction_failed'));
+  });
+}
+
+export function openSyncDatabase(factory = globalThis.indexedDB) {
+  if (!factory?.open) return Promise.reject(new Error('indexeddb_unavailable'));
+  return new Promise((resolve, reject) => {
+    const request = factory.open(SYNC_DB_NAME, SYNC_DB_VERSION);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains('sync_commands')) {
+        const commands = db.createObjectStore('sync_commands', { keyPath: 'commandId' });
+        commands.createIndex('by_store', 'storeId', { unique: false });
+        commands.createIndex('by_status', 'status', { unique: false });
+        commands.createIndex('by_created_at', 'createdAt', { unique: false });
+      }
+      if (!db.objectStoreNames.contains('sync_cursors')) {
+        db.createObjectStore('sync_cursors', { keyPath: 'storeId' });
+      }
+      if (!db.objectStoreNames.contains('sync_conflicts')) {
+        const conflicts = db.createObjectStore('sync_conflicts', { keyPath: 'conflictId' });
+        conflicts.createIndex('by_command', 'commandId', { unique: false });
+        conflicts.createIndex('by_store', 'storeId', { unique: false });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error('indexeddb_open_failed'));
+    request.onblocked = () => reject(new Error('indexeddb_upgrade_blocked'));
+  });
+}
+
+export async function enqueueSyncCommand(command, { db } = {}) {
+  validateSyncCommand(command);
+  const database = db || await openSyncDatabase();
+  const tx = database.transaction(['sync_commands'], 'readwrite');
+  const done = transactionResult(tx);
+  const store = tx.objectStore('sync_commands');
+  const existing = await requestResult(store.get(command.commandId));
+  let result;
+  if (existing) {
+    if (canonicalizePayload(existing) !== canonicalizePayload(command)) {
+      tx.abort();
+      throw new Error('idempotency_key_payload_mismatch');
+    }
+    result = existing;
+  } else {
+    result = { ...command, status: 'pending', attempts: 0 };
+    store.add(result);
+  }
+  await done;
+  return Object.freeze(result);
+}
+
+export async function listSyncCommands({ storeId, statuses = ['pending', 'sending'] } = {}, { db } = {}) {
+  const database = db || await openSyncDatabase();
+  const tx = database.transaction(['sync_commands'], 'readonly');
+  const done = transactionResult(tx);
+  const records = await requestResult(tx.objectStore('sync_commands').getAll());
+  await done;
+  return records
+    .filter(record => (!storeId || record.storeId === storeId) && statuses.includes(record.status))
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+export async function markSyncCommandSending(commandId, { db } = {}) {
+  const database = db || await openSyncDatabase();
+  const tx = database.transaction(['sync_commands'], 'readwrite');
+  const done = transactionResult(tx);
+  const store = tx.objectStore('sync_commands');
+  const record = await requestResult(store.get(commandId));
+  if (!record) {
+    tx.abort();
+    throw new Error('sync_command_not_found');
+  }
+  if (record.status === 'acknowledged' || record.status === 'conflict') {
+    await done;
+    return Object.freeze(record);
+  }
+  record.status = 'sending';
+  record.attempts = (record.attempts || 0) + 1;
+  record.lastAttemptAt = new Date().toISOString();
+  store.put(record);
+  await done;
+  return Object.freeze(record);
+}
+
+export async function acknowledgeSyncCommand(commandId, {
+  serverRevision,
+  cursor,
+  db
+} = {}) {
+  if (!Number.isSafeInteger(serverRevision) || serverRevision < 0) {
+    throw new RangeError('invalid_server_revision');
+  }
+  const database = db || await openSyncDatabase();
+  const tx = database.transaction(['sync_commands', 'sync_cursors'], 'readwrite');
+  const done = transactionResult(tx);
+  const commands = tx.objectStore('sync_commands');
+  const record = await requestResult(commands.get(commandId));
+  if (!record) {
+    tx.abort();
+    throw new Error('sync_command_not_found');
+  }
+  if (record.status === 'conflict') {
+    tx.abort();
+    throw new Error('cannot_acknowledge_conflicted_command');
+  }
+  record.status = 'acknowledged';
+  record.serverRevision = serverRevision;
+  record.acknowledgedAt = new Date().toISOString();
+  commands.put(record);
+  if (cursor !== undefined && cursor !== null) {
+    tx.objectStore('sync_cursors').put({
+      storeId: record.storeId,
+      cursor,
+      updatedAt: new Date().toISOString()
+    });
+  }
+  await done;
+  return Object.freeze(record);
+}
+
+export async function recordSyncConflict(commandId, conflict, { db } = {}) {
+  if (!conflict || typeof conflict !== 'object') throw new TypeError('sync_conflict_required');
+  const conflictId = requiredString(conflict.conflictId, 'conflict_id');
+  const database = db || await openSyncDatabase();
+  const tx = database.transaction(['sync_commands', 'sync_conflicts'], 'readwrite');
+  const done = transactionResult(tx);
+  const commands = tx.objectStore('sync_commands');
+  const record = await requestResult(commands.get(commandId));
+  if (!record) {
+    tx.abort();
+    throw new Error('sync_command_not_found');
+  }
+  record.status = 'conflict';
+  record.conflictId = conflictId;
+  commands.put(record);
+  tx.objectStore('sync_conflicts').put({
+    ...safeJson(conflict),
+    conflictId,
+    commandId,
+    storeId: record.storeId,
+    createdAt: conflict.createdAt || new Date().toISOString()
+  });
+  await done;
+  return Object.freeze(record);
+}
+
+export async function getSyncCursor(storeId, { db } = {}) {
+  const database = db || await openSyncDatabase();
+  const tx = database.transaction(['sync_cursors'], 'readonly');
+  const done = transactionResult(tx);
+  const cursor = await requestResult(tx.objectStore('sync_cursors').get(storeId));
+  await done;
+  return cursor ? Object.freeze(cursor) : null;
+}
