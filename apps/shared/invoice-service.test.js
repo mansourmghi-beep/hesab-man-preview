@@ -30,6 +30,7 @@ test('prepares an atomic invoice header and item batch with historical cost and 
   assert.equal(item.unit_cost_toman,90000);
   assert.equal(item.cost_amount_toman,180000);
   assert.equal(item.sku_snapshot,'SKU-1');
+  assert.equal(item.line_index,0);
 });
 
 test('purchase drafts require a supplier and preserve discounted acquisition cost',()=>{
@@ -114,6 +115,7 @@ test('prepares sale return drafts linked to the original sale and preserves retu
   assert.equal(prepared.header.discount_toman,0);
   assert.equal(prepared.mutations[1].payload.line_discount_toman,10000);
   assert.equal(prepared.mutations[1].payload.cost_amount_toman,50000);
+  assert.equal(prepared.mutations[1].payload.line_index,0);
 });
 
 test('prepares purchase return drafts with the original supplier and acquisition cost', () => {
