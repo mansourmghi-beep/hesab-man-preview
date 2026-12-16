@@ -9,11 +9,11 @@ import { addToman, parseToman } from './money.js';
 import { compareJalaliDates, dateInPeriod, parseJalaliDate } from './dates.js';
 
 const CASHFLOW_TYPES = new Set([
-  'sale_receipt', 'other_income',
-  'supplier_payment', 'expense_payment', 'staff_payment', 'other_expense'
+  'sale_receipt', 'purchase_return_receipt', 'other_income',
+  'supplier_payment', 'expense_payment', 'staff_payment', 'sale_refund', 'other_expense'
 ]);
 const PAYMENT_STATES = new Set(['cleared', 'pending', 'bounced', 'cancelled']);
-const INFLOW_TYPES = new Set(['sale_receipt', 'other_income']);
+const INFLOW_TYPES = new Set(['sale_receipt', 'purchase_return_receipt', 'other_income']);
 
 function amount(value, field) {
   const result = parseToman(value);
