@@ -1079,8 +1079,25 @@ function initializeDesktopLiveApp() {
     if (typeof originalClose === 'function') originalClose();
     else document.getElementById('overlay').classList.remove('show');
   };
+  async function startDesktopInitialSync(userContext) {
+    if (!userContext || !navigator.onLine || !core()) {
+      renderDesktopLivePage(desktopLivePage);
+      return;
+    }
+    try {
+      const result = await core().syncNow(userContext);
+      await syncPendingDesktopInvoices();
+      console.info('Desktop initial sync completed:', result?.pull || null);
+    } catch (error) {
+      console.warn('Desktop initial sync deferred; local queue preserved:', error);
+    }
+    await renderDesktopLivePage(desktopLivePage);
+  }
+  document.addEventListener('hesabman:desktop-authenticated', function(event) {
+    void startDesktopInitialSync(event.detail || context());
+  });
   document.addEventListener('hesabman:core-ready', function() {
-    if (context()) renderDesktopLivePage(desktopLivePage);
+    if (context()) void startDesktopInitialSync(context());
   });
   document.addEventListener('online', function() {
     if (core() && context()) core().syncNow(context()).then(async function() {
@@ -1088,7 +1105,7 @@ function initializeDesktopLiveApp() {
       if (desktopLivePage === 'موجودی انبار' || desktopLivePage === 'نمای کلی') renderDesktopLiveProducts();
     }).catch(function(error) { console.warn('Desktop sync will retry', error); });
   });
-  if (context()) renderDesktopLivePage(desktopLivePage);
+  if (context()) void startDesktopInitialSync(context());
 }
 
 if (document.readyState === 'loading') {
