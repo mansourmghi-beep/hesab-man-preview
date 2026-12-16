@@ -7,8 +7,9 @@
  */
 import * as AccountingCore from '../../packages/accounting-core/index.js';
 import { prepareLegacyInvoice } from './legacy-adapter.js';
+import { prepareLegacyReturn } from './legacy-return-adapter.js';
 
-const api = Object.freeze({ ...AccountingCore, prepareLegacyInvoice });
+const api = Object.freeze({ ...AccountingCore, prepareLegacyInvoice, prepareLegacyReturn });
 globalThis.HesabManCore = api;
 
 if (typeof document !== 'undefined') {
