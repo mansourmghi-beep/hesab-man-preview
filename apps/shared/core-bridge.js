@@ -6,8 +6,9 @@
  * handlers and to the independent desktop UI.
  */
 import * as AccountingCore from '../../packages/accounting-core/index.js';
+import { prepareLegacyInvoice } from './legacy-adapter.js';
 
-const api = Object.freeze({ ...AccountingCore });
+const api = Object.freeze({ ...AccountingCore, prepareLegacyInvoice });
 globalThis.HesabManCore = api;
 
 if (typeof document !== 'undefined') {
