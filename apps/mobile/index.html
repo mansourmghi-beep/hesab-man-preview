@@ -2768,6 +2768,7 @@
     }
     async function saveInvoiceEdit(id) {
       const inv=invoices.find(x=>x.id===id); if(!inv)return;
+      if(inv.cloudId)return toast('این فاکتور در دفتر مشترک ثبت شده؛ اصلاح آن فقط از مسیر اصلاحیه امن انجام می‌شود.');
       const newDate=parseJalaliDate(document.getElementById('ei-date').value); if(!newDate)return toast('تاریخ شمسی معتبر وارد کنید');
       const items=(inv.items||[]).map((it,n)=>({...it,qty:Number(document.getElementById(`ei-q-${n}`).value),price:Number(document.getElementById(`ei-p-${n}`).value)})).filter(it=>it.qty>0);
       if(!items.length||items.some(it=>!Number.isFinite(it.qty)||!Number.isFinite(it.price)||it.price<0))return toast('اقلام فاکتور را بررسی کنید');
@@ -2799,6 +2800,7 @@
         const cloudInvoices=await core.listLocalInvoices(context);
         const originalCloud=cloudInvoices.find(item=>String(item.id)===String(original.cloudId));
         if(!originalCloud||!['sale','purchase'].includes(originalCloud.invoice_kind))throw new Error('original_cloud_invoice_missing');
+        if(!['posted','partially_paid','settled'].includes(originalCloud.status))throw new Error('original_invoice_not_posted');
         const priorLocal=invoices.filter(item=>item.originalInvoiceId===original.id);
         if(priorLocal.some(item=>!item.cloudId))throw new Error('previous_return_not_synced');
         const allItemRecords=await core.listLocalEntities({storeId:context.storeId,entityTable:'invoice_items'});
@@ -2917,6 +2919,7 @@
     async function deleteInvoice(id) {
       const inv = invoices.find(x => x.id === id);
       if (!inv) return;
+      if(inv.cloudId)return toast('فاکتور مشترک حذف مستقیم ندارد؛ لغو یا اصلاح باید با سند معکوس و سابقه حسابرسی انجام شود.');
       if (!confirm('این فاکتور حذف شود؟ موجودی انبار هم اصلاح می‌شود.')) return;
 
       // Reverse stock
