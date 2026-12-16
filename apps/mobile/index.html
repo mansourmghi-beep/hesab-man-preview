@@ -2979,6 +2979,21 @@
       return syncCompleted;
     }
 
+    async function syncPendingInvoicesToCloud() {
+      const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
+      if(!core||!context||!navigator.onLine||!['owner','admin','manager'].includes(context.role))return;
+      try{
+        const drafts=await core.listLocalInvoices(context);
+        for(const invoice of drafts){
+          if(invoice.status!=='draft'||invoice.deleted)continue;
+          try{
+            const result=await core.postInvoiceDraft(context,invoice.id);
+            if(result.status==='posted')console.info('Pending invoice posted:',invoice.id);
+          }catch(error){console.warn('Invoice remains queued for manager retry:',invoice.id,error);}
+        }
+      }catch(error){console.warn('Pending invoice scan deferred:',error);}
+    }
+
     async function syncOperationsFromCloud({skipNetworkSync=false}={}) {
       const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
       if(!core||!context)return;
@@ -3043,10 +3058,14 @@
         if ('serviceWorker' in navigator) {
           try { await navigator.serviceWorker.register('sw.js'); } catch (e) {}
         }
-        void syncProductsFromCloud().then(completed => syncOperationsFromCloud({skipNetworkSync:completed}));
+        void syncProductsFromCloud().then(async completed => {
+          await syncOperationsFromCloud({skipNetworkSync:completed});
+          await syncPendingInvoicesToCloud();
+        });
         window.addEventListener('online', async () => {
           const completed = await syncProductsFromCloud();
           await syncOperationsFromCloud({skipNetworkSync:completed});
+          await syncPendingInvoicesToCloud();
         });
       } catch (error) {
         hesabManStarted = false;
