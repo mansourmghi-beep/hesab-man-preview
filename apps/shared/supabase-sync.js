@@ -25,7 +25,8 @@ const SUPPORTED_ENTITIES = new Set([
   'payment_commands',
   'independent_payment_commands',
   'stock_commands',
-  'staff_transaction_commands'
+  'staff_transaction_commands',
+  'staff_personal_expense_commands'
 ]);
 const MANAGER_ROLES = new Set(['owner', 'admin', 'manager']);
 const COMMAND_ROLES = new Set(['owner', 'admin', 'manager', 'cashier']);
@@ -57,7 +58,7 @@ export function toSupabaseSyncChange(command, context) {
       !sameId(command.payload.store_id, storeId)) {
     throw new Error('sync_payload_identity_mismatch');
   }
-  if (['stock_commands', 'payment_commands', 'independent_payment_commands', 'staff_transaction_commands'].includes(command.entityType) &&
+  if (['stock_commands', 'payment_commands', 'independent_payment_commands', 'staff_transaction_commands', 'staff_personal_expense_commands'].includes(command.entityType) &&
       (command.operation !== 'insert' || command.baseRevision !== 0)) {
     throw new Error('command_entity_must_be_insert_with_zero_revision');
   }
