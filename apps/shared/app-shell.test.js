@@ -229,3 +229,16 @@ test('mobile product create, update and archive queue through the shared cloud s
   assert.match(bridge, /async function syncNow/);
   assert.match(bridge, /getSupabaseClient/);
 });
+
+
+test('desktop shell loads the operational desktop controller on the shared core', async () => {
+  const desktop = await read(desktopPath);
+  const controllerPath = fileURLToPath(new URL('../desktop/app.js', import.meta.url));
+  const controller = await read(controllerPath);
+  assert.ok(desktop.includes('<script type="module" src="app.js"></script>'));
+  assert.match(controller, /core\(\)\.listProducts\(context\)/);
+  assert.match(controller, /core\(\)\.createProduct\(context\s*,/);
+  assert.match(controller, /core\(\)\.archiveProduct\(context\s*,/);
+  assert.match(controller, /core\(\)\.loadSalesGrossProfitReport\(context\s*,/);
+  assert.match(controller, /desktopSetPage/);
+});
