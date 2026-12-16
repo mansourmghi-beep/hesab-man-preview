@@ -10,8 +10,9 @@ import { prepareLegacyInvoice, calculateLegacyPaymentStatus } from './legacy-ada
 import { prepareLegacyReturn } from './legacy-return-adapter.js';
 import * as SyncQueue from './sync-queue.js';
 import * as SupabaseSync from './supabase-sync.js';
+import * as OfflineRepository from './offline-repository.js';
 
-const api = Object.freeze({ ...AccountingCore, ...SyncQueue, ...SupabaseSync, prepareLegacyInvoice, prepareLegacyReturn, calculateLegacyPaymentStatus });
+const api = Object.freeze({ ...AccountingCore, ...SyncQueue, ...SupabaseSync, ...OfflineRepository, prepareLegacyInvoice, prepareLegacyReturn, calculateLegacyPaymentStatus });
 globalThis.HesabManCore = api;
 
 if (typeof document !== 'undefined') {
