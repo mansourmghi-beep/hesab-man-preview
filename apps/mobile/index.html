@@ -875,7 +875,7 @@
 
     // ========== Database (IndexedDB) ==========
     const DB_NAME = 'HesabManDB';
-    const DB_VERSION = 4;
+    const DB_VERSION = 5;
     let db;
 
     function openDB() {
@@ -906,6 +906,30 @@
           }
           if (!database.objectStoreNames.contains('storeExpenses')) {
             database.createObjectStore('storeExpenses', { keyPath: 'id', autoIncrement: true });
+          }
+          if (!database.objectStoreNames.contains('sync_commands')) {
+            const commands = database.createObjectStore('sync_commands', { keyPath: 'commandId' });
+            commands.createIndex('by_store', 'storeId', { unique: false });
+            commands.createIndex('by_status', 'status', { unique: false });
+            commands.createIndex('by_created_at', 'createdAt', { unique: false });
+          }
+          if (!database.objectStoreNames.contains('sync_cursors')) database.createObjectStore('sync_cursors', { keyPath: 'storeId' });
+          if (!database.objectStoreNames.contains('sync_conflicts')) {
+            const conflicts = database.createObjectStore('sync_conflicts', { keyPath: 'conflictId' });
+            conflicts.createIndex('by_command', 'commandId', { unique: false });
+            conflicts.createIndex('by_store', 'storeId', { unique: false });
+          }
+          if (!database.objectStoreNames.contains('device_settings')) database.createObjectStore('device_settings', { keyPath: 'key' });
+          if (!database.objectStoreNames.contains('local_entities')) {
+            const entities = database.createObjectStore('local_entities', { keyPath: 'key' });
+            entities.createIndex('by_store', 'storeId', { unique: false });
+            entities.createIndex('by_store_table', ['storeId', 'entityTable'], { unique: false });
+            entities.createIndex('by_revision', ['storeId', 'serverRevision'], { unique: false });
+          }
+          if (!database.objectStoreNames.contains('local_conflicts')) {
+            const conflicts = database.createObjectStore('local_conflicts', { keyPath: 'conflictId' });
+            conflicts.createIndex('by_store', 'storeId', { unique: false });
+            conflicts.createIndex('by_entity', ['storeId', 'entityTable', 'entityId'], { unique: false });
           }
         };
         req.onsuccess = (e) => { db = e.target.result; resolve(db); };
