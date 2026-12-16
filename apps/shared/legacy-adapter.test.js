@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { prepareLegacyInvoice } from './legacy-adapter.js';
+import { prepareLegacyInvoice, calculateLegacyPaymentStatus } from './legacy-adapter.js';
 
 test('adapts a legacy sale cart through the core and preserves numeric product IDs', () => {
   const cart = [{
@@ -60,4 +60,47 @@ test('rejects unknown invoice type', () => {
     type: 'refund',
     items: [{ productId: 1, name: 'کالا', price: 100, qty: 1 }]
   }), /invoice_type/);
+});
+
+
+test('legacy sale settlement counts cleared payment documents', () => {
+  const result = calculateLegacyPaymentStatus({
+    invoice: { id: 11, type: 'sale', total: 10_000, paidAmount: 10_000 },
+    paymentDocuments: [
+      { id: 1, invoiceId: 11, method: 'cash', amount: 4_000 },
+      { id: 2, invoiceId: 11, method: 'card2card', amount: 6_000 }
+    ]
+  });
+  assert.equal(result.isSettled, true);
+  assert.equal(result.clearedAmount, 10_000);
+});
+
+test('legacy purchase cheque is pending unless explicitly cleared', () => {
+  const result = calculateLegacyPaymentStatus({
+    invoice: { id: 12, type: 'purchase', total: 10_000, paidAmount: 7_000 },
+    paymentDocuments: [
+      { id: 3, invoiceId: 12, method: 'cash', amount: 5_000 },
+      { id: 4, invoiceId: 12, method: 'check', amount: 2_000 }
+    ]
+  });
+  assert.equal(result.clearedAmount, 5_000);
+  assert.equal(result.pendingChequeAmount, 2_000);
+  assert.equal(result.isSettled, false);
+});
+
+test('legacy partial receipt does not settle a sale invoice', () => {
+  const result = calculateLegacyPaymentStatus({
+    invoice: { id: 13, type: 'sale', total: 10_000, paidAmount: 3_000, payMethod: 'credit' },
+    paymentDocuments: []
+  });
+  assert.equal(result.clearedAmount, 3_000);
+  assert.equal(result.remainingToSettle, 7_000);
+  assert.equal(result.isSettled, false);
+});
+
+test('legacy adapter rejects cheque on retail sale', () => {
+  assert.throws(() => calculateLegacyPaymentStatus({
+    invoice: { id: 14, type: 'sale', total: 1_000 },
+    paymentDocuments: [{ invoiceId: 14, method: 'check', amount: 1_000 }]
+  }), /cheque_not_allowed_for_retail_sales/);
 });
