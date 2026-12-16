@@ -16,6 +16,13 @@ function requiredText(value, field) {
   if (typeof value !== 'string' || !value.trim()) throw new TypeError(field + '_required');
   return value.trim();
 }
+function requiredDateOnly(value, field) {
+  const text=requiredText(value,field);
+  if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(text))throw new TypeError(field+'_invalid');
+  const date=new Date(text+'T00:00:00.000Z');
+  if(!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==text)throw new TypeError(field+'_invalid');
+  return text;
+}
 function requiredIso(value, field) {
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) throw new TypeError(field + '_invalid');
@@ -113,7 +120,7 @@ export function prepareInvoicePaymentCommand(context,input,{createId=createSyncU
   };
   if(method==='cheque'){
     payload.check_idempotency_key=createId();
-    payload.check_due_date=requiredText(input.checkDueDate,'payment_check_due_date');
+    payload.check_due_date=requiredDateOnly(input.checkDueDate,'payment_check_due_date');
     if(input.checkSerialNumber)payload.check_serial_number=String(input.checkSerialNumber);
     if(input.checkBankName)payload.check_bank_name=String(input.checkBankName);
     if(input.checkBranchName)payload.check_branch_name=String(input.checkBranchName);
