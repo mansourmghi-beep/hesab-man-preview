@@ -110,7 +110,8 @@ test('Supabase client config uses only the project publishable key and a pinned 
   assert.match(config, /https:\/\/zffbutoezsekpjuofgol\.supabase\.co/);
   assert.match(config, /sb_publishable_/);
   assert.doesNotMatch(config, /sb_secret_|service_role/i);
-  assert.match(config, /2\.120\.1/);
+  assert.ok(config.includes(SUPABASE_JS_VERSION));
+  assert.ok(config.includes(SUPABASE_SDK_URL));
 });
 
 test('auth module creates an owner store and per-device registration after login', async () => {
@@ -132,8 +133,8 @@ test('offline caches include Supabase auth modules and optional pinned SDK', asy
     assert.ok(mobileSw.includes(asset));
     assert.ok(desktopSw.includes(asset));
   }
-  assert.match(mobileSw, /https:\/\/esm\.sh\/@supabase\/supabase-js@2\.120\.1\?bundle/);
-  assert.match(desktopSw, /https:\/\/esm\.sh\/@supabase\/supabase-js@2\.120\.1\?bundle/);
+  assert.ok(mobileSw.includes(SUPABASE_SDK_URL));
+  assert.ok(desktopSw.includes(SUPABASE_SDK_URL));
 });
 
 
