@@ -4,7 +4,7 @@
  * mutating the UI cart or source records.
  */
 import { calculateInvoice } from '../../packages/accounting-core/invoices.js';
-import { parseToman } from '../../packages/accounting-core/money.js';
+import { addToman, parseToman } from '../../packages/accounting-core/money.js';
 
 function text(value, field) {
   const result = String(value ?? '').trim();
@@ -67,8 +67,8 @@ export function prepareLegacyInvoice({ type, items, invoiceDiscount = 0 } = {}) 
   });
 
   const costTotal = type === 'sale'
-    ? result.lines.reduce((sum, line) => sum + line.costAmountSnapshot, 0)
-    : result.lines.reduce((sum, line) => sum + line.finalAmount, 0);
+    ? result.lines.reduce((sum, line) => addToman(sum, line.costAmountSnapshot), 0)
+    : result.lines.reduce((sum, line) => addToman(sum, line.finalAmount), 0);
 
   return Object.freeze({
     ...result,
