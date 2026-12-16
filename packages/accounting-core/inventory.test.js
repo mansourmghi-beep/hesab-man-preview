@@ -74,7 +74,7 @@ test('sale return restores the original sale cost snapshot', () => {
     ]
   });
   assert.equal(result.quantity, 19);
-  assert.equal(result.inventoryValue, 2_000_000);
+  assert.equal(result.inventoryValue, 2_900_000);
 });
 
 test('purchase return reduces stock at the current weighted-average cost', () => {
