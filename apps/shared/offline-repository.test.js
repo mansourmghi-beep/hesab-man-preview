@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { prepareRemoteChanges, prepareLocalEntityMutation } from './offline-repository.js';
+import {
+  prepareRemoteChanges, prepareLocalEntityMutation, saveLocalEntity,
+  applyRemoteChanges, getLocalEntity, listLocalConflicts, markLocalEntitySynced
+} from './offline-repository.js';
 
 const context = { storeId: 'a2b3c4d5-1111-4222-8333-123456789abc' };
 
@@ -161,4 +164,197 @@ test('rejects local payloads that belong to another store', () => {
     operation: 'insert', baseRevision: 0, commandId: localCommandId,
     payload: { id: localEntityId, store_id: 'other', name: 'کالا' }
   }), /local_payload_identity_mismatch/);
+});
+
+
+function createFakeDatabase() {
+  const keyPaths = {
+    local_entities: 'key',
+    sync_commands: 'commandId',
+    local_conflicts: 'conflictId',
+    sync_cursors: 'storeId',
+    device_identity: 'key'
+  };
+  const stores = new Map(Object.keys(keyPaths).map(name => [name, new Map()]));
+  return {
+    stores,
+    transaction(names, mode = 'readonly') {
+      const working = new Map(names.map(name => [
+        name,
+        new Map([...(stores.get(name) || new Map())].map(([key, value]) => [key, structuredClone(value)]))
+      ]));
+      let pending = 0;
+      let completionScheduled = false;
+      let aborted = false;
+      let finished = false;
+      const tx = {
+        error: null,
+        oncomplete: null,
+        onabort: null,
+        onerror: null,
+        objectStore(name) {
+          const map = working.get(name);
+          if (!map) throw new Error('store_not_in_transaction_' + name);
+          const keyPath = keyPaths[name];
+          const request = (read) => {
+            const req = { result: undefined, error: null, onsuccess: null, onerror: null };
+            pending += 1;
+            queueMicrotask(() => {
+              if (aborted) { pending -= 1; return; }
+              try {
+                req.result = read();
+                req.onsuccess?.();
+              } catch (error) {
+                req.error = error;
+                req.onerror?.();
+              }
+              pending -= 1;
+              scheduleCompletion();
+            });
+            return req;
+          };
+          return {
+            get(key) { return request(() => map.get(key) ? structuredClone(map.get(key)) : undefined); },
+            getAll() { return request(() => [...map.values()].map(value => structuredClone(value))); },
+            put(value) {
+              map.set(value[keyPath], structuredClone(value));
+              return {};
+            },
+            add(value) {
+              const key = value[keyPath];
+              if (map.has(key)) {
+                tx.error = new Error('ConstraintError');
+                tx.abort();
+                return {};
+              }
+              map.set(key, structuredClone(value));
+              return {};
+            }
+          };
+        },
+        abort() {
+          if (aborted || finished) return;
+          aborted = true;
+          queueMicrotask(() => tx.onabort?.());
+        }
+      };
+      function scheduleCompletion() {
+        if (pending !== 0 || completionScheduled || aborted || finished) return;
+        completionScheduled = true;
+        queueMicrotask(() => {
+          completionScheduled = false;
+          if (pending !== 0 || aborted || finished) return;
+          finished = true;
+          if (mode === 'readwrite') {
+            for (const [name, map] of working) stores.set(name, map);
+          }
+          tx.oncomplete?.();
+        });
+      }
+      return tx;
+    }
+  };
+}
+
+test('saves local entities and outbox commands atomically and retries idempotently', async () => {
+  const db = createFakeDatabase();
+  const input = {
+    context: mutationContext,
+    entityTable: 'products',
+    entityId: localEntityId,
+    operation: 'insert',
+    baseRevision: 0,
+    commandId: localCommandId,
+    payload: { id: localEntityId, store_id: mutationContext.storeId, name: 'کالا', unit_name: 'عدد' }
+  };
+  const first = await saveLocalEntity(input, { db });
+  assert.equal(first.duplicate, false);
+  assert.equal(db.stores.get('sync_commands').size, 1);
+  assert.equal(db.stores.get('local_entities').size, 1);
+
+  const retry = await saveLocalEntity(input, { db });
+  assert.equal(retry.duplicate, true);
+  assert.equal(db.stores.get('sync_commands').size, 1);
+
+  await assert.rejects(() => saveLocalEntity({
+    ...input,
+    payload: { ...input.payload, name: 'نام متفاوت' }
+  }, { db }), /idempotency_key_payload_mismatch/);
+});
+
+test('allows sequential offline edits using the optimistic entity revision', async () => {
+  const db = createFakeDatabase();
+  await saveLocalEntity({
+    context: mutationContext, entityTable: 'products', entityId: localEntityId,
+    operation: 'insert', baseRevision: 0, commandId: localCommandId,
+    payload: { id: localEntityId, store_id: mutationContext.storeId, name: 'نسخه اول' }
+  }, { db });
+  const updated = await saveLocalEntity({
+    context: mutationContext, entityTable: 'products', entityId: localEntityId,
+    operation: 'update', baseRevision: 1,
+    commandId: '5a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+    payload: { id: localEntityId, store_id: mutationContext.storeId, name: 'نسخه دوم' }
+  }, { db });
+  assert.equal(updated.entity.entityRevision, 2);
+  assert.equal(db.stores.get('sync_commands').size, 2);
+});
+
+test('applies remote revisions and creates a conflict instead of overwriting pending local edits', async () => {
+  const db = createFakeDatabase();
+  const remoteInsert = {
+    revision: 10, entity_table: 'products', entity_id: localEntityId,
+    operation: 'insert',
+    payload: { id: localEntityId, store_id: mutationContext.storeId, revision: 1, name: 'سرور' }
+  };
+  assert.deepEqual(await applyRemoteChanges([remoteInsert], mutationContext, { db }), {
+    applied: 1, ignored: 0, conflicts: 0
+  });
+
+  await saveLocalEntity({
+    context: mutationContext, entityTable: 'products', entityId: localEntityId,
+    operation: 'update', baseRevision: 1, commandId: localCommandId,
+    payload: { id: localEntityId, store_id: mutationContext.storeId, name: 'تغییر محلی' }
+  }, { db });
+
+  const remoteUpdate = {
+    revision: 11, entity_table: 'products', entity_id: localEntityId,
+    operation: 'update',
+    payload: { id: localEntityId, store_id: mutationContext.storeId, revision: 2, name: 'تغییر دستگاه دیگر' }
+  };
+  const applied = await applyRemoteChanges([remoteUpdate], mutationContext, { db });
+  assert.equal(applied.conflicts, 1);
+  const local = await getLocalEntity({
+    storeId: mutationContext.storeId, entityTable: 'products', entityId: localEntityId
+  }, { db });
+  assert.equal(local.payload.name, 'تغییر محلی');
+  assert.equal(local.syncState, 'conflict');
+  assert.equal((await listLocalConflicts({ storeId: mutationContext.storeId }, { db })).length, 1);
+
+  const repeated = await applyRemoteChanges([remoteUpdate], mutationContext, { db });
+  assert.equal(repeated.conflicts, 0);
+  assert.equal(repeated.ignored, 1);
+});
+
+test('marking the final queued command synced preserves global sync revision until pull applies it', async () => {
+  const db = createFakeDatabase();
+  await applyRemoteChanges([{
+    revision: 30, entity_table: 'products', entity_id: localEntityId,
+    operation: 'insert',
+    payload: { id: localEntityId, store_id: mutationContext.storeId, revision: 1, name: 'سرور' }
+  }], mutationContext, { db });
+  const saved = await saveLocalEntity({
+    context: mutationContext, entityTable: 'products', entityId: localEntityId,
+    operation: 'update', baseRevision: 1, commandId: localCommandId,
+    payload: { id: localEntityId, store_id: mutationContext.storeId, name: 'محلی' }
+  }, { db });
+  const commandStore = db.stores.get('sync_commands');
+  const command = commandStore.get(localCommandId);
+  commandStore.set(localCommandId, { ...command, status: 'acknowledged' });
+  assert.equal(await markLocalEntitySynced(localCommandId, { db }), true);
+  const local = await getLocalEntity({
+    storeId: mutationContext.storeId, entityTable: 'products', entityId: localEntityId
+  }, { db });
+  assert.equal(local.pendingSync, false);
+  assert.equal(local.serverRevision, 30);
+  assert.equal(local.entityRevision, 2);
 });
