@@ -31,7 +31,11 @@ test('bridge exposes required financial modules through one entry point', () => 
     'saveSyncCursor',
     'markSyncCommandFailed',
     'syncWithSupabase',
-    'toSupabaseSyncChange'
+    'toSupabaseSyncChange',
+    'applyRemoteChanges',
+    'prepareRemoteChanges',
+    'getLocalEntity',
+    'listLocalEntities'
   ]) {
     assert.equal(typeof api[name], 'function', name + '_must_be_exported');
   }
