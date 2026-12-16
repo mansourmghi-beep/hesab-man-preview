@@ -40,8 +40,8 @@ test('rejects invalid or incomplete legacy invoice rows', () => {
   assert.throws(() => prepareLegacyInvoice({ type: 'sale', items: [] }), /items_required/);
   assert.throws(() => prepareLegacyInvoice({
     type: 'sale',
-    items: [{ productId: 1, name: 'کالا', price: 100, qty: 1 }]
-  }), /invalid_toman_amount|amount_is_required/);
+    items: [{ productId: 1, name: 'کالا', price: 'نامعتبر', qty: 1 }]
+  }), /invalid_toman_amount/);
   assert.throws(() => prepareLegacyInvoice({
     type: 'purchase',
     items: [{ productId: 1, name: 'کالا', price: -1, qty: 1 }]
