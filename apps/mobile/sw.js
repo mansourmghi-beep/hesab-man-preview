@@ -20,6 +20,7 @@ const ASSETS = [
   '../shared/offline-repository.js',
   '../shared/product-service.js',
   '../shared/stock-service.js',
+  '../shared/operations-service.js',
   '../shared/supabase-sync.js',
   '../shared/offline-repository.js',
   '../shared/sync-queue.js',
