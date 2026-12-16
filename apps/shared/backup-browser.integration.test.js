@@ -184,3 +184,96 @@ test('a same-key conflict aborts the complete browser restore without partial wr
   assert.equal(errorCode, 'backup_merge_conflicts');
   assert.deepEqual(after.invoices, [{ id: 'conflicting-invoice', total: 999 }]);
 });
+
+
+test('offline invoice receipt, check transition and payment reversal persist in real browser IndexedDB', async t => {
+  const { server, origin } = await startStaticServer();
+  const browser = await chromium.launch({ headless: true });
+  const device = await setupDevice(browser, origin);
+  await device.context.setOffline(true);
+  t.after(async () => {
+    await device.context.close();
+    await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  });
+
+  const context = {
+    storeId,
+    deviceId: 'b2b3c4d5-1111-4222-8333-123456789abc',
+    userId: 'c2b3c4d5-1111-4222-8333-123456789abc',
+    role: 'owner'
+  };
+  const ids = {
+    invoice: 'd2b3c4d5-1111-4222-8333-123456789abc',
+    check: 'e2b3c4d5-1111-4222-8333-123456789abc',
+    payment: 'f2b3c4d5-1111-4222-8333-123456789abc'
+  };
+
+  const result = await device.page.evaluate(async ({ context, ids }) => {
+    const { openSyncDatabase } = await import('/apps/shared/sync-queue.js');
+    const { applyRemoteChanges, listLocalEntities } = await import('/apps/shared/offline-repository.js');
+    const { recordInvoicePayment } = await import('/apps/shared/invoice-service.js');
+    const { transitionCheckStatus, listChecks } = await import('/apps/shared/checks-service.js');
+    const { reverseInvoicePayment } = await import('/apps/shared/payment-reversal-service.js');
+    const db = await openSyncDatabase();
+
+    await applyRemoteChanges([
+      {
+        revision: 1, entity_table: 'checks', entity_id: ids.check, operation: 'insert',
+        payload: { id: ids.check, store_id: context.storeId, status: 'pending', payment_id: ids.payment }
+      },
+      {
+        revision: 2, entity_table: 'payments', entity_id: ids.payment, operation: 'insert',
+        payload: { id: ids.payment, store_id: context.storeId, payment_kind: 'receipt', method: 'cash', is_cleared: true }
+      }
+    ], context, { db });
+
+    const receipt = await recordInvoicePayment(context, {
+      invoiceId: ids.invoice, invoiceKind: 'sale', method: 'cash',
+      amount: 125000, paidAt: '2026-12-17T09:00:00.000Z'
+    }, { db });
+    const check = await transitionCheckStatus(context, {
+      checkId: ids.check, newStatus: 'cleared'
+    }, { db });
+    const reversal = await reverseInvoicePayment(context, {
+      paymentId: ids.payment, reason: 'آزمون آفلاین'
+    }, { db });
+
+    const [paymentCommands, checkCommands, reversalCommands, checks] = await Promise.all([
+      listLocalEntities({ storeId: context.storeId, entityTable: 'payment_commands' }, { db }),
+      new Promise((resolve, reject) => {
+        const tx = db.transaction(['check_transition_commands'], 'readonly');
+        const request = tx.objectStore('check_transition_commands').getAll();
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      }),
+      new Promise((resolve, reject) => {
+        const tx = db.transaction(['payment_reversal_commands'], 'readonly');
+        const request = tx.objectStore('payment_reversal_commands').getAll();
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      }),
+      listChecks(context, { db })
+    ]);
+    db.close();
+    return {
+      receiptStatus: receipt.status,
+      checkQueued: check.queued,
+      checkPendingStatus: checks.find(row => row.id === ids.check)?.pendingTransitionStatus,
+      reversalQueued: reversal.queued,
+      paymentCommandCount: paymentCommands.length,
+      checkCommandCount: checkCommands.length,
+      reversalCommandCount: reversalCommands.length,
+      paymentCommandAmount: paymentCommands[0]?.payload?.amount_toman
+    };
+  }, { context, ids });
+
+  assert.equal(result.receiptStatus, 'queued');
+  assert.equal(result.paymentCommandCount, 1);
+  assert.equal(result.paymentCommandAmount, 125000);
+  assert.equal(result.checkQueued, true);
+  assert.equal(result.checkPendingStatus, 'cleared');
+  assert.equal(result.checkCommandCount, 1);
+  assert.equal(result.reversalQueued, true);
+  assert.equal(result.reversalCommandCount, 1);
+});
