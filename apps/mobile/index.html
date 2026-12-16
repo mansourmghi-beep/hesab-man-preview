@@ -2792,6 +2792,69 @@
       const rows=(inv.items||[]).map((it,n)=>{const returned=invoices.filter(x=>x.originalInvoiceId===id).flatMap(x=>x.items||[]).filter(x=>x.productId===it.productId).reduce((a,x)=>a+x.qty,0);const remaining=Math.max(0,it.qty-returned);return `<div class="card" style="padding:10px"><b>${it.name}</b><div class="text-muted">تعداد اولیه: ${it.qty} · باقی‌مانده قابل برگشت: ${remaining}</div><label>تعداد برگشتی</label><input type="number" min="0" max="${remaining}" id="ret-q-${n}" value="0"></div>`;}).join('');
       showModal(`<h3>${inv.type==='sale'?'برگشت از فروش':'برگشت از خرید'}</h3><p class="text-muted mb-2">تعداد برگشتی هر کالا را وارد کنید.</p>${rows}<label>تاریخ شمسی</label><input id="ret-date" value="${jalaliToday()}"><label>توضیحات</label><input id="ret-note"><button class="btn btn-primary btn-block" onclick="saveReturn(${id})">ثبت برگشت</button><button class="btn btn-outline btn-block mt-2" onclick="closeModal()">انصراف</button>`);
     }
+    async function syncLegacyReturnToCloud(ret,original,requestedItems,dateValue) {
+      const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
+      if(!core||!context||!original.cloudId)return {status:'local_only',message:'برگشت فقط روی این دستگاه ثبت شد؛ فاکتور اصلی هنوز در دفتر مشترک نیست.'};
+      try{
+        const cloudInvoices=await core.listLocalInvoices(context);
+        const originalCloud=cloudInvoices.find(item=>String(item.id)===String(original.cloudId));
+        if(!originalCloud||!['sale','purchase'].includes(originalCloud.invoice_kind))throw new Error('original_cloud_invoice_missing');
+        const priorLocal=invoices.filter(item=>item.originalInvoiceId===original.id);
+        if(priorLocal.some(item=>!item.cloudId))throw new Error('previous_return_not_synced');
+        const allItemRecords=await core.listLocalEntities({storeId:context.storeId,entityTable:'invoice_items'});
+        const cloudItems=allItemRecords.map(record=>record.payload);
+        const orderedOriginalItems=(original.items||[]).map(localItem=>{
+          const product=products.find(p=>String(p.id)===String(localItem.productId));
+          if(!product?.cloudId)throw new Error('original_product_not_synced');
+          const item=cloudItems.find(row=>String(row.invoice_id)===String(original.cloudId)&&String(row.product_id)===String(product.cloudId));
+          if(!item)throw new Error('original_invoice_item_missing');
+          return item;
+        });
+        if(new Set(orderedOriginalItems.map(item=>item.product_id)).size!==orderedOriginalItems.length)throw new Error('duplicate_product_lines_return_not_supported');
+        const originalForCalculation={
+          id:originalCloud.id,type:originalCloud.invoice_kind,total:originalCloud.total_toman,
+          items:orderedOriginalItems.map(item=>({
+            productId:item.product_id,productNameSnapshot:item.product_name_snapshot,
+            quantity:item.quantity,finalAmount:item.line_total_toman,
+            costAmountSnapshot:item.cost_amount_toman
+          }))
+        };
+        const previousReturns=[];
+        for(const prior of priorLocal){
+          const cloudReturn=cloudInvoices.find(item=>String(item.id)===String(prior.cloudId));
+          if(!cloudReturn||cloudReturn.original_invoice_id!==originalCloud.id)throw new Error('previous_return_cloud_record_missing');
+          const returnItems=cloudItems.filter(item=>String(item.invoice_id)===String(cloudReturn.id));
+          previousReturns.push({items:returnItems.map(item=>{
+            const lineIndex=orderedOriginalItems.findIndex(source=>String(source.product_id)===String(item.product_id));
+            if(lineIndex<0)throw new Error('previous_return_line_not_in_original');
+            return {lineIndex,quantity:item.quantity,amount:item.line_total_toman,costAmount:item.cost_amount_toman||0};
+          })});
+        }
+        const calculation=core.calculateReturn({originalInvoice:originalForCalculation,returnItems:requestedItems,previousReturns});
+        const issuedDate=new Date(dateValue||Date.now());issuedDate.setHours(12,0,0,0);
+        const draft=await core.createInvoiceDraft(context,{
+          invoiceKind:calculation.type,calculation,originalInvoice:{
+            ...originalCloud,items:orderedOriginalItems
+          },items:orderedOriginalItems,issuedAt:issuedDate.toISOString(),
+          counterpartyName:originalCloud.counterparty_name_snapshot||'',
+          supplierId:originalCloud.supplier_id||null,notes:ret.note||''
+        });
+        ret.cloudId=draft.invoiceId;await put('invoices',ret);
+        const posted=await core.postInvoiceDraft(context,draft.invoiceId);
+        ret.cloudStatus=posted.status;await put('invoices',ret);
+        if(posted.status==='posted'){
+          await syncProductsFromCloud({skipNetworkSync:true});
+          return {status:'posted',message:'برگشت در دفتر مشترک ثبت و موجودی اصلاح شد.'};
+        }
+        return {status:'queued',message:'برگشت ثبت شد و برای نهایی‌سازی مدیر در صف قرار گرفت.'};
+      }catch(error){
+        console.warn('Cloud return posting deferred; local return preserved:',error);
+        if(ret.cloudId)return {status:'queued',message:'برگشت روی دستگاه ثبت شد و نسخه مشترک آن در صف باقی ماند.'};
+        if(error.message==='previous_return_not_synced')return {status:'local_only',message:'برگشت محلی ثبت شد؛ ابتدا برگشت قبلی باید در دفتر مشترک همگام شود.'};
+        return {status:'local_only',message:'برگشت محلی ثبت شد؛ اتصال به دفتر مشترک انجام نشد: '+error.message};
+      }
+    }
+
     async function saveReturn(id) {
       const original = invoices.find(x => x.id === id);
       if (!original) return;
@@ -2842,10 +2905,12 @@
         note: document.getElementById('ret-note')?.value || '',
         payMethod: 'credit'
       };
-      await add('invoices', ret);
+      ret.id=await add('invoices', ret);
+      await put('invoices',ret);
+      const cloudResult=await syncLegacyReturnToCloud(ret,original,requestedItems,date);
       await loadAll();
       closeModal();
-      toast('برگشت با محاسبه دقیق تخفیف و بهای تاریخی ثبت شد');
+      toast(cloudResult.message||'برگشت با محاسبه دقیق تخفیف و بهای تاریخی ثبت شد');
       showPage('reports');
     }
 
