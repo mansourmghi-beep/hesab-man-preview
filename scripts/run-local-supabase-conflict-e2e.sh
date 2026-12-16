@@ -9,15 +9,6 @@ SCHEMA_DUMP="${RUNNER_TEMP:-/tmp}/hesab-man-schema-only.sql"
 
 # pg_dump --schema-only reads catalog definitions only. No rows or user data are exported.
 docker run --rm --network host "$PG_TOOLS_IMAGE" \
-  pg_dump "$SUPABASE_DB_URL" \
-    --schema-only \
-    --no-owner \
-    --schema=public \
-    --schema=private \
-    --schema=extensions \
-    --file=/tmp/hesab-man-schema-only.sql
-
-docker run --rm --network host "$PG_TOOLS_IMAGE" \
   sh -lc 'pg_dump "$1" --schema-only --no-owner --schema=public --schema=private --schema=extensions' sh "$SUPABASE_DB_URL" \
   > "$SCHEMA_DUMP"
 
