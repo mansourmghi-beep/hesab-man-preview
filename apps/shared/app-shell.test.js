@@ -436,3 +436,13 @@ test('desktop exposes payment history and manager-protected check status screens
   assert.match(controller, /if \(name === 'چک‌ها'\)/);
   assert.match(controller, /if\(!navigator\.onLine\)return notice/);
 });
+
+test('mobile reports expose the check register and keep the balance tab reachable', async () => {
+  const mobile = await read(mobilePath);
+  assert.match(mobile, /id="reportTab-checks"/);
+  assert.match(mobile, /id="reportChecksPanel"/);
+  assert.match(mobile, /async function renderCheckRegister/);
+  assert.match(mobile, /async function transitionMobileCheck/);
+  assert.match(mobile, /balance:'reportBalancePanel'/);
+  assert.match(mobile, /balance:'reportTab-balance'/);
+});
