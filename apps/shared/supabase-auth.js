@@ -2,6 +2,16 @@ import { supabase } from './supabase-client.js';
 
 const DEVICE_KEY_PREFIX = 'hesab-man-21-device-v1-';
 const DEFAULT_STORE_NAME = 'گالری پرشین';
+const CONTEXT_STORAGE_KEY = 'hesab-man-21-cloud-context-v1';
+
+function saveContext(context) {
+  localStorage.setItem(CONTEXT_STORAGE_KEY, JSON.stringify(context));
+}
+
+function readCachedContext() {
+  try { return JSON.parse(localStorage.getItem(CONTEXT_STORAGE_KEY) || 'null'); }
+  catch { return null; }
+}
 
 function uuid() {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
@@ -150,13 +160,16 @@ async function ensureStoreContext(user) {
     if (createDeviceError) throw createDeviceError;
   }
 
-  return Object.freeze({
+  const context = Object.freeze({
     userId: user.id,
     email: user.email || '',
     storeId,
     deviceId,
-    role: role || 'owner'
+    role: role || 'owner',
+    offline: false
   });
+  saveContext(context);
+  return context;
 }
 
 export async function signInWithEmail(email, password) {
@@ -196,20 +209,39 @@ export async function signUpWithEmail(email, password) {
 }
 
 export async function resumeSignedInUser() {
-  const { data, error } = await supabase.auth.getSession();
-  if (error) throw error;
-  if (!data.session) return null;
+  const cached = readCachedContext();
+  try {
+    const { data, error } = await supabase.auth.getSession();
+    if (error) throw error;
+    if (!data.session) return null;
 
-  const { data: userData, error: userError } = await supabase.auth.getUser();
-  if (userError) throw userError;
-  if (!userData.user) return null;
+    if (!navigator.onLine && cached?.userId === data.session.user?.id) {
+      return Object.freeze({ ...cached, offline: true });
+    }
 
-  return ensureStoreContext(userData.user);
+    try {
+      const { data: userData, error: userError } = await supabase.auth.getUser();
+      if (userError) throw userError;
+      if (!userData.user) throw new Error('نشست کاربری معتبر نیست.');
+      return await ensureStoreContext(userData.user);
+    } catch (error) {
+      if (cached?.userId === data.session.user?.id) {
+        return Object.freeze({ ...cached, offline: true });
+      }
+      throw error;
+    }
+  } catch (error) {
+    if (!navigator.onLine && cached?.userId && cached?.storeId && cached?.deviceId) {
+      return Object.freeze({ ...cached, offline: true });
+    }
+    throw error;
+  }
 }
 
 export async function signOutCurrentDevice() {
   const { error } = await supabase.auth.signOut({ scope: 'local' });
   if (error) throw error;
+  localStorage.removeItem(CONTEXT_STORAGE_KEY);
 }
 
 export async function updateAccountPassword(password) {
