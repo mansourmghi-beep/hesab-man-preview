@@ -174,3 +174,14 @@ test('does not mutate source invoice or prior returns', () => {
   assert.deepEqual(saleInvoice, original);
   assert.deepEqual(previous, previousCopy);
 });
+
+
+test('rejects altered prior return snapshots before calculating another return', () => {
+  assert.throws(() => calculateReturn({
+    originalInvoice: saleInvoice,
+    previousReturns: [{
+      items: [{ lineIndex: 0, quantity: 1, amount: 300, costAmount: 200 }]
+    }],
+    returnItems: [{ lineIndex: 0, quantity: 1 }]
+  }), /previous_return_snapshot_mismatch/);
+});
