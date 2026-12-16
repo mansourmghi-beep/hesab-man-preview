@@ -1272,20 +1272,22 @@
       try {
         const core = globalThis.HesabManCore;
         const context = globalThis.HesabManContext;
-        if (core && context && product) {
-          const cloud = await core.upsertLegacyProduct(context, product);
-          await core.archiveProduct(context, cloud.productId);
-          if (navigator.onLine) await core.syncNow(context);
-        }
+        if (!core || !context || !product) throw new Error('اتصال امن برنامه آماده نیست.');
+        const cloud = await core.upsertLegacyProduct(context, product);
+        await core.archiveProduct(context, cloud.productId);
       } catch (error) {
-        console.warn('Product archive queued for retry:', error);
-        return toast('حذف ابری ثبت نشد؛ کالا فعلاً حذف نشد. دوباره تلاش کنید.');
+        console.warn('Product archive was not queued:', error);
+        return toast('حذف ثبت نشد؛ کالا فعلاً حذف نشد. دوباره تلاش کنید.');
+      }
+      if (navigator.onLine) {
+        try { await globalThis.HesabManCore.syncNow(globalThis.HesabManContext); }
+        catch (error) { console.warn('Archive will sync when connection returns:', error); }
       }
       await remove('products', id);
       await loadAll();
       closeModal();
       renderProducts();
-      toast('کالا حذف شد');
+      toast('حذف کالا ثبت شد');
     }
 
     // ========== Sale Cart ==========
@@ -2581,9 +2583,11 @@
       const core = globalThis.HesabManCore;
       const context = globalThis.HesabManContext;
       if (!core || !context) return;
+      let syncCompleted = skipNetworkSync;
       if (!skipNetworkSync && navigator.onLine) {
         try {
           await core.syncNow(context);
+          syncCompleted = true;
         } catch (error) {
           console.warn('Cloud sync deferred; local queue is preserved:', error);
         }
@@ -2600,7 +2604,7 @@
         const existing = core.findMatchingLegacyProduct(products, cloudProduct);
         let localId = existing?.id;
         if (localId === undefined && cloudProduct.legacyId !== null && cloudProduct.legacyId !== undefined &&
-            /^\\d+$/.test(String(cloudProduct.legacyId))) {
+            /^[0-9]+$/.test(String(cloudProduct.legacyId))) {
           const candidate = Number(cloudProduct.legacyId);
           if (!products.some(product => product.id === candidate)) localId = candidate;
         }
@@ -2615,9 +2619,11 @@
         }
         activeCloudIds.add(String(cloudProduct.id));
       }
-      for (const localProduct of products) {
-        if (localProduct.cloudId && !activeCloudIds.has(String(localProduct.cloudId))) {
-          await remove('products', localProduct.id);
+      if (syncCompleted) {
+        for (const localProduct of products) {
+          if (localProduct.cloudId && !activeCloudIds.has(String(localProduct.cloudId))) {
+            await remove('products', localProduct.id);
+          }
         }
       }
       await loadAll();
