@@ -8,8 +8,9 @@
 import * as AccountingCore from '../../packages/accounting-core/index.js';
 import { prepareLegacyInvoice, calculateLegacyPaymentStatus } from './legacy-adapter.js';
 import { prepareLegacyReturn } from './legacy-return-adapter.js';
+import * as SyncQueue from './sync-queue.js';
 
-const api = Object.freeze({ ...AccountingCore, prepareLegacyInvoice, prepareLegacyReturn, calculateLegacyPaymentStatus });
+const api = Object.freeze({ ...AccountingCore, ...SyncQueue, prepareLegacyInvoice, prepareLegacyReturn, calculateLegacyPaymentStatus });
 globalThis.HesabManCore = api;
 
 if (typeof document !== 'undefined') {
