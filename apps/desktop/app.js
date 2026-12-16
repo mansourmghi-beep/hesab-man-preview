@@ -164,6 +164,7 @@ async function renderDesktopLivePage(name) {
   }
   if (name === 'فاکتور فروش') { await renderDesktopInvoicePage('sale'); return; }
   if (name === 'فاکتور خرید') { await renderDesktopInvoicePage('purchase'); return; }
+  if (name === 'فهرست فاکتورها') { await renderDesktopInvoiceRegister(); return; }
   if (name === 'برگشت از فروش') { await renderDesktopReturnPage('sale_return'); return; }
   if (name === 'برگشت از خرید') { await renderDesktopReturnPage('purchase_return'); return; }
   if (name === 'طرف‌حساب‌ها') { await renderDesktopSuppliers(); return; }
@@ -678,10 +679,10 @@ async function saveDesktopInvoice(kind,shouldPrint) {
     desktopInvoiceFormState[kind]={};
     let posting;
     try{posting=await core().postInvoiceDraft(context(),draft.invoiceId);}
-    catch(error){console.warn('Invoice draft queued; posting will retry:',error);posting={status:'queued',error:error.message};}
+    catch(error){console.error('Invoice draft saved but finalization failed:',error);posting={status:'queued',error:error.cause?.message||error.message||'خطای نامشخص',code:error.code||null};}
     if(shouldPrint)printDesktopInvoice(kind,calculation,cartSnapshot,{supplier:supplier,invoiceNumber:document.getElementById('desktopInvoiceNumber').value.trim(),date:document.getElementById('desktopInvoiceDate').value,paymentRows:paymentRows,paymentStatus:paymentStatus});
     await renderDesktopInvoicePage(kind);
-    notice(posting.status==='posted'?'فاکتور ثبت و در دفتر مشترک نهایی شد.':posting.status==='awaiting_manager'?'فاکتور برای نهایی‌سازی مدیر در صف قرار گرفت.':'فاکتور در دستگاه ذخیره شد و پس از اتصال همگام می‌شود.');
+    notice(posting.status==='posted'?'فاکتور ثبت و در دفتر مشترک نهایی شد.':posting.status==='awaiting_manager'?'فاکتور برای نهایی‌سازی مدیر در صف قرار گرفت.':posting.error?'فاکتور ذخیره شد اما نهایی‌سازی نشد: '+posting.error+(posting.code?' ('+posting.code+')':'')+'؛ از «فهرست فاکتورها» تلاش مجدد کنید.':'فاکتور در دستگاه ذخیره شد و پس از اتصال همگام می‌شود.');
   } catch(error) {
     notice('ثبت فاکتور انجام نشد: '+error.message);
   }
@@ -698,6 +699,65 @@ function printDesktopInvoice(kind,calculation,items,meta) {
   window.print();
 }
 
+
+async function renderDesktopInvoiceRegister() {
+  const host=document.getElementById('desktopPageContent');
+  try {
+    const [invoices,itemRecords]=await Promise.all([
+      core().listLocalInvoices(context(),{includeDeleted:false}),
+      core().listLocalEntities({storeId:context().storeId,entityTable:'invoice_items'})
+    ]);
+    const itemsByInvoice=new Map();
+    itemRecords.forEach(function(record){
+      const item=record.payload||{};
+      const key=String(item.invoice_id||'');
+      if(!itemsByInvoice.has(key))itemsByInvoice.set(key,[]);
+      itemsByInvoice.get(key).push(item);
+    });
+    const kindLabel={sale:'فروش',purchase:'خرید',sale_return:'برگشت از فروش',purchase_return:'برگشت از خرید'};
+    const statusLabel={draft:'پیش‌نویس؛ نیازمند نهایی‌سازی',posted:'نهایی‌شده',partially_paid:'بخشی تسویه‌شده',settled:'تسویه‌شده',cancelled:'لغوشده'};
+    const rows=invoices.slice().sort(function(a,b){return String(b.issued_at||'').localeCompare(String(a.issued_at||''));});
+    host.innerHTML='<div class="desktop-toolbar"><span class="desktop-muted">همه فاکتورها، شامل موارد ذخیره‌شده و منتظر نهایی‌سازی</span><button class="btn" id="desktopInvoiceRegisterRefresh">بروزرسانی</button></div><section class="desktop-invoice-panel"><div style="overflow:auto"><table class="table"><thead><tr><th>نوع</th><th>شماره</th><th>تاریخ</th><th>طرف حساب</th><th>اقلام</th><th>مبلغ (تومان)</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody id="desktopInvoiceRegisterRows"></tbody></table></div><p class="desktop-muted">فاکتورهای پیش‌نویس تا زمان نهایی‌شدن، موجودی انبار را تغییر نمی‌دهند و در برگشت از فروش قابل انتخاب نیستند.</p></section>';
+    const draw=function(){
+      const body=document.getElementById('desktopInvoiceRegisterRows');
+      if(!body)return;
+      body.innerHTML=rows.length?rows.map(function(invoice){
+        const invoiceItems=itemsByInvoice.get(String(invoice.id))||[];
+        const names=invoiceItems.map(function(item){return esc(item.product_name_snapshot)+' × '+money(item.quantity);}).join('، ')||'اقلام در دسترس نیست';
+        const pending=invoice.status==='draft'||invoice.pendingSync;
+        const action=pending?'<button class="btn primary" data-retry-invoice="'+esc(invoice.id)+'">تلاش مجدد برای نهایی‌سازی</button>':'—';
+        const status=(statusLabel[invoice.status]||esc(invoice.status||'نامشخص'))+(invoice.pendingSync?' · در صف همگام‌سازی':'');
+        return '<tr><td>'+esc(kindLabel[invoice.invoice_kind]||invoice.invoice_kind)+'</td><td>'+esc(invoice.internal_number||invoice.external_number||invoice.id)+'</td><td>'+new Date(invoice.issued_at).toLocaleDateString('fa-IR')+'</td><td>'+esc(invoice.counterparty_name_snapshot||'مشتری گذری')+'</td><td>'+names+'</td><td>'+money(invoice.total_toman)+'</td><td>'+esc(status)+'</td><td>'+action+'</td></tr>';
+      }).join(''):'<tr><td colspan="8">هنوز فاکتوری ثبت نشده است.</td></tr>';
+      body.querySelectorAll('[data-retry-invoice]').forEach(function(button){
+        button.onclick=async function(){
+          button.disabled=true;
+          button.textContent='در حال بررسی…';
+          try{
+            const result=await core().postInvoiceDraft(context(),button.dataset.retryInvoice);
+            if(result.status==='posted'){
+              try{await core().syncNow(context());}catch(syncError){console.warn('Invoice posted; final refresh deferred',syncError);}
+              notice('فاکتور نهایی شد و گردش انبار بروزرسانی شد.');
+            }else if(result.status==='awaiting_manager'){
+              notice('فاکتور در انتظار تأیید مدیر است.');
+            }else{
+              notice('فاکتور هنوز نهایی نشده است؛ اتصال و صف همگام‌سازی را بررسی می‌کنیم.');
+            }
+            await renderDesktopInvoiceRegister();
+          }catch(error){
+            console.error('Invoice finalization retry failed',error);
+            const reason=error.cause?.message||error.message||'خطای نامشخص';
+            notice('نهایی‌سازی انجام نشد: '+reason+(error.code?' ('+error.code+')':''));
+            button.disabled=false;
+            button.textContent='تلاش مجدد برای نهایی‌سازی';
+          }
+        };
+      });
+    };
+    document.getElementById('desktopInvoiceRegisterRefresh').onclick=renderDesktopInvoiceRegister;
+    draw();
+  }catch(error){host.innerHTML='<section class="panel">دریافت فهرست فاکتورها انجام نشد: '+esc(error.message)+'</section>';}
+}
 
 async function renderDesktopReturnPage(kind) {
   const host=document.getElementById('desktopPageContent');
