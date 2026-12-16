@@ -44,4 +44,5 @@ function toggleMenu(id,btn){document.getElementById(id).classList.toggle('open')
 function setPage(name,el){document.getElementById('pageTitle').textContent=name;document.querySelectorAll('.navitem,.subitem').forEach(x=>x.classList.remove('active','selected'));el.classList.add(el.classList.contains('subitem')?'selected':'active')}
 function openProduct(name,emoji,price,stock,cat){document.getElementById('pName').textContent=name;document.getElementById('pEmoji').textContent=emoji;document.getElementById('pPrice').textContent=price+' تومان';document.getElementById('pMeta').textContent=cat+' · موجودی: '+stock;document.getElementById('overlay').classList.add('show')}
 function closeProduct(){document.getElementById('overlay').classList.remove('show')}
-</script></body></html>
+</script><script type="module" src="../shared/core-bridge.js"></script>
+</body></html>
