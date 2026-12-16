@@ -1,4 +1,4 @@
-const CACHE = 'hesab-man-mobile-staging-v21-v6';
+const CACHE = 'hesab-man-mobile-staging-v21-v7';
 const SUPABASE_SDK = 'https://esm.sh/@supabase/supabase-js@2.120.0?bundle';
 const ASSETS = [
   './',
@@ -26,6 +26,7 @@ const ASSETS = [
   '../shared/invoice-service.js',
   '../shared/checks-service.js',
   '../shared/payment-reversal-service.js',
+  '../shared/backup-service.js',
   '../shared/legacy-invoice-mirror.js',
   '../../packages/accounting-core/index.js',
   '../../packages/accounting-core/money.js',
