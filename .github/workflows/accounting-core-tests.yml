@@ -26,3 +26,6 @@ jobs:
         run: |
           npm test
           node --test ../../apps/shared/*.test.js
+          node --check ../../apps/shared/supabase-auth.js
+          node --check ../../apps/shared/supabase-client.js
+          node --check ../../apps/shared/supabase-auth-bridge.js
