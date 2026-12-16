@@ -129,6 +129,93 @@ function stockMutationInput(context, productId, options) {
   };
 }
 
+function categoryNameKey(value) {
+  return String(value ?? '').trim().normalize('NFKC').toLocaleLowerCase('fa');
+}
+
+function normalizeCategoryName(value) {
+  const name=String(value ?? '').trim().normalize('NFKC');
+  if(!name)return null;
+  if(name.length>120)throw new RangeError('product_category_name_too_long');
+  return name;
+}
+
+function categoryPayload(storeId,id,name,sortOrder=0) {
+  return Object.freeze({id,store_id:storeId,name,sort_order:sortOrder,deleted_at:null});
+}
+
+export async function listProductCategories(context,{db}={}) {
+  const storeId=requiredText(context?.storeId,'context_store_id');
+  const rows=await listLocalEntities({storeId,entityTable:'product_categories'}, {db});
+  return Object.freeze(rows.filter(row=>!row.deleted&&!row.payload.deleted_at)
+    .map(row=>Object.freeze({...row.payload,entityRevision:row.entityRevision,syncState:row.syncState,pendingSync:row.pendingSync}))
+    .sort((a,b)=>Number(a.sort_order||0)-Number(b.sort_order||0)||String(a.name).localeCompare(String(b.name),'fa')));
+}
+
+export async function ensureProductCategory(context,name,{db}={}) {
+  const normalized=normalizeCategoryName(name);
+  if(!normalized)return null;
+  const storeId=requiredText(context?.storeId,'context_store_id');
+  const categories=await listProductCategories(context,{db});
+  const existing=categories.find(item=>categoryNameKey(item.name)===categoryNameKey(normalized));
+  if(existing)return existing.id;
+  const id=createSyncUuid();
+  await saveLocalEntity({
+    context,entityTable:'product_categories',entityId:id,operation:'insert',baseRevision:0,
+    payload:categoryPayload(storeId,id,normalized,categories.length)
+  },{db});
+  return id;
+}
+
+export async function renameProductCategory(context,categoryId,newName,{db}={}) {
+  const storeId=requiredText(context?.storeId,'context_store_id');
+  const id=requiredText(categoryId,'product_category_id');
+  const name=normalizeCategoryName(newName);
+  if(!name)throw new TypeError('product_category_name_required');
+  const rows=await listLocalEntities({storeId,entityTable:'product_categories',includeDeleted:true},{db});
+  const current=rows.find(row=>String(row.entityId)===id);
+  if(!current||current.deleted||current.payload.deleted_at)throw new Error('product_category_not_found');
+  const duplicate=rows.find(row=>!row.deleted&&String(row.entityId)!==id&&categoryNameKey(row.payload.name)===categoryNameKey(name));
+  if(duplicate)throw new Error('product_category_name_exists');
+  return saveLocalEntity({
+    context,entityTable:'product_categories',entityId:id,operation:'update',
+    baseRevision:current.entityRevision,
+    payload:categoryPayload(storeId,id,name,Number(current.payload.sort_order||0))
+  },{db});
+}
+
+export async function renameProductCategoryByName(context,oldName,newName,{db}={}) {
+  const categories=await listProductCategories(context,{db});
+  const current=categories.find(item=>categoryNameKey(item.name)===categoryNameKey(oldName));
+  if(!current)throw new Error('product_category_not_found');
+  return renameProductCategory(context,current.id,newName,{db});
+}
+
+export async function archiveProductCategory(context,categoryId,{db}={}) {
+  const storeId=requiredText(context?.storeId,'context_store_id');
+  const id=requiredText(categoryId,'product_category_id');
+  const rows=await listLocalEntities({storeId,entityTable:'product_categories',includeDeleted:true},{db});
+  const current=rows.find(row=>String(row.entityId)===id);
+  if(!current||current.deleted||current.payload.deleted_at)return Object.freeze({duplicate:true});
+  const products=await listLocalEntities({storeId,entityTable:'products'},{db});
+  const linked=products.filter(row=>!row.deleted&&String(row.payload.category_id||'')===id);
+  for(const product of linked) {
+    await updateProduct(context,product.entityId,{category_id:null,categoryName:null},{db});
+  }
+  return saveLocalEntity({
+    context,entityTable:'product_categories',entityId:id,operation:'delete',
+    baseRevision:current.entityRevision,
+    payload:categoryPayload(storeId,id,current.payload.name,Number(current.payload.sort_order||0))
+  },{db});
+}
+
+export async function archiveProductCategoryByName(context,name,{db}={}) {
+  const categories=await listProductCategories(context,{db});
+  const category=categories.find(item=>categoryNameKey(item.name)===categoryNameKey(name));
+  if(!category)return Object.freeze({duplicate:true});
+  return archiveProductCategory(context,category.id,{db});
+}
+
 export async function createProduct(context, input, {
   db,
   id = createSyncUuid(),
@@ -139,7 +226,10 @@ export async function createProduct(context, input, {
   localMetadata = {}
 } = {}) {
   const storeId = requiredText(context?.storeId, 'context_store_id');
-  const fields = normalizeProductFields(input);
+  const categoryId = Object.prototype.hasOwnProperty.call(input || {},'category_id') || Object.prototype.hasOwnProperty.call(input || {},'categoryId')
+    ? (input.category_id ?? input.categoryId ?? null)
+    : await ensureProductCategory(context,input?.categoryName ?? input?.category ?? localMetadata.categoryName,{db});
+  const fields = normalizeProductFields({ ...input, category_id: categoryId });
   const createdAt = new Date().toISOString();
   const mutations = [localProductMutation(context, id, fields, 'insert', 0, {
     commandId, createdAt, localMetadata
@@ -174,7 +264,13 @@ export async function updateProduct(context, productId, changes, {
   }, { db });
   if (!current) throw new Error('product_not_found');
   if (current.deleted) throw new Error('product_already_archived');
-  const fields = normalizeProductFields({ ...current.payload, ...(changes || {}) });
+  const merged={...current.payload,...(changes||{})};
+  const hasCategoryId=Object.prototype.hasOwnProperty.call(changes||{},'category_id')||Object.prototype.hasOwnProperty.call(changes||{},'categoryId');
+  const categoryId=hasCategoryId?(changes.category_id??changes.categoryId??null):
+    (Object.prototype.hasOwnProperty.call(changes||{},'categoryName')||Object.prototype.hasOwnProperty.call(changes||{},'category')
+      ? await ensureProductCategory(context,changes.categoryName??changes.category,{db})
+      : current.payload.category_id??null);
+  const fields = normalizeProductFields({ ...merged, category_id: categoryId });
   return saveLocalEntity(localProductMutation(
     context, id, fields, 'update', current.entityRevision,
     { commandId, localMetadata: localMetadata ?? current.localMetadata }
@@ -201,7 +297,8 @@ export async function upsertLegacyProduct(context, legacyProduct, { db } = {}) {
     legacyId: legacyProduct.legacyId ?? (legacyProduct.cloudId ? null : legacyId),
     categoryName: optionalText(legacyProduct.category ?? legacyProduct.categoryName)
   };
-  const fields = normalizeProductFields(legacyProduct);
+  const categoryId=await ensureProductCategory(context,legacyProduct.category??legacyProduct.categoryName,{db});
+  const fields = normalizeProductFields({ ...legacyProduct, category_id: categoryId });
 
   if (!current) {
     return createProduct(context, legacyProduct, {
@@ -292,6 +389,8 @@ export async function listProducts(context, { db, includeInactive = false } = {}
   const storeId = requiredText(context?.storeId, 'context_store_id');
   const records = await listLocalEntities({ storeId, entityTable: 'products', includeDeleted: false }, { db });
   const active = records.filter(record => includeInactive || record.payload.is_active !== false);
+  const categoryRows=await listProductCategories(context,{db});
+  const categoryNames=new Map(categoryRows.map(category=>[String(category.id),category.name]));
   const products = await Promise.all(active.map(async record => {
     const inventory = await getProductInventory(context, record.entityId, { db });
     return Object.freeze({
@@ -300,7 +399,7 @@ export async function listProducts(context, { db, includeInactive = false } = {}
       inventoryValue: inventory.inventoryValue,
       averageCost: inventory.averageCost,
       legacyId: record.localMetadata?.legacyId ?? null,
-      categoryName: record.localMetadata?.categoryName ?? null,
+      categoryName: categoryNames.get(String(record.payload.category_id||'')) ?? record.localMetadata?.categoryName ?? null,
       entityRevision: record.entityRevision,
       syncState: record.syncState,
       pendingSync: record.pendingSync
@@ -316,13 +415,15 @@ export async function findProduct(context, productId, { db } = {}) {
   }, { db });
   if (!record) return null;
   const inventory = await getProductInventory(context, productId, { db });
+  const categoryRows=await listProductCategories(context,{db});
+  const category=categoryRows.find(item=>String(item.id)===String(record.payload.category_id||''));
   return Object.freeze({
     ...record.payload,
     stock: inventory.quantity,
     inventoryValue: inventory.inventoryValue,
     averageCost: inventory.averageCost,
     legacyId: record.localMetadata?.legacyId ?? null,
-    categoryName: record.localMetadata?.categoryName ?? null,
+    categoryName: category?.name ?? record.localMetadata?.categoryName ?? null,
     entityRevision: record.entityRevision,
     syncState: record.syncState,
     pendingSync: record.pendingSync
