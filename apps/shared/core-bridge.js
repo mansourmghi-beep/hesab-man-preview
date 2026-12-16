@@ -14,8 +14,37 @@ import * as OfflineRepository from './offline-repository.js';
 import * as ProductService from './product-service.js';
 import * as StockService from './stock-service.js';
 import * as OperationsService from './operations-service.js';
+import { getSupabaseClient } from './supabase-client.js';
 
-const api = Object.freeze({ ...AccountingCore, ...SyncQueue, ...SupabaseSync, ...OfflineRepository, ...ProductService, ...StockService, ...OperationsService, prepareLegacyInvoice, prepareLegacyReturn, calculateLegacyPaymentStatus });
+async function syncNow(context = globalThis.HesabManContext, options = {}) {
+  const supabase = options.supabase || await getSupabaseClient();
+  return SupabaseSync.syncWithSupabase({
+    supabase,
+    context,
+    applyRemoteChanges: OfflineRepository.applyRemoteChanges,
+    db: options.db,
+    queue: options.queue,
+    batchSize: options.batchSize,
+    maxPullPages: options.maxPullPages,
+    pageSize: options.pageSize,
+    processInbox: options.processInbox
+  });
+}
+
+const api = Object.freeze({
+  ...AccountingCore,
+  ...SyncQueue,
+  ...SupabaseSync,
+  ...OfflineRepository,
+  ...ProductService,
+  ...StockService,
+  ...OperationsService,
+  getSupabaseClient,
+  syncNow,
+  prepareLegacyInvoice,
+  prepareLegacyReturn,
+  calculateLegacyPaymentStatus
+});
 globalThis.HesabManCore = api;
 
 if (typeof document !== 'undefined') {
