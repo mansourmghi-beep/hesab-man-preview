@@ -259,3 +259,42 @@ export async function recordStaffTransaction(context, input, options = {}) {
   if (!staff || !staff.payload.is_active) throw new Error('active_staff_not_found');
   return saveLocalEntity(command, { db: options.db });
 }
+
+
+/** Records staff personal notes/expenses as informational data only. */
+export function prepareStaffPersonalExpense(context, input = {}, { commandId = createSyncUuid() } = {}) {
+  if (!['owner', 'admin', 'manager'].includes(context?.role)) throw new Error('staff_personal_expense_role_requires_manager');
+  const storeId = store(context);
+  const staffId = id(input.staff_id ?? input.staffId, 'staff_id');
+  const staffName = text(input.staff_name_snapshot ?? input.staffNameSnapshot, 'staff_name_snapshot', { max: 250 });
+  const occurredAt = text(input.occurred_at ?? input.occurredAt ?? new Date().toISOString(), 'staff_personal_expense_date', { max: 80 });
+  if (!Number.isFinite(Date.parse(occurredAt))) throw new TypeError('staff_personal_expense_date_invalid');
+  return Object.freeze({
+    context,
+    entityTable: 'staff_personal_expense_commands',
+    entityId: commandId,
+    operation: 'insert',
+    baseRevision: 0,
+    commandId,
+    payload: Object.freeze({
+      id: commandId,
+      store_id: storeId,
+      staff_id: staffId,
+      staff_name_snapshot: staffName,
+      title: text(input.title, 'staff_personal_expense_title', { max: 250 }),
+      amount_toman: amount(input.amount_toman ?? input.amountToman ?? input.amount, 'staff_personal_expense_amount', { positive: true }),
+      occurred_at: new Date(occurredAt).toISOString(),
+      notes: text(input.notes, 'staff_personal_expense_notes', { optional: true, max: 1000 })
+    })
+  });
+}
+export async function recordStaffPersonalExpense(context, input, options = {}) {
+  const command = prepareStaffPersonalExpense(context, input, options);
+  const staff = await getLocalEntity({
+    storeId: store(context),
+    entityTable: 'staff',
+    entityId: command.payload.staff_id
+  }, { db: options.db });
+  if (!staff || !staff.payload.is_active) throw new Error('active_staff_not_found');
+  return saveLocalEntity(command, { db: options.db });
+}
