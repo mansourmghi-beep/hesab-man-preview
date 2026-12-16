@@ -36,6 +36,24 @@ test('adapts a legacy purchase cart and retains discounted acquisition snapshot'
   assert.equal(result.items[0].costQuantitySnapshot, 2);
 });
 
+test('applies both per-line and whole-invoice discounts to legacy invoice rows', () => {
+  const result = prepareLegacyInvoice({
+    type: 'sale',
+    items: [
+      { productId: 31, name: 'کالای تخفیف‌دار', price: 2_000, costPrice: 1_000, qty: 2, lineDiscount: 500 },
+      { productId: 32, name: 'کالای دوم', price: 1_000, costPrice: 500, qty: 1, lineDiscount: 0 }
+    ],
+    invoiceDiscount: 300
+  });
+  assert.equal(result.subtotal, 5_000);
+  assert.equal(result.lineDiscountTotal, 500);
+  assert.equal(result.invoiceDiscount, 300);
+  assert.equal(result.totalDiscount, 800);
+  assert.equal(result.total, 4_200);
+  assert.equal(result.items[0].lineDiscount, 500);
+  assert.equal(result.items[0].finalAmount + result.items[1].finalAmount, 4_200);
+});
+
 test('rejects invalid or incomplete legacy invoice rows', () => {
   assert.throws(() => prepareLegacyInvoice({ type: 'sale', items: [] }), /items_required/);
   assert.throws(() => prepareLegacyInvoice({
