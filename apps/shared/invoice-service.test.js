@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   prepareInvoiceDraft,
   prepareInvoicePaymentCommand,
+  summarizeQueuedInvoicePayments,
   postInvoiceDraft
 } from './invoice-service.js';
 
@@ -168,4 +169,19 @@ test('rejects duplicate or invalid original line indexes in return drafts', () =
     {lineIndex:0,productId,productNameSnapshot:'کالا',quantity:0.5,amount:50,costAmount:25}
   ]};
   assert.throws(()=>prepareInvoiceDraft(context,{invoiceKind:'sale_return',calculation:duplicate,originalInvoice,issuedAt:'2026-12-16T08:00:00.000Z'},{createId}),/return_line_indexes_invalid/);
+});
+
+
+test('summarizes queued invoice receipts separately from pending cheques', () => {
+  const invoice={id:'a3b4c5d6-1111-4222-8333-123456789abc'};
+  const records=[
+    {pendingSync:true,payload:{invoice_id:invoice.id,amount_toman:120000,method:'cash',is_cleared:true}},
+    {pendingSync:true,payload:{invoice_id:invoice.id,amount_toman:30000,method:'cheque',is_cleared:false}},
+    {pendingSync:false,payload:{invoice_id:invoice.id,amount_toman:50000,method:'card',is_cleared:true}},
+    {pendingSync:true,payload:{invoice_id:'another-invoice',amount_toman:90000,method:'cash',is_cleared:true}},
+    {pendingSync:true,payload:{invoice_id:invoice.id,amount_toman:10000,method:'cheque',is_cleared:false},syncState:'failed'}
+  ];
+  assert.deepEqual(summarizeQueuedInvoicePayments(invoice,records),{
+    queuedClearedToman:120000,queuedChequeToman:30000,queuedPaymentCount:2
+  });
 });
