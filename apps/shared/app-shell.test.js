@@ -326,3 +326,15 @@ test('shared core exposes atomic invoice draft and payment posting services', as
   assert.match(service, /post_invoice/);
   assert.match(service, /sale_cheque_not_allowed/);
 });
+
+
+test('mobile sale posting uses current weighted-average cost and shared invoice draft service', async () => {
+  const mobile = await read(mobilePath);
+  assert.match(mobile, /async function syncLegacyInvoiceToCloud/);
+  assert.match(mobile, /core\.createInvoiceDraft\(context/);
+  assert.match(mobile, /core\.recordInvoicePayment\(context/);
+  assert.match(mobile, /core\.postInvoiceDraft\(context/);
+  assert.match(mobile, /core\.getProductInventory\(globalThis\.HesabManContext,product\.cloudId\)/);
+  assert.match(mobile, /state\.averageCost/);
+  assert.match(mobile, /موجودی .* کافی نیست/);
+});
