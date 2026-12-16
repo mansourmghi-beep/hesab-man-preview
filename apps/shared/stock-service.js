@@ -150,10 +150,49 @@ export async function getProductInventory(context, productId, { db } = {}) {
   const pendingCommands = await listLocalEntities({ storeId, entityTable: 'stock_commands' }, { db });
   const provisional = pendingCommands
     .filter(record => record.payload.product_id === id)
-    .sort((a, b) => String(a.localUpdatedAt).localeCompare(String(b.localUpdatedAt)))
-    .map(mapPendingStockCommand)
-    .filter(Boolean);
-  return calculateInventoryState({ movements: [...movements, ...provisional] });
+    .map(record => ({
+      at: record.localUpdatedAt || '',
+      movement: mapPendingStockCommand(record)
+    }))
+    .filter(item => item.movement);
+
+  // Locally posted invoices affect stock immediately, before the server
+  // posts them. Once a matching server movement arrives, its local projection
+  // is skipped to avoid counting the same invoice twice.
+  const serverInvoiceIds = new Set(records
+    .filter(record => record.payload.product_id === id && record.payload.invoice_id)
+    .map(record => String(record.payload.invoice_id)));
+  const [invoiceRows, itemRows] = await Promise.all([
+    listLocalEntities({ storeId, entityTable: 'invoices' }, { db }),
+    listLocalEntities({ storeId, entityTable: 'invoice_items' }, { db })
+  ]);
+  const localInvoices = invoiceRows
+    .filter(record => record.localMetadata?.locallyPosted && !serverInvoiceIds.has(String(record.entityId)))
+    .sort((a, b) => String(a.localMetadata?.localPostedAt || '').localeCompare(String(b.localMetadata?.localPostedAt || '')));
+  const invoiceType = {
+    sale: 'sale',
+    purchase: 'purchase',
+    sale_return: 'sale_return',
+    purchase_return: 'purchase_return'
+  };
+  for (const invoice of localInvoices) {
+    const type = invoiceType[invoice.payload.invoice_kind];
+    if (!type) continue;
+    for (const row of itemRows) {
+      const item = row.payload;
+      if (item.invoice_id !== invoice.entityId || item.product_id !== id) continue;
+      const costAmount = Number(item.cost_amount_toman);
+      if (!Number.isSafeInteger(costAmount) || costAmount < 0) {
+        throw new Error('local_invoice_stock_cost_snapshot_missing');
+      }
+      provisional.push({
+        at: invoice.localMetadata.localPostedAt || invoice.localUpdatedAt || '',
+        movement: { type, quantity: parseStockQuantity(item.quantity), costAmount }
+      });
+    }
+  }
+  provisional.sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  return calculateInventoryState({ movements: [...movements, ...provisional.map(item => item.movement)] });
 }
 
 export async function listInventory(context, { db } = {}) {
