@@ -111,3 +111,17 @@ test('rejects non-JSON values and malformed backup records', () => {
     invoices: { keyPath: 'id', records: [{ amount: 1 }] }
   }), /backup_record_key_missing/);
 });
+
+test('imports the previous mobile JSON backup shape through a safe merge envelope', () => {
+  const legacy = {
+    version: 1,
+    exportedAt: '2026-11-25T10:00:00.000Z',
+    products: [{ id: 1, name: 'کالای قدیمی' }],
+    parties: [], invoices: [], checks: [], staffNotes: [],
+    staffPersonalExpenses: [], storeExpenses: [], paymentDocuments: []
+  };
+  const parsed = parseBackupText(JSON.stringify(legacy), { expectedStoreId: storeId });
+  assert.equal(parsed.storeId, storeId);
+  assert.equal(parsed.sourceDeviceId, 'legacy-mobile-json-backup');
+  assert.equal(parsed.stores.products.records[0].name, 'کالای قدیمی');
+});
