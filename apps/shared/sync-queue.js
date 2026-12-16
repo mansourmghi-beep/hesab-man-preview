@@ -1,13 +1,15 @@
 /**
  * حساب من ۲۱ – durable offline command queue.
  *
- * This database is deliberately separate from the legacy HesabManDB v4.
- * It stores only sync envelopes/cursors/conflicts; it does not migrate or
- * rewrite existing accounting records.
+ * Unified per-device database for legacy accounting records and sync state.
+ * The previous sync database is copied idempotently and kept intact as a
+ * recovery source; no source database is deleted by this migration.
  */
 
-export const SYNC_DB_NAME = 'HesabManCoreStagingDB';
-export const SYNC_DB_VERSION = 4;
+export const SYNC_DB_NAME = 'HesabManDB';
+export const SYNC_DB_VERSION = 5;
+export const LEGACY_SYNC_DB_NAME = 'HesabManCoreStagingDB';
+export const LEGACY_SYNC_DB_VERSION = 4;
 
 const OPERATIONS = new Set(['insert', 'update', 'delete']);
 const COMMAND_STATES = new Set(['pending', 'sending', 'acknowledged', 'conflict', 'failed']);
@@ -112,45 +114,144 @@ function transactionResult(transaction) {
   });
 }
 
-export function openSyncDatabase(factory = globalThis.indexedDB) {
-  if (!factory?.open) return Promise.reject(new Error('indexeddb_unavailable'));
+function ensureUnifiedStores(db) {
+  // Existing mobile accounting stores (also provisioned on a fresh desktop).
+  for (const name of ['products', 'parties', 'invoices', 'checks', 'staffNotes', 'paymentDocuments', 'staffPersonalExpenses', 'storeExpenses']) {
+    if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'id', autoIncrement: true });
+  }
+  if (!db.objectStoreNames.contains('sync_commands')) {
+    const commands = db.createObjectStore('sync_commands', { keyPath: 'commandId' });
+    commands.createIndex('by_store', 'storeId', { unique: false });
+    commands.createIndex('by_status', 'status', { unique: false });
+    commands.createIndex('by_created_at', 'createdAt', { unique: false });
+  }
+  if (!db.objectStoreNames.contains('sync_cursors')) db.createObjectStore('sync_cursors', { keyPath: 'storeId' });
+  if (!db.objectStoreNames.contains('sync_conflicts')) {
+    const conflicts = db.createObjectStore('sync_conflicts', { keyPath: 'conflictId' });
+    conflicts.createIndex('by_command', 'commandId', { unique: false });
+    conflicts.createIndex('by_store', 'storeId', { unique: false });
+  }
+  if (!db.objectStoreNames.contains('device_settings')) db.createObjectStore('device_settings', { keyPath: 'key' });
+  if (!db.objectStoreNames.contains('local_entities')) {
+    const entities = db.createObjectStore('local_entities', { keyPath: 'key' });
+    entities.createIndex('by_store', 'storeId', { unique: false });
+    entities.createIndex('by_store_table', ['storeId', 'entityTable'], { unique: false });
+    entities.createIndex('by_revision', ['storeId', 'serverRevision'], { unique: false });
+  }
+  if (!db.objectStoreNames.contains('local_conflicts')) {
+    const conflicts = db.createObjectStore('local_conflicts', { keyPath: 'conflictId' });
+    conflicts.createIndex('by_store', 'storeId', { unique: false });
+    conflicts.createIndex('by_entity', ['storeId', 'entityTable', 'entityId'], { unique: false });
+  }
+}
+
+function reqValue(request) {
   return new Promise((resolve, reject) => {
-    const request = factory.open(SYNC_DB_NAME, SYNC_DB_VERSION);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error('indexeddb_request_failed'));
+  });
+}
+
+function txDone(tx) {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = resolve;
+    tx.onabort = () => reject(tx.error || new Error('indexeddb_transaction_aborted'));
+    tx.onerror = () => reject(tx.error || new Error('indexeddb_transaction_failed'));
+  });
+}
+
+/**
+ * Copy the old sync DB into HesabManDB without deleting or modifying the
+ * source. Existing target keys win on collision; a collision report is kept
+ * locally for inspection instead of silently overwriting either record.
+ */
+async function migrateLegacySyncDatabase(target, factory) {
+  const markerKey = 'migration:HesabManCoreStagingDB:v4';
+  const markerTx = target.transaction(['device_settings'], 'readonly');
+  const marker = await reqValue(markerTx.objectStore('device_settings').get(markerKey));
+  await txDone(markerTx);
+  if (marker?.completed) return marker;
+
+  const source = await new Promise((resolve, reject) => {
+    const request = factory.open(LEGACY_SYNC_DB_NAME);
     request.onupgradeneeded = () => {
-      const db = request.result;
-      if (!db.objectStoreNames.contains('sync_commands')) {
-        const commands = db.createObjectStore('sync_commands', { keyPath: 'commandId' });
-        commands.createIndex('by_store', 'storeId', { unique: false });
-        commands.createIndex('by_status', 'status', { unique: false });
-        commands.createIndex('by_created_at', 'createdAt', { unique: false });
-      }
-      if (!db.objectStoreNames.contains('sync_cursors')) {
-        db.createObjectStore('sync_cursors', { keyPath: 'storeId' });
-      }
-      if (!db.objectStoreNames.contains('sync_conflicts')) {
-        const conflicts = db.createObjectStore('sync_conflicts', { keyPath: 'conflictId' });
-        conflicts.createIndex('by_command', 'commandId', { unique: false });
-        conflicts.createIndex('by_store', 'storeId', { unique: false });
-      }
-      if (!db.objectStoreNames.contains('device_settings')) {
-        db.createObjectStore('device_settings', { keyPath: 'key' });
-      }
-      if (!db.objectStoreNames.contains('local_entities')) {
-        const entities = db.createObjectStore('local_entities', { keyPath: 'key' });
-        entities.createIndex('by_store', 'storeId', { unique: false });
-        entities.createIndex('by_store_table', ['storeId', 'entityTable'], { unique: false });
-        entities.createIndex('by_revision', ['storeId', 'serverRevision'], { unique: false });
-      }
-      if (!db.objectStoreNames.contains('local_conflicts')) {
-        const conflicts = db.createObjectStore('local_conflicts', { keyPath: 'conflictId' });
-        conflicts.createIndex('by_store', 'storeId', { unique: false });
-        conflicts.createIndex('by_entity', ['storeId', 'entityTable', 'entityId'], { unique: false });
-      }
+      // Opening a previously absent legacy DB creates an empty recovery shell.
     };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error('legacy_sync_db_open_failed'));
+    request.onblocked = () => reject(new Error('legacy_sync_db_open_blocked'));
+  });
+
+  const copied = {};
+  const collisions = [];
+  try {
+    for (const storeName of Array.from(source.objectStoreNames)) {
+      if (!target.objectStoreNames.contains(storeName)) continue;
+      const readTx = source.transaction([storeName], 'readonly');
+      const sourceStore = readTx.objectStore(storeName);
+      const records = await reqValue(sourceStore.getAll());
+      await txDone(readTx);
+      if (!records.length) { copied[storeName] = 0; continue; }
+
+      const targetTx = target.transaction([storeName], 'readwrite');
+      const targetStore = targetTx.objectStore(storeName);
+      let count = 0;
+      for (const record of records) {
+        const keyPath = sourceStore.keyPath;
+        const key = Array.isArray(keyPath)
+          ? keyPath.map(part => record?.[part])
+          : record?.[keyPath];
+        if (key === undefined || key === null) {
+          collisions.push({ storeName, reason: 'missing_key' });
+          continue;
+        }
+        const existing = await reqValue(targetStore.get(key));
+        if (existing === undefined) {
+          targetStore.put(record);
+          count++;
+        } else if (canonicalizePayload(existing) !== canonicalizePayload(record)) {
+          collisions.push({ storeName, key: String(key), reason: 'target_key_differs' });
+        }
+      }
+      await txDone(targetTx);
+      copied[storeName] = count;
+    }
+  } finally {
+    source.close();
+  }
+
+  const result = {
+    key: markerKey,
+    completed: true,
+    sourceDatabase: LEGACY_SYNC_DB_NAME,
+    sourceVersion: LEGACY_SYNC_DB_VERSION,
+    copied,
+    collisions,
+    completedAt: new Date().toISOString(),
+    sourcePreserved: true
+  };
+  const writeTx = target.transaction(['device_settings'], 'readwrite');
+  writeTx.objectStore('device_settings').put(result);
+  await txDone(writeTx);
+  return Object.freeze(result);
+}
+
+export async function openSyncDatabase(factory = globalThis.indexedDB) {
+  if (!factory?.open) throw new Error('indexeddb_unavailable');
+  const database = await new Promise((resolve, reject) => {
+    const request = factory.open(SYNC_DB_NAME, SYNC_DB_VERSION);
+    request.onupgradeneeded = () => ensureUnifiedStores(request.result);
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error || new Error('indexeddb_open_failed'));
     request.onblocked = () => reject(new Error('indexeddb_upgrade_blocked'));
   });
+  try {
+    await migrateLegacySyncDatabase(database, factory);
+    return database;
+  } catch (error) {
+    database.close();
+    throw error;
+  }
 }
 
 function immutableCommandIdentity(command) {
