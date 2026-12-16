@@ -50,6 +50,7 @@ test('bridge exposes required financial modules through one entry point', () => 
     'searchProducts',
     'parseStockQuantity',
     'prepareStockCommand',
+    'mapPendingStockCommand',
     'createStockCommand',
     'getProductInventory',
     'listInventory'
