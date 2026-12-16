@@ -249,12 +249,12 @@ async function renderDesktopChecksPage() {
       const allocationsForPayment=allocations.filter(function(item){return String(item.payment_id)===String(check.payment_id);});
       const invoice=invoiceMap.get(String(check.invoice_id||payment?.invoice_id||allocationsForPayment[0]?.invoice_id||''));
       const invoiceNumber=invoice?(invoice.internal_number||invoice.external_number||invoice.id):'—';
-      const actions=check.status==='pending'&&manager
+      const actions=check.status==='pending'&&manager&&!check.pendingTransitionStatus
         ? '<div class="desktop-actions"><button class="btn soft" data-check-id="'+esc(check.id)+'" data-check-status="cleared">وصول شد</button><button class="btn" data-check-id="'+esc(check.id)+'" data-check-status="bounced">برگشت خورد</button><button class="btn" data-check-id="'+esc(check.id)+'" data-check-status="returned">عودت شد</button><button class="btn" data-check-id="'+esc(check.id)+'" data-check-status="cancelled">باطل شد</button></div>'
         : '—';
       const due=check.due_date&&Number.isFinite(Date.parse(check.due_date))?new Date(check.due_date+'T00:00:00Z').toLocaleDateString('fa-IR'):'—';
       const direction=check.check_direction==='received'?'دریافتی':'پرداختی';
-      return '<tr><td>'+esc(direction)+'</td><td>'+esc(check.serial_number||'—')+'</td><td>'+esc(check.bank_name||'—')+'</td><td>'+esc(invoiceNumber)+'</td><td>'+money(check.amount_toman)+' تومان</td><td>'+esc(due)+'</td><td>'+esc(statusLabels[check.status]||check.status||'—')+'</td><td>'+actions+'</td></tr>';
+      return '<tr><td>'+esc(direction)+'</td><td>'+esc(check.serial_number||'—')+'</td><td>'+esc(check.bank_name||'—')+'</td><td>'+esc(invoiceNumber)+'</td><td>'+money(check.amount_toman)+' تومان</td><td>'+esc(due)+'</td><td>'+esc(check.pendingTransitionStatus?'در صف ثبت: '+(statusLabels[check.pendingTransitionStatus]||check.pendingTransitionStatus):(statusLabels[check.status]||check.status||'—'))+'</td><td>'+actions+'</td></tr>';
     }).join('');
     host.innerHTML='<section class="panel"><div class="section-head"><h3>دفتر چک‌ها</h3><span>تغییر وضعیت فقط برای مدیر و با اتصال اینترنت</span></div><div style="overflow:auto"><table class="table"><thead><tr><th>جهت</th><th>شناسه چک</th><th>بانک</th><th>فاکتور</th><th>مبلغ</th><th>سررسید</th><th>وضعیت</th><th>اقدام</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+(checks.length?'':'<div class="desktop-empty">هنوز چکی در دفتر مشترک ثبت نشده است.</div>')+'</section>';
     host.querySelectorAll('[data-check-status]').forEach(function(button){
@@ -269,11 +269,15 @@ async function renderDesktopChecksPage() {
 
 async function transitionDesktopCheck(checkId,newStatus) {
   if(!['owner','admin','manager'].includes(context().role))return notice('تغییر وضعیت چک فقط برای مدیر مجاز است.');
-  if(!navigator.onLine)return notice('برای تغییر وضعیت چک، ابتدا اتصال اینترنت را برقرار کنید.');
   const labels={cleared:'وصول‌شده',bounced:'برگشت‌خورده',returned:'عودت‌شده',cancelled:'باطل‌شده'};
   if(!window.confirm('وضعیت این چک به «'+labels[newStatus]+'» تغییر کند؟ این عملیات در سوابق مالی ثبت می‌شود.'))return;
   try {
-    await core().transitionCheckStatus(context(),{checkId,newStatus});
+    const result=await core().transitionCheckStatus(context(),{checkId,newStatus});
+    if(result?.queued){
+      notice('درخواست تغییر وضعیت روی همین دستگاه ذخیره شد؛ پس از اتصال اینترنت و همگام‌سازی، ثبت نهایی و محاسبه مانده انجام می‌شود.');
+      await renderDesktopChecksPage();
+      return;
+    }
     await core().syncNow(context());
     notice('وضعیت چک ثبت شد و مانده فاکتور دوباره محاسبه شد.');
     await renderDesktopChecksPage();
