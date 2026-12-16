@@ -1014,7 +1014,8 @@ async function renderDesktopStaff() {
     try { report=await core().loadStaffPositionReport(context()); }
     catch(error) { console.warn('Staff position report unavailable for this role or while offline:',error); }
     const reportById=new Map(report.map(function(row){return [row.staff_id,row];}));
-    host.innerHTML='<div class="desktop-toolbar"><input id="desktopStaffSearch" placeholder="جستجوی نام، سمت یا تلفن..."><button class="btn primary" id="desktopAddStaff">＋ افزودن کارمند</button></div><div class="panel"><table class="table"><thead><tr><th>نام</th><th>سمت</th><th>حقوق و مزایا</th><th>پرداخت قطعی</th><th>مانده طلب</th><th>چک در انتظار</th><th>هزینه شخصی</th><th>عملیات</th></tr></thead><tbody id="desktopStaffRows"></tbody></table><p class="desktop-muted">تعهد حقوق، پرداخت واقعی و هزینه شخصی کارکنان سه ثبت مستقل هستند. پرداخت چک تا زمان وصول، پرداخت قطعی نیست. گردش‌ها append-only هستند و حذف مستقیم ندارند.</p></div>';
+    const reportSourceNote=report.some(function(row){return row.report_source==='local_device';})?'<p class="desktop-muted">گزارش در حالت آفلاین از اطلاعات همین دستگاه محاسبه شده است؛ اطلاعات دستگاه دیگر پس از همگام‌سازی اضافه می‌شود.</p>':'';
+    host.innerHTML='<div class="desktop-toolbar"><input id="desktopStaffSearch" placeholder="جستجوی نام، سمت یا تلفن..."><button class="btn primary" id="desktopAddStaff">＋ افزودن کارمند</button></div><div class="panel"><table class="table"><thead><tr><th>نام</th><th>سمت</th><th>حقوق و مزایا</th><th>پرداخت قطعی</th><th>مانده طلب</th><th>چک در انتظار</th><th>هزینه شخصی</th><th>عملیات</th></tr></thead><tbody id="desktopStaffRows"></tbody></table><p class="desktop-muted">تعهد حقوق، پرداخت واقعی و هزینه شخصی کارکنان سه ثبت مستقل هستند. پرداخت چک تا زمان وصول، پرداخت قطعی نیست. گردش‌ها append-only هستند و حذف مستقیم ندارند.</p>'+reportSourceNote+'</div>';
     const draw=function(){
       const q=(document.getElementById('desktopStaffSearch').value||'').trim().toLocaleLowerCase('fa');
       const list=staff.filter(function(s){return !q||[s.name,s.phone,s.role_title].some(function(v){return String(v||'').toLocaleLowerCase('fa').includes(q);});});
@@ -1189,11 +1190,12 @@ async function loadDesktopLiveSalesReport() {
   try {
     const rows = await core().loadSalesGrossProfitReport(context(), from, to);
     const report = rows[0] || {};
+    const sourceNote=report.report_source==='local_device'?'<p class="desktop-muted">این گزارش از داده‌های محلی همین دستگاه محاسبه شده است؛ فروش‌های دستگاه دیگر پس از همگام‌سازی اضافه می‌شوند.</p>':'';
     result.innerHTML = '<div class="desktop-report-grid">' +
       '<div class="stat"><span class="label">فروش تسویه‌شده</span><strong>' + money(report.sales_total_toman) + '</strong></div>' +
       '<div class="stat"><span class="label">برگشت فروش</span><strong>' + money(report.sales_returns_total_toman) + '</strong></div>' +
       '<div class="stat"><span class="label">سود ناخالص قطعی</span><strong>محافظت‌شده</strong></div>' +
-      '<div class="stat"><span class="label">ردیف بدون بهای خرید</span><strong>' + money(report.missing_cost_sale_lines) + '</strong></div></div>';
+      '<div class="stat"><span class="label">ردیف بدون بهای خرید</span><strong>' + money(report.missing_cost_sale_lines) + '</strong></div></div>'+sourceNote;
   } catch (error) { result.textContent = 'گزارش دریافت نشد: ' + error.message; }
 }
 
