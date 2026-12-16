@@ -17,7 +17,9 @@ import {
   buildLocalInventoryCategoryReport,
   buildLocalStaffPositionReport,
   buildLocalCashflowBreakdownReport,
-  buildLocalCashflowPeriodReport
+  buildLocalCashflowPeriodReport,
+  buildLocalExpenseCategoryReport,
+  buildLocalCashflowExpenseStatusReport
 } from './reports-service.js';
 
 const context = { storeId: 'a2b3c4d5-1111-4222-8333-123456789abc' };
@@ -202,4 +204,28 @@ test('builds offline cashflow breakdown and period rows from cleared local event
   const monthly = buildLocalCashflowPeriodReport(events, from, to, 'month');
   assert.equal(monthly.length, 1);
   assert.equal(monthly[0].cash_inflow_toman, 5000);
+});
+
+
+test('builds offline expense category totals from local expense obligations', () => {
+  const rows = buildLocalExpenseCategoryReport([
+    { id: 'E1', category: 'اجاره', amount_toman: 10000, incurred_at: '2026-03-22T10:00:00Z' },
+    { id: 'E2', category: 'اجاره', amount_toman: 2000, incurred_at: '2026-03-23T10:00:00Z' },
+    { id: 'E3', category: 'خرید', amount_toman: 500, incurred_at: '2026-03-24T10:00:00Z', deleted: true }
+  ], from, to);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].expense_count, 2);
+  assert.equal(rows[0].total_expenses_toman, 12000);
+});
+
+test('builds offline expense status without treating pending cheques as paid', () => {
+  const rows = buildLocalCashflowExpenseStatusReport([
+    { id: 'E1', title: 'اجاره', amount_toman: 10000, incurred_at: '2026-03-22T10:00:00Z' }
+  ], [
+    { id: 'P1', target_type: 'store_expense', target_id: 'E1', amount_toman: 10000, method: 'cheque', is_cleared: false }
+  ], from, to);
+  assert.equal(rows[0].cleared_payments_toman, 0);
+  assert.equal(rows[0].pending_cheques_toman, 10000);
+  assert.equal(rows[0].outstanding_toman, 10000);
+  assert.equal(rows[0].status, 'pending_cheque');
 });
