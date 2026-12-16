@@ -1254,7 +1254,10 @@
           data.cloudId = result.productId;
           await put('products', data);
           syncQueued = true;
-          if (navigator.onLine) await core.syncNow(context);
+          if (navigator.onLine) {
+            await core.syncNow(context);
+            await syncProductsFromCloud({ skipNetworkSync: true });
+          }
         }
       } catch (error) {
         console.warn('Product cloud sync queued for retry:', error);
