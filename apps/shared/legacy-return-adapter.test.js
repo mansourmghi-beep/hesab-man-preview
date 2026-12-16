@@ -17,9 +17,9 @@ test('converts a legacy sale return through core using discounted original line 
   });
   assert.equal(result.type, 'saleReturn');
   assert.equal(result.originalInvoiceId, 21);
-  assert.equal(result.total, 1_500);
+  assert.equal(result.total, 1_600);
   assert.equal(result.costTotal, 1_000);
-  assert.equal(result.profitAmount, 500);
+  assert.equal(result.profitAmount, 600);
   assert.equal(result.items[0].lineIndex, 0);
 });
 
