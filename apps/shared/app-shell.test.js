@@ -181,3 +181,10 @@ test('both app caches include all Supabase auth modules and pinned SDK', async (
   assert.match(mobileSw, /@supabase\/supabase-js@2\.120\.0/);
   assert.match(desktopSw, /@supabase\/supabase-js@2\.120\.0/);
 });
+
+
+test('mobile auth screen does not claim cloud data sync is already active', async () => {
+  const mobile = await read(mobilePath);
+  assert.match(mobile, /همگام‌سازی اطلاعات در مرحله اتصال لایه داده فعال می‌شود/);
+  assert.doesNotMatch(mobile, /اطلاعات فروشگاه مشترک باشد/);
+});
