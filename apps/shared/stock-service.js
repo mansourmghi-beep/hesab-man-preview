@@ -1,0 +1,132 @@
+/**
+ * Offline-first stock commands and local inventory projection.
+ * Posted invoice stock movements are created by the server invoice RPCs;
+ * this service only handles opening stock and manual adjustments.
+ */
+import { calculateInventoryState } from '../../packages/accounting-core/inventory.js';
+import { parseToman, normalizeDigits } from '../../packages/accounting-core/money.js';
+import { createSyncUuid } from './sync-queue.js';
+import { listLocalEntities, saveLocalEntity } from './offline-repository.js';
+import { findProduct, listProducts } from './product-service.js';
+
+const INCOMING = new Set(['opening', 'adjustment_in']);
+const OUTGOING = new Set(['adjustment_out']);
+
+export function parseStockQuantity(value) {
+  let text = normalizeDigits(value).trim().replace(/٫/g, '.');
+  if (!/^\d+(?:\.\d{1,3})?$/.test(text)) throw new TypeError('invalid_stock_quantity');
+  const quantity = Number(text);
+  if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 999999999999) {
+    throw new RangeError('stock_quantity_out_of_range');
+  }
+  return quantity;
+}
+
+export function prepareStockCommand({ context, productId, action, quantity, unitCostToman, notes, commandId = createSyncUuid() } = {}) {
+  const storeId = String(context?.storeId || '').trim();
+  const id = String(productId || '').trim();
+  if (!storeId) throw new TypeError('context_store_id_required');
+  if (!id) throw new TypeError('product_id_required');
+  if (![...INCOMING, ...OUTGOING].includes(action)) throw new TypeError('invalid_stock_action');
+  const qty = parseStockQuantity(quantity);
+  const reason = String(notes ?? '').trim();
+  if (OUTGOING.has(action) && !reason) throw new TypeError('adjustment_reason_required');
+  if (reason.length > 1000) throw new RangeError('adjustment_reason_too_long');
+
+  let cost = null;
+  if (INCOMING.has(action)) {
+    if (unitCostToman === undefined || unitCostToman === null) throw new TypeError('stock_unit_cost_required');
+    cost = parseToman(unitCostToman);
+    if (cost < 0) throw new RangeError('stock_unit_cost_must_not_be_negative');
+  } else if (unitCostToman !== undefined && unitCostToman !== null) {
+    throw new TypeError('adjustment_out_cost_is_calculated');
+  }
+
+  return Object.freeze({
+    commandId,
+    entityId: commandId,
+    entityTable: 'stock_commands',
+    operation: 'insert',
+    baseRevision: 0,
+    payload: Object.freeze({
+      id: commandId,
+      store_id: storeId,
+      action,
+      product_id: id,
+      quantity: qty,
+      unit_cost_toman: cost,
+      notes: reason || null
+    })
+  });
+}
+
+export async function createStockCommand(context, productId, input, { db, commandId } = {}) {
+  const product = await findProduct(context, productId, { db });
+  if (!product) throw new Error('product_not_found');
+  if (product.pendingSync) throw new Error('product_must_sync_before_stock_adjustment');
+  if (!product.is_active) throw new Error('inactive_product_stock_adjustment_blocked');
+
+  const command = prepareStockCommand({
+    context,
+    productId,
+    ...input,
+    commandId: commandId || input?.commandId || createSyncUuid()
+  });
+
+  if (command.payload.action === 'opening') {
+    const existing = await listLocalEntities({
+      storeId: context.storeId,
+      entityTable: 'stock_movements'
+    }, { db });
+    if (existing.some(record => record.payload.product_id === productId)) {
+      throw new Error('opening_stock_already_recorded');
+    }
+  }
+
+  return saveLocalEntity({
+    context,
+    entityTable: command.entityTable,
+    entityId: command.entityId,
+    operation: command.operation,
+    baseRevision: command.baseRevision,
+    commandId: command.commandId,
+    payload: command.payload
+  }, { db });
+}
+
+function movementForInventory(record) {
+  const row = record.payload;
+  const type = row.movement_type;
+  const quantity = Math.abs(Number(row.quantity_delta));
+  const unitCost = row.unit_cost_toman === null || row.unit_cost_toman === undefined
+    ? null
+    : parseToman(row.unit_cost_toman);
+  const movement = { type, quantity };
+  if (INCOMING.has(type) || type === 'purchase' || type === 'sale_return' || type === 'purchase_return') {
+    if (unitCost === null) throw new Error('stock_movement_cost_history_missing');
+    movement.costAmount = Math.round(quantity * unitCost);
+  }
+  return movement;
+}
+
+export async function getProductInventory(context, productId, { db } = {}) {
+  const storeId = String(context?.storeId || '').trim();
+  const id = String(productId || '').trim();
+  if (!storeId || !id) throw new TypeError('store_and_product_required');
+  const records = await listLocalEntities({ storeId, entityTable: 'stock_movements' }, { db });
+  const movements = records
+    .filter(record => record.payload.product_id === id)
+    .sort((a, b) => a.serverRevision - b.serverRevision)
+    .map(movementForInventory);
+  return calculateInventoryState({ movements });
+}
+
+export async function listInventory(context, { db } = {}) {
+  const products = await listProducts(context, { db });
+  const inventory = [];
+  for (const product of products) {
+    const state = await getProductInventory(context, product.id, { db });
+    inventory.push(Object.freeze({ ...product, ...state }));
+  }
+  return Object.freeze(inventory);
+}
