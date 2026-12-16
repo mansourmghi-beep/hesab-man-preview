@@ -16,7 +16,7 @@ const base = {
   actorId: 'c2b3c4d5-1111-4222-8333-123456789abc',
   entityType: 'invoice',
   entityId: 'd2b3c4d5-1111-4222-8333-123456789abc',
-  operation: 'create',
+  operation: 'insert',
   baseRevision: 0,
   createdAt: '2026-12-16T00:00:00.000Z',
   schemaVersion: 1,
@@ -40,7 +40,7 @@ test('canonical payload serialization ignores object key insertion order', () =>
 });
 
 test('rejects invalid operation, revision, schema and date', () => {
-  assert.throws(() => createSyncCommand({ ...base, operation: 'delete' }), /invalid_sync_operation/);
+  assert.throws(() => createSyncCommand({ ...base, operation: 'cancel' }), /invalid_sync_operation/);
   assert.throws(() => createSyncCommand({ ...base, baseRevision: -1 }), /invalid_base_revision/);
   assert.throws(() => createSyncCommand({ ...base, schemaVersion: 0 }), /invalid_schema_version/);
   assert.throws(() => createSyncCommand({ ...base, createdAt: 'not-a-date' }), /invalid_command_created_at/);
@@ -74,4 +74,12 @@ test('creates a stable device identity record without store or account data', ()
 
 test('rejects malformed device identity UUID', () => {
   assert.throws(() => createDeviceIdentity({ deviceId: 'device-1' }), /device_id_must_be_uuid/);
+});
+
+
+test('server-compatible queue operations are insert, update and delete only', () => {
+  for (const operation of ['insert', 'update', 'delete']) {
+    assert.equal(validateSyncCommand({ ...base, operation }), true);
+  }
+  assert.throws(() => createSyncCommand({ ...base, operation: 'cancel' }), /invalid_sync_operation/);
 });
