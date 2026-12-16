@@ -75,6 +75,16 @@ function prepareDesktopWorkspace() {
       '.overlay{backdrop-filter:blur(5px);background:rgba(13,35,46,.48)}.dialog{border-radius:19px;padding:24px;box-shadow:0 24px 70px rgba(10,31,42,.22)}.action{border-radius:12px;padding:14px}.action:hover{background:#f3faf8}',
       '.desktop-loading{padding:28px}.desktop-muted{color:#71818b;font-size:11px}',
       '@media(max-width:1000px){.main{padding:22px}.desktop-welcome{padding:20px}}@media(max-width:720px){.main{padding:15px}.topbar{top:-15px}.desktop-welcome{padding:17px}.desktop-welcome h1{font-size:17px}.desktop-connection{display:none}}'
+      ,
+      /* Center each desktop workspace without scaling fonts or controls. Short pages
+         sit in the visual center; longer pages naturally become scrollable. */
+      '.main{display:flex;flex-direction:column;align-items:center;min-height:100vh;min-height:100dvh;overflow-y:auto;overflow-x:hidden}',
+      '.topbar{width:min(100%,1120px);flex:0 0 auto}',
+      '#desktopPageContent{width:min(100%,1120px);margin-block:auto;flex:0 0 auto}',
+      '.desktop-invoice-grid{width:min(100%,1000px);margin-inline:auto}',
+      '.desktop-invoice-panel{min-width:0}',
+      '.sidebar{overflow-y:auto;overscroll-behavior:contain}',
+      '@media(max-width:720px){.main{display:block;min-height:100vh}#desktopPageContent{width:100%;margin:0}.topbar{width:100%}}'
     ].join('');
     document.head.appendChild(style);
   }
