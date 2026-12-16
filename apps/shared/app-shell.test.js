@@ -316,7 +316,7 @@ test('mobile operations mirror only prunes after a completed network sync', asyn
 
 
 test('shared core exposes atomic invoice draft and payment posting services', async () => {
-  const bridge = await read(bridgePath);
+  const bridge = await read(fileURLToPath(new URL('./core-bridge.js', import.meta.url)));
   const servicePath = fileURLToPath(new URL('./invoice-service.js', import.meta.url));
   const service = await read(servicePath);
   assert.ok(bridge.includes("import * as InvoiceService from './invoice-service.js'"));
