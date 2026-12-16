@@ -198,3 +198,18 @@ test('requires a durable pull applier before any page can be acknowledged', asyn
     supabase, context, queue
   }), /durable_remote_change_applier_required/);
 });
+
+
+test('manager processes queued commands from other devices with an empty local outbox', async () => {
+  const queue = queueMock([]);
+  const supabase = fakeSupabase();
+  const result = await syncWithSupabase({
+    supabase,
+    context,
+    queue,
+    applyRemoteChanges: async () => {}
+  });
+  assert.equal(result.pushedCommands, 0);
+  assert.ok(result.backgroundInboxProcess);
+  assert.ok(supabase.calls.some(call => call[0] === 'process_sync_inbox_batch'));
+});
