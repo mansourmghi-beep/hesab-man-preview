@@ -60,7 +60,7 @@ export function buildLocalSalesGrossProfitReport({ invoices = [], items = [], st
     invoice.invoice_kind === 'sale' && invoice.status === 'settled'
   );
   const returnRows = inPeriod.filter(invoice =>
-    invoice.invoice_kind === 'sale_return' &&
+    invoice.invoice_kind === 'sale_return' && Boolean(invoice.original_invoice_id) &&
     ['posted', 'partially_paid', 'settled'].includes(invoice.status)
   );
   let missingCostLines = 0;
@@ -95,7 +95,7 @@ export function buildLocalSalesGrossProfitReport({ invoices = [], items = [], st
     sales_total_toman: report.settledSales,
     sales_returns_total_toman: report.salesReturns,
     net_sales_toman: report.netSales,
-    gross_profit_toman: report.grossProfit,
+    gross_profit_toman: missingCostLines ? null : report.grossProfit,
     missing_cost_sale_lines: missingCostLines,
     offline: true,
     report_source: 'local_device'
