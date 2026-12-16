@@ -67,8 +67,9 @@ export function buildLocalSalesGrossProfitReport({ invoices = [], items = [], st
   const sales = saleRows.map(invoice => {
     const lines = itemsByInvoice.get(String(invoice.id)) || [];
     const costTotal = lines.reduce((sum, line) => {
-      const cost = Number(line.cost_amount_toman);
-      if (!Number.isSafeInteger(cost) || cost < 0) {
+      const rawCost = line.cost_amount_toman;
+      const cost = Number(rawCost);
+      if (rawCost === null || rawCost === undefined || !Number.isSafeInteger(cost) || cost < 0) {
         missingCostLines++;
         return sum;
       }
@@ -78,9 +79,15 @@ export function buildLocalSalesGrossProfitReport({ invoices = [], items = [], st
   });
   const saleReturns = returnRows.map(invoice => {
     const lines = itemsByInvoice.get(String(invoice.id)) || [];
+    if (!lines.length) missingCostLines++;
     const costTotal = lines.reduce((sum, line) => {
-      const cost = Number(line.cost_amount_toman);
-      return Number.isSafeInteger(cost) && cost >= 0 ? sum + cost : sum;
+      const rawCost = line.cost_amount_toman;
+      const cost = Number(rawCost);
+      if (rawCost === null || rawCost === undefined || !Number.isSafeInteger(cost) || cost < 0) {
+        missingCostLines++;
+        return sum;
+      }
+      return sum + cost;
     }, 0);
     return {
       id: invoice.id,
