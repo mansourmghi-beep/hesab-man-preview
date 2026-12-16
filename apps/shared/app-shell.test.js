@@ -438,7 +438,7 @@ test('product categories use the revisioned offline sync path and are shared by 
   assert.match(service,/export async function ensureProductCategory/);
   assert.match(service,/export async function renameProductCategoryByName/);
   assert.match(service,/export async function archiveProductCategoryByName/);
-  assert.match(service,/category_id: categoryId/);
+  assert.match(service,/category_id: normalizeCategoryId/);
   assert.match(mobile,/core\.renameProductCategoryByName\(context,oldName,name\)/);
   assert.match(mobile,/core\.archiveProductCategoryByName\(context,name\)/);
   assert.match(desktop,/categoryName: document\.getElementById\('desktopLiveCategory'\)/);
