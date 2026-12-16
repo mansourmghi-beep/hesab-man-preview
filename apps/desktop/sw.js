@@ -4,6 +4,7 @@ const ASSETS = [
   './index.html',
   '../shared/core-bridge.js',
   '../shared/legacy-adapter.js',
+  '../shared/legacy-return-adapter.js',
   '../../packages/accounting-core/index.js',
   '../../packages/accounting-core/money.js',
   '../../packages/accounting-core/dates.js',
