@@ -28,7 +28,8 @@
 - `apps/shared/invoice-service.js`: ثبت اتمیک پیش‌نویس فاکتور و ردیف‌ها، نگهداری snapshot بهای تاریخی، ثبت فرمان‌های پرداخت آفلاین و نهایی‌سازی فاکتور با نقش مدیر.
 - `apps/shared/checks-service.js`: فهرست چک‌های همگام‌شده و تغییر وضعیت فقط از RPC امن سرور؛ تغییر وضعیت فقط برای owner/admin/manager و آنلاین مجاز است.
 - `apps/shared/product-service.js`: دسته‌بندی کالا با شناسه مشترک و همگام‌سازی revisioned؛ ایجاد/ویرایش کالا در دستگاه با SKU یا بارکد تکراری متوقف می‌شود و نام یکسان به‌تنهایی مانع ثبت نیست.
-- `supabase/staging/product-category-sync.sql`: اسکریپت تغییرات همگام‌سازی دسته‌بندی فقط برای staging.\n- `supabase/migrations/20261216_product_identity_sync_conflicts.sql` و `20261216_product_identity_sync_race_guard.sql`: جلوگیری سروری از ایجاد کالای تکراری با SKU/بارکد؛ تکرار به‌صورت تعارض ثبت می‌شود، نه رد مبهم فرمان. قفل تراکنشی هم‌زمانی دو دستگاه را پوشش می‌دهد.
+- `supabase/staging/product-category-sync.sql`: اسکریپت تغییرات همگام‌سازی دسته‌بندی فقط برای staging.
+- `supabase/migrations/20261216_product_identity_sync_conflicts.sql` و `20261216_product_identity_sync_race_guard.sql`: جلوگیری سروری از ایجاد کالای تکراری با SKU/بارکد؛ تکرار به‌صورت تعارض ثبت می‌شود، نه رد مبهم فرمان. قفل تراکنشی هم‌زمانی دو دستگاه را پوشش می‌دهد.
 - `apps/shared/reports-service.js`: گزارش‌های فقط‌خواندنی فروش و سود، گردش نقدی، وضعیت هزینه‌ها، ارزش موجودی و گزارش مانده حقوق کارکنان.
 - `apps/shared/supabase-sync.js`: ارسال فرمان‌ها، پردازش inbox بر اساس نقش، دریافت صفحه‌های تغییرات و تأیید cursor فقط پس از ذخیره محلی. فرمان پرداخت فاکتور تا زمانی که فاکتور نهایی نشده باشد در دستگاه نگه داشته می‌شود.\n- `apps/shared/stock-sync.integration.test.js`: شبیه‌سازی دو دستگاه؛ قطع ارتباط پس از اعمال سرور، ارسال مجدد همان فرمان موجودی، کنترل ایجاد فقط یک گردش و دریافت آن در دستگاه دوم.
 - `apps/shared/supabase-auth.js` و `supabase-auth-bridge.js`: احراز هویت ایمیلی با SDK ثابت و بارگذاری تنبل؛ فقط کلید عمومی پروژه آزمایشی.
