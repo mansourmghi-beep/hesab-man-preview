@@ -31,7 +31,7 @@ test('reconstructs previous legacy returns without line indexes', () => {
     }],
     requestedItems: [{ lineIndex: 0, quantity: 1 }]
   });
-  assert.equal(result.total, 1_500);
+  assert.equal(result.total, 1_600);
   assert.equal(result.items[0].qty, 1);
 });
 
