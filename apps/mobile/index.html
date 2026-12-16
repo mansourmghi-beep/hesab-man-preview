@@ -1982,7 +1982,22 @@
       const itemProfit=items.reduce((sum,it) => sum + (Number(it.price||0)-Number(it.costPrice ?? products.find(p=>p.id===it.productId)?.buyPrice ?? 0))*Number(it.qty||0),0);
       return itemProfit - Number(inv.discountAmount||0);
     }
-    function saleIsSettled(i) { return i.type !== 'sale' || Number(i.paidAmount||0) >= Number(i.total||0) - 0.0001; }
+    function saleIsSettled(i) {
+      if (i.type !== 'sale') return true;
+      const core = globalThis.HesabManCore;
+      if (core?.calculateLegacyPaymentStatus) {
+        try {
+          return core.calculateLegacyPaymentStatus({
+            invoice: i,
+            paymentDocuments
+          }).isSettled;
+        } catch (error) {
+          console.error('Sale settlement calculation failed', error);
+          return false;
+        }
+      }
+      return Number(i.paidAmount||0) >= Number(i.total||0) - 0.0001;
+    }
     function saleSettlementTimestamp(i) {
       if(!i || !saleIsSettled(i)) return Number(i?.date||0);
       const docs=paymentDocuments.filter(d=>Number(d.invoiceId)===Number(i.id)&&Number(d.amount||0)>0);
