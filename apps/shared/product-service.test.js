@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeProductFields } from './product-service.js';
+import { normalizeProductFields, findMatchingLegacyProduct, toLegacyProductRecord } from './product-service.js';
 
 test('normalizes product fields to the strict Supabase sync payload shape', () => {
   const product = normalizeProductFields({
@@ -44,3 +44,26 @@ test('requires a boolean active flag', () => {
 });
 
 
+
+
+test('matches cloud products to existing local rows by cloud UUID or local legacy ID', () => {
+  const local = [{ id: 12, cloudId: 'cloud-1' }, { id: 13 }];
+  assert.equal(findMatchingLegacyProduct(local, { id: 'cloud-1' }), local[0]);
+  assert.equal(findMatchingLegacyProduct(local, { id: 'cloud-2', legacyId: '13' }), local[1]);
+  assert.equal(findMatchingLegacyProduct(local, { id: 'cloud-3' }), null);
+});
+
+test('maps normalized cloud product fields back to the legacy mobile product shape', () => {
+  const mapped = toLegacyProductRecord({
+    id: 'cloud-1', name: 'کالا', categoryName: 'لوازم',
+    purchase_price_toman: 1200, sale_price_toman: 1800,
+    stock: 4, description: 'توضیح', sku: 'SKU1',
+    barcode: 'BC1', photo_path: null, is_active: true
+  }, 42);
+  assert.equal(mapped.id, 42);
+  assert.equal(mapped.cloudId, 'cloud-1');
+  assert.equal(mapped.buyPrice, 1200);
+  assert.equal(mapped.salePrice, 1800);
+  assert.equal(mapped.stock, 4);
+  assert.equal(mapped.category, 'لوازم');
+});
