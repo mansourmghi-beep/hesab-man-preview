@@ -3,6 +3,9 @@ name: Supabase local two-device conflict E2E
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   local-conflict-e2e:
     runs-on: ubuntu-latest
