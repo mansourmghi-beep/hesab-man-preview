@@ -3215,6 +3215,9 @@
         previewNode.textContent='آماده افزودن '+plan.additions+' رکورد؛ '+plan.identical+' رکورد یکسان. اطلاعات فعلی حفظ می‌شود.';
         if(!confirm('فایل معتبر است. اطلاعات جدید به‌صورت امن اضافه شود؟ هیچ داده فعلی حذف یا جایگزین نمی‌شود.'))return;
         const result=await core.restoreLocalBackup(text,{context});
+        await syncProductsFromCloud({skipNetworkSync:true});
+        await syncOperationsFromCloud({skipNetworkSync:true});
+        await syncInvoicesFromCloud();
         await loadAll();
         previewNode.textContent='بازیابی انجام شد؛ '+result.added+' رکورد اضافه شد.';
         toast('بازیابی امن با موفقیت انجام شد');
