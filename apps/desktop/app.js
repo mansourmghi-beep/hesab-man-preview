@@ -217,7 +217,7 @@ async function renderDesktopBackupPage() {
       const url=URL.createObjectURL(blob);
       const link=document.createElement('a');
       link.href=url;link.download='hesab-man-backup-'+new Date().toISOString().slice(0,10)+'.json';
-      document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
+      document.body.appendChild(link);link.click();link.remove();setTimeout(function(){URL.revokeObjectURL(url);},1000);
       status.textContent='فایل پشتیبان با موفقیت ساخته شد. آن را در محل امن نگهداری کنید.';
     }catch(error){status.textContent='ساخت پشتیبان انجام نشد: '+(error.message||'خطای نامشخص');}
     finally{button.disabled=false;}
