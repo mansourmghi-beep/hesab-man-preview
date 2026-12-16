@@ -407,3 +407,14 @@ test('shared bridge exports cloud invoice mirror mapper', async () => {
   assert.match(bridge, /import \* as LegacyInvoiceMirror from '.\/legacy-invoice-mirror.js'/);
   assert.match(bridge, /\.\.\.LegacyInvoiceMirror/);
 });
+
+
+test('mobile mirrors cloud invoice, payment and check history into legacy invoice views', async () => {
+  const mobile = await read(mobilePath);
+  assert.match(mobile, /async function syncInvoicesFromCloud/);
+  assert.match(mobile, /core\.mapCloudInvoiceToLegacy/);
+  assert.match(mobile, /entityTable:'payment_allocations'/);
+  assert.match(mobile, /entityTable:'checks'/);
+  assert.match(mobile, /localOriginalInvoiceId:originalLocalId/);
+  assert.match(mobile, /paymentDocuments=await getAll\('paymentDocuments'\)/);
+});
