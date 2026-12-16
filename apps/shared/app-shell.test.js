@@ -268,3 +268,15 @@ test('desktop supplier and store expense screens use the shared append-only serv
   assert.match(controller, /core\(\)\.recordIndependentPayment\(context\(\)/);
   assert.match(controller, /core\(\)\.archiveStoreExpense\(context\(\)/);
 });
+
+
+test('mobile suppliers and store expenses use shared offline services without turning expense method into payment', async () => {
+  const mobile = await read(mobilePath);
+  assert.match(mobile, /core\.saveSupplier\(context/);
+  assert.match(mobile, /core\.archiveSupplier\(context/);
+  assert.match(mobile, /core\.saveStoreExpense\(context/);
+  assert.match(mobile, /core\.archiveStoreExpense\(context/);
+  assert.match(mobile, /async function syncOperationsFromCloud/);
+  assert.match(mobile, /صرفاً یادداشت؛ سند پرداخت واقعی جدا ثبت می‌شود/);
+  assert.match(mobile, /سابقه فاکتور دارد؛ برای حفظ سوابق/);
+});
