@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  normalizeSupplier, normalizeStoreExpense, normalizeStaff,
+  prepareIndependentPayment
+} from './operations-service.js';
+
+const context = { storeId: 'a2b3c4d5-1111-4222-8333-123456789abc' };
+const target = 'd2b3c4d5-1111-4222-8333-123456789abc';
+const commandId = '4a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10';
+
+test('normalizes supplier fields to the exact server contract', () => {
+  assert.deepEqual(normalizeSupplier({name:'تأمین‌کننده',phone:'۱۲۳',address:'تهران'}), {
+    name:'تأمین‌کننده',phone:'۱۲۳',address:'تهران',notes:null
+  });
+  assert.throws(() => normalizeSupplier({name:' '}), /supplier_name_required/);
+});
+
+test('normalizes store expense as an obligation without implying payment', () => {
+  const expense = normalizeStoreExpense({
+    title:'اجاره',category:'ثابت',amountToman:'۲۵٬۰۰۰٬۰۰۰',
+    incurredAt:'2026-12-01T10:00:00.000Z'
+  });
+  assert.equal(expense.amount_toman,25_000_000);
+  assert.equal(expense.payment_id,undefined);
+  assert.throws(() => normalizeStoreExpense({title:'هزینه',amount:0,incurredAt:'2026-12-01'}),/positive/);
+  assert.throws(() => normalizeStoreExpense({title:'هزینه',amount:100,incurredAt:'not-a-date'}),/invalid/);
+});
+
+test('normalizes staff identity and validates active flag', () => {
+  assert.deepEqual(normalizeStaff({name:'کارمند',roleTitle:'فروشنده'}), {
+    name:'کارمند',phone:null,role_title:'فروشنده',is_active:true
+  });
+  assert.throws(() => normalizeStaff({name:'کارمند',isActive:'yes'}),/boolean/);
+});
+
+test('prepares cleared cash payment for a store expense with separate command ID', () => {
+  const command = prepareIndependentPayment(context,{
+    targetType:'store_expense',targetId:target,amount:'۲۵۰۰',method:'cash',
+    paidAt:'2026-12-01T10:00:00.000Z'
+  },{commandId});
+  assert.equal(command.entityTable,'independent_payment_commands');
+  assert.equal(command.payload.id,commandId);
+  assert.equal(command.payload.is_cleared,true);
+  assert.equal(command.payload.target_type,'store_expense');
+});
+
+test('cheque payments remain pending and require cheque due date', () => {
+  const command = prepareIndependentPayment(context,{
+    targetType:'staff',targetId:target,amount:5000,method:'cheque',
+    checkDueDate:'2026-12-31'
+  },{commandId,checkIdempotencyKey:target});
+  assert.equal(command.payload.is_cleared,false);
+  assert.equal(command.payload.check_idempotency_key,target);
+  assert.equal(command.payload.check_due_date,'2026-12-31');
+  assert.throws(() => prepareIndependentPayment(context,{
+    targetType:'staff',targetId:target,amount:5000,method:'cheque'
+  },{commandId}),/check_due_date_required/);
+});
+
+test('rejects customer payment targets, unsupported methods and malformed IDs', () => {
+  assert.throws(() => prepareIndependentPayment(context,{
+    targetType:'customer',targetId:target,amount:100,method:'cash'
+  }),/unsupported/);
+  assert.throws(() => prepareIndependentPayment(context,{
+    targetType:'staff',targetId:target,amount:100,method:'crypto'
+  }),/invalid_payment_method/);
+  assert.throws(() => prepareIndependentPayment(context,{
+    targetType:'staff',targetId:' ',amount:100,method:'cash'
+  }),/payment_target_id_required/);
+});
