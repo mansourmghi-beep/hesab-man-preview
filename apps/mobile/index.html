@@ -1798,6 +1798,9 @@
     async function deleteParty(id) {
       if (!confirm('حذف شود؟')) return;
       const party = parties.find(p => Number(p.id) === Number(id));
+      if (invoices.some(invoice => Number(invoice.partyId) === Number(id))) {
+        return toast('این طرف‌حساب سابقه فاکتور دارد؛ برای حفظ سوابق، حذف مستقیم آن مجاز نیست.');
+      }
       if (party?.type === 'supplier' && party.cloudId) {
         const core = globalThis.HesabManCore;
         const context = globalThis.HesabManContext;
