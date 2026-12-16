@@ -70,3 +70,12 @@ test('desktop shell registers its own offline service worker', async () => {
   const desktop = await read(desktopPath);
   assert.match(desktop, /navigator\.serviceWorker\.register\('sw\.js'\)/);
 });
+
+
+test('mobile return handler delegates to the shared return adapter', async () => {
+  const mobile = await read(mobilePath);
+  assert.match(mobile, /async function saveReturn\(id\)/);
+  assert.match(mobile, /core\.prepareLegacyReturn\(/);
+  assert.doesNotMatch(mobile, /async async function saveReturn/);
+  assert.match(mobile, /Number\.isSafeInteger\(Number\(it\.finalAmount\)\)/);
+});
