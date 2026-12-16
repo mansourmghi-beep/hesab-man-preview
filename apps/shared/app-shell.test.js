@@ -253,3 +253,18 @@ test('desktop app caches its live controller and keeps purchase cost values hidd
   assert.match(controller, /اطلاعات بهای خرید و ارزش موجودی در این صفحه نمایش داده نمی‌شود/);
   assert.match(controller, /<strong>محافظت‌شده<\/strong>/);
 });
+
+
+test('desktop supplier and store expense screens use the shared append-only services', async () => {
+  const desktop = await read(desktopPath);
+  const controllerPath = fileURLToPath(new URL('../desktop/app.js', import.meta.url));
+  const controller = await read(controllerPath);
+  assert.ok(desktop.includes("setPage('هزینه‌های فروشگاه',this)"));
+  assert.match(controller, /core\(\)\.listSuppliers\(context\(\)\)/);
+  assert.match(controller, /core\(\)\.saveSupplier\(context\(\)/);
+  assert.match(controller, /core\(\)\.archiveSupplier\(context\(\)/);
+  assert.match(controller, /core\(\)\.listStoreExpenses\(context\(\)\)/);
+  assert.match(controller, /core\(\)\.saveStoreExpense\(context\(\)/);
+  assert.match(controller, /core\(\)\.recordIndependentPayment\(context\(\)/);
+  assert.match(controller, /core\(\)\.archiveStoreExpense\(context\(\)/);
+});
