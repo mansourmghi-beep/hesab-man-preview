@@ -280,7 +280,7 @@ function prepareLocalRecord({ context, entityTable, entityId, operation, baseRev
   } else {
     if (!currentRecord) throw new Error('local_entity_not_found');
     if (currentRecord.deleted) throw new Error('local_entity_already_deleted');
-    if (currentRecord.syncState === 'conflict') throw new Error('local_entity_has_unresolved_conflict');
+    if (['conflict', 'rejected'].includes(currentRecord.syncState)) throw new Error('local_entity_has_unresolved_conflict');
     if (currentRecord.entityRevision !== baseRevision) throw new Error('local_entity_revision_mismatch');
   }
 
@@ -325,6 +325,15 @@ export async function saveLocalEntity(input, { db } = {}) {
   const stableCommandId = input.commandId || createSyncUuid();
   const stableEntityId = entityTable === 'stock_commands' ? stableCommandId : entityId;
   const key = entityKey(storeId, entityTable, stableEntityId);
+  const expectedCommand = createSyncCommand({
+    ...input,
+    commandId: stableCommandId,
+    storeId,
+    deviceId: input.context.deviceId,
+    actorId: input.context.userId,
+    entityType: entityTable,
+    entityId: stableEntityId
+  });
   const database = db || await openSyncDatabase();
 
   return new Promise((resolve, reject) => {
@@ -363,33 +372,40 @@ export async function saveLocalEntity(input, { db } = {}) {
       reject(tx.error || new Error('local_save_transaction_failed'));
     };
 
-    const currentRequest = entities.get(key);
-    currentRequest.onerror = () => fail(currentRequest.error || new Error('local_save_entity_read_failed'));
-    currentRequest.onsuccess = () => {
+    const commandRequest = commands.get(stableCommandId);
+    commandRequest.onerror = () => fail(commandRequest.error || new Error('local_save_command_read_failed'));
+    commandRequest.onsuccess = () => {
       try {
-        const currentRecord = currentRequest.result || null;
-        const plan = prepareLocalRecord({
-          ...input,
-          commandId: stableCommandId,
-          entityId: stableEntityId,
-          currentRecord
-        });
-        const commandRequest = commands.get(plan.command.commandId);
-        commandRequest.onerror = () => fail(commandRequest.error || new Error('local_save_command_read_failed'));
-        commandRequest.onsuccess = () => {
+        const existingCommand = commandRequest.result || null;
+        if (existingCommand) {
+          if (commandIdentity(existingCommand) !== commandIdentity(expectedCommand)) {
+            throw new Error('idempotency_key_payload_mismatch');
+          }
+          const existingEntityRequest = entities.get(key);
+          existingEntityRequest.onerror = () => fail(existingEntityRequest.error || new Error('local_save_entity_read_failed'));
+          existingEntityRequest.onsuccess = () => {
+            const existingEntity = existingEntityRequest.result || null;
+            if (!existingEntity) return fail(new Error('idempotent_command_entity_missing'));
+            result = Object.freeze({
+              entity: existingEntity,
+              command: existingCommand,
+              duplicate: true
+            });
+          };
+          return;
+        }
+
+        const currentRequest = entities.get(key);
+        currentRequest.onerror = () => fail(currentRequest.error || new Error('local_save_entity_read_failed'));
+        currentRequest.onsuccess = () => {
           try {
-            const existingCommand = commandRequest.result || null;
-            if (existingCommand) {
-              if (commandIdentity(existingCommand) !== commandIdentity(plan.command)) {
-                throw new Error('idempotency_key_payload_mismatch');
-              }
-              result = Object.freeze({
-                entity: currentRecord,
-                command: existingCommand,
-                duplicate: true
-              });
-              return;
-            }
+            const currentRecord = currentRequest.result || null;
+            const plan = prepareLocalRecord({
+              ...input,
+              commandId: stableCommandId,
+              entityId: stableEntityId,
+              currentRecord
+            });
             entities.put(plan.entity);
             commands.add({ ...plan.command, status: 'pending', attempts: 0 });
             result = Object.freeze({ ...plan, duplicate: false });
