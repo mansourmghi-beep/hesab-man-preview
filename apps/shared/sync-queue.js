@@ -132,6 +132,9 @@ export function openSyncDatabase(factory = globalThis.indexedDB) {
         conflicts.createIndex('by_command', 'commandId', { unique: false });
         conflicts.createIndex('by_store', 'storeId', { unique: false });
       }
+      if (!db.objectStoreNames.contains('device_settings')) {
+        db.createObjectStore('device_settings', { keyPath: 'key' });
+      }
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error || new Error('indexeddb_open_failed'));
@@ -280,4 +283,55 @@ export async function getSyncCursor(storeId, { db } = {}) {
   const cursor = await requestResult(tx.objectStore('sync_cursors').get(storeId));
   await done;
   return cursor ? Object.freeze(cursor) : null;
+}
+
+
+function createUuid() {
+  const cryptoApi = globalThis.crypto;
+  if (cryptoApi?.randomUUID) return cryptoApi.randomUUID();
+  if (!cryptoApi?.getRandomValues) throw new Error('secure_random_uuid_unavailable');
+  const bytes = cryptoApi.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = [...bytes].map(value => value.toString(16).padStart(2, '0')).join('');
+  return hex.slice(0, 8) + '-' + hex.slice(8, 12) + '-' + hex.slice(12, 16) +
+    '-' + hex.slice(16, 20) + '-' + hex.slice(20);
+}
+
+export function createDeviceIdentity({ deviceId = createUuid(), createdAt = new Date().toISOString() } = {}) {
+  const id = requiredString(deviceId, 'device_id');
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+    throw new TypeError('device_id_must_be_uuid');
+  }
+  if (!Number.isFinite(Date.parse(createdAt))) throw new TypeError('invalid_device_created_at');
+  return Object.freeze({ key: 'primary', deviceId: id, createdAt, lastSeenAt: createdAt });
+}
+
+export async function getOrCreateDeviceIdentity({ db, createId = createUuid } = {}) {
+  const database = db || await openSyncDatabase();
+  const tx = database.transaction(['device_settings'], 'readwrite');
+  const done = transactionResult(tx);
+  const store = tx.objectStore('device_settings');
+  const existing = await requestResult(store.get('primary'));
+  if (existing) {
+    await done;
+    return Object.freeze(existing);
+  }
+  const identity = createDeviceIdentity({ deviceId: createId() });
+  store.add(identity);
+  await done;
+  return identity;
+}
+
+export async function touchDeviceIdentity({ db } = {}) {
+  const database = db || await openSyncDatabase();
+  const tx = database.transaction(['device_settings'], 'readwrite');
+  const done = transactionResult(tx);
+  const store = tx.objectStore('device_settings');
+  const identity = await requestResult(store.get('primary'));
+  if (!identity) await abortAndThrow(tx, done, 'device_identity_not_initialized');
+  identity.lastSeenAt = new Date().toISOString();
+  store.put(identity);
+  await done;
+  return Object.freeze(identity);
 }
