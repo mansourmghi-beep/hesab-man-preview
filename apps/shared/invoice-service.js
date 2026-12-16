@@ -45,51 +45,66 @@ function requiredContext(context) {
 export function prepareInvoiceDraft(context, input, { createId = createSyncUuid } = {}) {
   const ctx=requiredContext(context);
   const kind=input?.invoiceKind;
-  if(!['sale','purchase'].includes(kind))throw new TypeError('invoice_kind_must_be_sale_or_purchase');
+  if(!['sale','purchase','sale_return','purchase_return'].includes(kind))throw new TypeError('invoice_kind_invalid');
   const calculation=input?.calculation;
   if(!calculation||calculation.type!==kind||!Array.isArray(calculation.lines)||calculation.lines.length===0)throw new TypeError('invoice_calculation_invalid');
-  if(!Number.isSafeInteger(calculation.subtotal)||!Number.isSafeInteger(calculation.totalDiscount)||!Number.isSafeInteger(calculation.total)||calculation.subtotal<0||calculation.totalDiscount<0||calculation.total<0)throw new RangeError('invoice_calculation_totals_invalid');
+  const isReturn=kind==='sale_return'||kind==='purchase_return';
+  const subtotal=isReturn?calculation.total:calculation.subtotal;
+  const totalDiscount=isReturn?0:calculation.totalDiscount;
+  if(!Number.isSafeInteger(subtotal)||!Number.isSafeInteger(totalDiscount)||!Number.isSafeInteger(calculation.total)||subtotal<0||totalDiscount<0||calculation.total<0)throw new RangeError('invoice_calculation_totals_invalid');
   const invoiceId=requiredUuid(input.invoiceId||createId(),'invoice_id');
   const issuedAt=requiredIso(input.issuedAt,'invoice_issued_at');
+  const originalInvoice=input.originalInvoice||null;
+  const originalInvoiceId=isReturn?requiredUuid(originalInvoice?.id||input.originalInvoiceId,'original_invoice_id'):null;
+  const supplierId=(kind==='purchase'||kind==='purchase_return')?(input.supplierId||originalInvoice?.supplier_id||null):null;
   const header={
     id:invoiceId,store_id:ctx.storeId,invoice_kind:kind,status:'draft',
     external_number:input.externalNumber?String(input.externalNumber).trim():null,
-    supplier_id:kind==='purchase'?(input.supplierId||null):null,
-    original_invoice_id:null,
-    counterparty_name_snapshot:input.counterpartyName?String(input.counterpartyName).trim():null,
-    counterparty_phone_snapshot:input.counterpartyPhone?String(input.counterpartyPhone).trim():null,
+    supplier_id:supplierId,
+    original_invoice_id:originalInvoiceId,
+    counterparty_name_snapshot:(input.counterpartyName||originalInvoice?.counterparty_name_snapshot)?String(input.counterpartyName||originalInvoice.counterparty_name_snapshot).trim():null,
+    counterparty_phone_snapshot:(input.counterpartyPhone||originalInvoice?.counterparty_phone_snapshot)?String(input.counterpartyPhone||originalInvoice.counterparty_phone_snapshot).trim():null,
     issued_at:issuedAt,due_at:input.dueAt?requiredIso(input.dueAt,'invoice_due_at'):null,
-    subtotal_toman:calculation.subtotal,discount_toman:calculation.totalDiscount,
+    subtotal_toman:subtotal,discount_toman:totalDiscount,
     total_toman:calculation.total,notes:input.notes?String(input.notes):null
   };
-  if(kind==='purchase'&&!header.supplier_id)throw new TypeError('purchase_supplier_id_required');
+  if((kind==='purchase'||kind==='purchase_return')&&!header.supplier_id)throw new TypeError('purchase_supplier_id_required');
   if(header.supplier_id)header.supplier_id=requiredUuid(header.supplier_id,'supplier_id');
-  const sourceItems=Array.isArray(input.items)?input.items:[];
-  if(sourceItems.length&&sourceItems.length!==calculation.lines.length)throw new TypeError('invoice_item_metadata_count_mismatch');
+  const sourceItems=Array.isArray(input.items)?input.items:(Array.isArray(originalInvoice?.items)?originalInvoice.items:[]);
+  if(!isReturn&&sourceItems.length&&sourceItems.length!==calculation.lines.length)throw new TypeError('invoice_item_metadata_count_mismatch');
+  if(isReturn&&(!originalInvoice||!Array.isArray(originalInvoice.items)||!originalInvoice.items.length))throw new TypeError('return_original_invoice_items_required');
   const itemIds=[];
   const mutations=[{
     context:ctx,entityTable:'invoices',entityId:invoiceId,operation:'insert',baseRevision:0,payload:header
   }];
   calculation.lines.forEach((line,index)=>{
-    const source=sourceItems[index]||{};
+    const source=isReturn?sourceItems[Number(line.lineIndex)]:sourceItems[index]||{};
+    if(isReturn&&!source)throw new TypeError('return_original_line_missing');
     const itemId=createId();
     itemIds.push(itemId);
-    const lineDiscount=Number(line.lineDiscount||0)+Number(line.invoiceDiscountShare||0);
+    const quantity=Number(line.quantity);
+    const unitPrice=isReturn?Number(source.unit_price_toman):Number(line.unitPriceSnapshot);
+    const lineTotal=isReturn?Number(line.amount):Number(line.finalAmount);
+    const lineDiscount=isReturn?Math.round(quantity*unitPrice)-lineTotal:Number(line.lineDiscount||0)+Number(line.invoiceDiscountShare||0);
+    const unitCost=isReturn?source.unit_cost_toman:(kind==='sale'?line.costPriceSnapshot:null);
+    const costAmount=isReturn?Number(line.costAmount):(kind==='sale'?line.costAmountSnapshot:Number(line.finalAmount));
+    const productId=requiredUuid(String(line.productId||source.product_id||''),'invoice_product_id');
     const item={
       id:itemId,store_id:ctx.storeId,invoice_id:invoiceId,
-      product_id:requiredUuid(String(line.productId||''),'invoice_product_id'),
-      product_name_snapshot:requiredText(line.productNameSnapshot||source.productName||'','invoice_product_name'),
-      sku_snapshot:source.sku?String(source.sku):null,
-      quantity:Number(line.quantity),
-      unit_name_snapshot:String(source.unitName||'عدد'),
-      unit_price_toman:line.unitPriceSnapshot,
-      unit_cost_toman:kind==='sale'?line.costPriceSnapshot:null,
-      cost_amount_toman:kind==='sale'?line.costAmountSnapshot:line.finalAmount,
+      product_id:productId,
+      product_name_snapshot:requiredText(line.productNameSnapshot||source.product_name_snapshot||source.productName||'','invoice_product_name'),
+      sku_snapshot:source.sku_snapshot?String(source.sku_snapshot):(source.sku?String(source.sku):null),
+      quantity,
+      unit_name_snapshot:String(source.unit_name_snapshot||source.unitName||'عدد'),
+      unit_price_toman:unitPrice,
+      unit_cost_toman:unitCost==null?null:Number(unitCost),
+      cost_amount_toman:costAmount,
       line_discount_toman:lineDiscount,
-      line_total_toman:line.finalAmount
+      line_total_toman:lineTotal
     };
-    if(!Number.isFinite(item.quantity)||item.quantity<=0||!Number.isSafeInteger(item.unit_price_toman)||!Number.isSafeInteger(item.line_total_toman)||!Number.isSafeInteger(item.line_discount_toman))throw new RangeError('invoice_line_values_invalid');
-    if(kind==='sale'&&(!Number.isSafeInteger(item.unit_cost_toman)||!Number.isSafeInteger(item.cost_amount_toman)))throw new RangeError('sale_cost_snapshot_required');
+    if(!Number.isFinite(item.quantity)||item.quantity<=0||!Number.isSafeInteger(item.unit_price_toman)||!Number.isSafeInteger(item.line_total_toman)||!Number.isSafeInteger(item.line_discount_toman)||item.line_discount_toman<0)throw new RangeError('invoice_line_values_invalid');
+    if((kind==='sale'||kind==='sale_return')&&(!Number.isSafeInteger(item.unit_cost_toman)||!Number.isSafeInteger(item.cost_amount_toman)))throw new RangeError('sale_cost_snapshot_required');
+    if(!Number.isSafeInteger(item.cost_amount_toman))throw new RangeError('invoice_cost_amount_snapshot_required');
     mutations.push({context:ctx,entityTable:'invoice_items',entityId:itemId,operation:'insert',baseRevision:0,payload:item});
   });
   return Object.freeze({invoiceId,itemIds:Object.freeze(itemIds),header:Object.freeze(header),mutations:Object.freeze(mutations),total:calculation.total});
