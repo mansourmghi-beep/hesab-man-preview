@@ -23,4 +23,6 @@ jobs:
           node-version: 20
       - name: Run accounting core tests
         working-directory: packages/accounting-core
-        run: npm test
+        run: |
+          npm test
+          node --test ../../apps/shared/core-bridge.test.js
