@@ -257,6 +257,7 @@ export async function openSyncDatabase(factory = globalThis.indexedDB) {
     request.onerror = () => reject(request.error || new Error('indexeddb_open_failed'));
     request.onblocked = () => reject(new Error('indexeddb_upgrade_blocked'));
   });
+  database.onversionchange = () => database.close();
   try {
     await migrateLegacySyncDatabase(database, factory);
     return database;
