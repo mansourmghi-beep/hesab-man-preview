@@ -19,7 +19,7 @@ const command = {
   actorId: context.userId,
   entityType: 'products',
   entityId: 'd2b3c4d5-1111-4222-8333-123456789abc',
-  operation: 'create',
+  operation: 'insert',
   baseRevision: 0,
   createdAt: '2026-12-16T00:00:00.000Z',
   schemaVersion: 1,
@@ -39,30 +39,14 @@ const command = {
   }
 };
 
-test('maps local create/update/cancel commands to server insert/update/delete envelopes', () => {
+test('preserves server insert/update/delete command operations', () => {
   assert.equal(toServerSyncChange(command).operation, 'insert');
   assert.equal(toServerSyncChange({ ...command, operation: 'update', baseRevision: 2 }).operation, 'update');
-  assert.equal(toServerSyncChange({ ...command, operation: 'cancel', baseRevision: 2 }).operation, 'delete');
+  assert.equal(toServerSyncChange({ ...command, operation: 'delete', baseRevision: 2 }).operation, 'delete');
 });
 
-test('maps reversals only to append-only command entities', () => {
-  const payment = {
-    ...command,
-    entityType: 'independent_payment_commands',
-    operation: 'reverse',
-    payload: {
-      id: command.entityId,
-      store_id: context.storeId,
-      target_type: 'staff',
-      target_id: 'e2b3c4d5-1111-4222-8333-123456789abc',
-      amount_toman: 100,
-      paid_at: '2026-12-16T00:00:00.000Z',
-      method: 'cash',
-      is_cleared: true
-    }
-  };
-  assert.throws(() => toServerSyncChange(payment), /dedicated_reversal_workflow/);
-  assert.throws(() => toServerSyncChange({ ...command, operation: 'reverse' }), /dedicated_reversal_workflow/);
+test('rejects reversal as a generic sync operation', () => {
+  assert.throws(() => toServerSyncChange({ ...command, operation: 'reverse' }), /invalid_sync_operation/);
 });
 
 test('rejects unsupported tables, mismatched identities and invalid revisions', () => {
@@ -218,4 +202,26 @@ test('does not send commands created by another device or account context', asyn
   };
   await assert.rejects(() => pushQueuedCommands(context, { queue, transport }), /context_mismatch/);
   assert.equal(sent, false);
+});
+
+
+test('stock commands require entity ID and payload ID to equal idempotency key', () => {
+  const stockCommand = {
+    ...command,
+    commandId: '4a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+    entityType: 'stock_commands',
+    entityId: '4a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+    payload: {
+      id: '4a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+      store_id: context.storeId,
+      action: 'adjustment_in',
+      product_id: 'd2b3c4d5-1111-4222-8333-123456789abc',
+      quantity: 1
+    }
+  };
+  assert.equal(toServerSyncChange(stockCommand).entity_id, stockCommand.commandId);
+  assert.throws(() => toServerSyncChange({
+    ...stockCommand,
+    entityId: command.entityId
+  }), /payload_entity_id_mismatch/);
 });
