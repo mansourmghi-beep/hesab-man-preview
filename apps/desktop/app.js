@@ -89,6 +89,8 @@ async function renderDesktopLivePage(name) {
     await renderDesktopLiveProducts();
     return;
   }
+  if (name === 'طرف‌حساب‌ها') { await renderDesktopSuppliers(); return; }
+  if (name === 'هزینه‌های فروشگاه') { await renderDesktopExpenses(); return; }
   if (name === 'گزارش فروش') {
     host.innerHTML = '<section class="panel"><h3>گزارش سود فروش</h3><p class="desktop-muted">فقط فاکتورهای فروش تسویه‌شده در سود قطعی محاسبه می‌شوند.</p><div class="desktop-toolbar"><input id="desktopLiveReportFrom" placeholder="از تاریخ شمسی · ۱۴۰۵/۰۱/۰۱"><input id="desktopLiveReportTo" placeholder="تا تاریخ شمسی · ۱۴۰۵/۱۲/۲۹"><button class="btn primary" id="desktopLiveReportRun">دریافت گزارش</button></div><div id="desktopLiveReportResult"></div></section>';
     document.getElementById('desktopLiveReportRun').addEventListener('click', loadDesktopLiveSalesReport);
@@ -100,6 +102,7 @@ async function renderDesktopLivePage(name) {
     'برگشت از خرید':'برگشت خرید با اتصال به فاکتور اصلی و بهای خرید تاریخی متصل خواهد شد.',
     'برگشت از فروش':'برگشت فروش با کنترل مقدار برگشتی و بهای تمام‌شده تاریخی متصل خواهد شد.',
     'طرف‌حساب‌ها':'مدیریت تأمین‌کنندگان و دفتر مانده آن‌ها در مرحله بعد متصل می‌شود.',
+    'هزینه‌های فروشگاه':'ثبت تعهد هزینه و پرداخت واقعی آن به‌صورت دو سند جداگانه.',
     'اسناد پرداختی':'دفتر اسناد واقعی پرداخت و دریافت در مرحله بعد متصل می‌شود.',
     'چک‌ها':'ثبت و پیگیری چک‌ها با وضعیت وصول در مرحله بعد متصل می‌شود.',
     'گزارش خرید':'گزارش خرید و مانده تأمین‌کنندگان در مرحله بعد متصل می‌شود.',
@@ -257,6 +260,140 @@ async function archiveDesktopLiveProduct(productId) {
     closeProduct();
     await renderDesktopLiveProducts();
   } catch (error) { notice('بایگانی کالا انجام نشد: ' + error.message); }
+}
+
+
+async function renderDesktopSuppliers() {
+  const host=document.getElementById('desktopPageContent');
+  try {
+    const rows=await core().listSuppliers(context());
+    host.innerHTML='<div class="desktop-toolbar"><input id="desktopSupplierSearch" placeholder="جستجوی نام یا شماره تماس..."><button class="btn primary" id="desktopAddSupplier">＋ افزودن تأمین‌کننده</button></div><div class="panel"><table class="table"><thead><tr><th>نام تأمین‌کننده</th><th>تلفن</th><th>نشانی</th><th>وضعیت همگام‌سازی</th><th>عملیات</th></tr></thead><tbody id="desktopSupplierRows"></tbody></table><p class="desktop-muted">مشتریان خرده‌فروشی به‌عنوان حساب دائمی ثبت نمی‌شوند؛ این بخش برای تأمین‌کنندگان است.</p></div>';
+    const draw=function(){
+      const q=(document.getElementById('desktopSupplierSearch').value||'').trim().toLocaleLowerCase('fa');
+      const list=rows.filter(function(r){return !q||[r.name,r.phone,r.address].some(function(v){return String(v||'').toLocaleLowerCase('fa').includes(q);});});
+      document.getElementById('desktopSupplierRows').innerHTML=list.length?list.map(function(r){
+        return '<tr><td>'+esc(r.name)+'</td><td>'+esc(r.phone||'—')+'</td><td>'+esc(r.address||'—')+'</td><td>'+(r.pendingSync?'در صف ارسال':'ذخیره‌شده')+'</td><td><button class="btn" data-edit-supplier="'+esc(r.id)+'">ویرایش</button> <button class="btn" data-archive-supplier="'+esc(r.id)+'">بایگانی</button></td></tr>';
+      }).join(''):'<tr><td colspan="5">تأمین‌کننده‌ای ثبت نشده است.</td></tr>';
+      document.querySelectorAll('[data-edit-supplier]').forEach(function(b){b.onclick=function(){openDesktopSupplierEditor(b.getAttribute('data-edit-supplier'),rows);};});
+      document.querySelectorAll('[data-archive-supplier]').forEach(function(b){b.onclick=function(){archiveDesktopSupplier(b.getAttribute('data-archive-supplier'));};});
+    };
+    document.getElementById('desktopSupplierSearch').addEventListener('input',draw);
+    document.getElementById('desktopAddSupplier').onclick=function(){openDesktopSupplierEditor(null,rows);};
+    draw();
+  } catch(error) { host.innerHTML='<section class="panel">دریافت تأمین‌کنندگان انجام نشد: '+esc(error.message)+'</section>'; }
+}
+function openDesktopSupplierEditor(id,rows) {
+  const row=id?rows.find(function(r){return r.id===id;}):null;
+  openDesktopLiveForm('تأمین‌کننده',[
+    ['نام','name',row?row.name:''],
+    ['شماره تماس','phone',row?row.phone||'':''],
+    ['نشانی','address',row?row.address||'':''],
+    ['توضیحات','notes',row?row.notes||'':'']
+  ],function(values){return saveDesktopSupplier(id,values);});
+}
+async function saveDesktopSupplier(id,values) {
+  try {
+    await core().saveSupplier(context(),{name:values.name,phone:values.phone,address:values.address,notes:values.notes},{id:id||undefined});
+    await syncDesktopIfOnline();
+    await renderDesktopSuppliers();
+  } catch(error) { notice('ذخیره تأمین‌کننده انجام نشد: '+error.message); }
+}
+async function archiveDesktopSupplier(id) {
+  if(!confirm('تأمین‌کننده بایگانی شود؟ سوابق فاکتورهای قبلی حفظ می‌شوند.'))return;
+  try { await core().archiveSupplier(context(),id); await syncDesktopIfOnline(); await renderDesktopSuppliers(); }
+  catch(error) { notice('بایگانی تأمین‌کننده انجام نشد: '+error.message); }
+}
+
+async function renderDesktopExpenses() {
+  const host=document.getElementById('desktopPageContent');
+  try {
+    const rows=await core().listStoreExpenses(context());
+    const commands=await core().listLocalEntities({storeId:context().storeId,entityTable:'independent_payment_commands'});
+    host.innerHTML='<div class="desktop-toolbar"><input id="desktopExpenseSearch" placeholder="جستجوی عنوان یا دسته هزینه..."><button class="btn primary" id="desktopAddExpense">＋ ثبت هزینه جدید</button></div><div class="panel"><table class="table"><thead><tr><th>عنوان</th><th>دسته</th><th>تاریخ</th><th>مبلغ (تومان)</th><th>وضعیت پرداخت</th><th>عملیات</th></tr></thead><tbody id="desktopExpenseRows"></tbody></table><p class="desktop-muted">ثبت هزینه فقط تعهد را ثبت می‌کند؛ خروج وجه نقد تنها با ثبت سند پرداخت واقعی انجام می‌شود.</p></div>';
+    const draw=function(){
+      const q=(document.getElementById('desktopExpenseSearch').value||'').trim().toLocaleLowerCase('fa');
+      const list=rows.filter(function(r){return !q||[r.title,r.category].some(function(v){return String(v||'').toLocaleLowerCase('fa').includes(q);});});
+      document.getElementById('desktopExpenseRows').innerHTML=list.length?list.map(function(r){
+        const queued=commands.some(function(cmd){return cmd.payload&&cmd.payload.target_type==='store_expense'&&cmd.payload.target_id===r.id;});
+        const state=r.payment_id?'سند پرداخت ثبت شده':queued?'در صف ثبت پرداخت':'پرداخت‌نشده';
+        const actions=r.payment_id?'—':'<button class="btn" data-pay-expense="'+esc(r.id)+'">تسویه هزینه</button> <button class="btn" data-edit-expense="'+esc(r.id)+'">ویرایش</button> <button class="btn" data-delete-expense="'+esc(r.id)+'">حذف</button>';
+        return '<tr><td>'+esc(r.title)+'</td><td>'+esc(r.category||'—')+'</td><td>'+new Date(r.incurred_at).toLocaleDateString('fa-IR')+'</td><td>'+money(r.amount_toman)+'</td><td>'+state+'</td><td>'+actions+'</td></tr>';
+      }).join(''):'<tr><td colspan="6">هزینه‌ای ثبت نشده است.</td></tr>';
+      document.querySelectorAll('[data-pay-expense]').forEach(function(b){b.onclick=function(){openDesktopExpensePayment(b.getAttribute('data-pay-expense'),rows);};});
+      document.querySelectorAll('[data-edit-expense]').forEach(function(b){b.onclick=function(){openDesktopExpenseEditor(b.getAttribute('data-edit-expense'),rows);};});
+      document.querySelectorAll('[data-delete-expense]').forEach(function(b){b.onclick=function(){archiveDesktopExpense(b.getAttribute('data-delete-expense'));};});
+    };
+    document.getElementById('desktopExpenseSearch').addEventListener('input',draw);
+    document.getElementById('desktopAddExpense').onclick=function(){openDesktopExpenseEditor(null,rows);};
+    draw();
+  } catch(error) { host.innerHTML='<section class="panel">دریافت هزینه‌ها انجام نشد: '+esc(error.message)+'</section>'; }
+}
+function openDesktopLiveForm(title,fields,onSave) {
+  let overlay=document.getElementById('desktopLiveFormOverlay');
+  if(!overlay){
+    overlay=document.createElement('div');overlay.id='desktopLiveFormOverlay';overlay.className='overlay';
+    overlay.innerHTML='<div class="dialog" style="width:min(620px,100%);max-height:90vh;overflow:auto"><div class="dialog-head"><h3 id="desktopLiveFormTitle"></h3><button class="close" id="desktopLiveFormClose">✕</button></div><div id="desktopLiveFormBody"></div></div>';
+    overlay.addEventListener('click',function(e){if(e.target===overlay)overlay.classList.remove('show');});
+    document.body.appendChild(overlay);
+    document.getElementById('desktopLiveFormClose').onclick=function(){overlay.classList.remove('show');};
+  }
+  document.getElementById('desktopLiveFormTitle').textContent=title;
+  document.getElementById('desktopLiveFormBody').innerHTML=fields.map(function(field){
+    return '<div class="desktop-field" style="margin:10px 0"><label>'+esc(field[0])+'</label><input id="desktopLiveForm_'+esc(field[1])+'" value="'+esc(field[2])+'"></div>';
+  }).join('')+'<div class="desktop-actions"><button class="btn primary" id="desktopLiveFormSave">ذخیره</button><button class="btn" id="desktopLiveFormCancel">انصراف</button></div>';
+  document.getElementById('desktopLiveFormSave').onclick=async function(){
+    const values={};fields.forEach(function(field){values[field[1]]=document.getElementById('desktopLiveForm_'+field[1]).value.trim();});
+    await onSave(values);overlay.classList.remove('show');
+  };
+  document.getElementById('desktopLiveFormCancel').onclick=function(){overlay.classList.remove('show');};
+  overlay.classList.add('show');
+}
+function openDesktopExpenseEditor(id,rows) {
+  const row=id?rows.find(function(r){return r.id===id;}):null;
+  const date=row?new Date(row.incurred_at).toLocaleDateString('fa-IR').replace(/-/g,'/'):'';
+  const fields=[
+    ['عنوان هزینه','title',row?row.title:''],
+    ['دسته‌بندی','category',row?row.category||'':''],
+    ['مبلغ به تومان','amount',row?row.amount_toman:''],
+    ['تاریخ شمسی','date',date],
+    ['توضیحات','notes',row?row.notes||'':'']
+  ];
+  openDesktopLiveForm('ثبت تعهد هزینه',fields,function(values){return saveDesktopExpense(id,values);});
+}
+async function saveDesktopExpense(id,values) {
+  try {
+    const date=core().jalaliToGregorian(values.date);
+    const incurredAt=new Date(date.iso+'T12:00:00.000Z').toISOString();
+    await core().saveStoreExpense(context(),{title:values.title,category:values.category,amountToman:values.amount,incurredAt:incurredAt,notes:values.notes},{id:id||undefined});
+    await syncDesktopIfOnline();await renderDesktopExpenses();
+  } catch(error) { notice('ثبت هزینه انجام نشد: '+error.message); }
+}
+async function archiveDesktopExpense(id) {
+  if(!confirm('هزینه حذف شود؟ اگر پرداختی برای آن ثبت شده باشد، حذف مستقیم مجاز نیست.'))return;
+  try { await core().archiveStoreExpense(context(),id);await syncDesktopIfOnline();await renderDesktopExpenses(); }
+  catch(error) { notice('حذف هزینه انجام نشد: '+error.message); }
+}
+function openDesktopExpensePayment(id,rows) {
+  const expense=rows.find(function(r){return r.id===id;});if(!expense)return;
+  const fields=[
+    ['مبلغ تسویه کامل (تومان)','amount',expense.amount_toman],
+    ['روش پرداخت (cash/card/transfer/cheque)','method','cash'],
+    ['تاریخ پرداخت شمسی','date',new Date().toLocaleDateString('fa-IR').replace(/-/g,'/') ],
+    ['سررسید چک (در صورت انتخاب cheque)','due','']
+  ];
+  openDesktopLiveForm('ثبت سند پرداخت واقعی هزینه',fields,async function(values){
+    try{
+      const paid=core().jalaliToGregorian(values.date);
+      const input={targetType:'store_expense',targetId:id,amount:values.amount,method:values.method,paidAt:new Date(paid.iso+'T12:00:00.000Z').toISOString()};
+      if(values.method==='cheque')input.checkDueDate=core().jalaliToGregorian(values.due).iso;
+      await core().recordIndependentPayment(context(),input);
+      await syncDesktopIfOnline();await renderDesktopExpenses();
+    }catch(error){notice('ثبت پرداخت هزینه انجام نشد: '+error.message);}
+  });
+}
+async function syncDesktopIfOnline() {
+  if(navigator.onLine){try{return await core().syncNow(context());}catch(error){console.warn('Desktop sync deferred; local queue preserved',error);}}
+  return null;
 }
 
 async function loadDesktopLiveSalesReport() {
