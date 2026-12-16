@@ -10,7 +10,8 @@ import {
   loadInventoryCategoryReport,
   loadSalesGrossProfitReport,
   loadSalesProfitByProductReport,
-  loadSalesProfitByCategoryReport
+  loadSalesProfitByCategoryReport,
+  loadStaffPositionReport
 } from './reports-service.js';
 
 const context = { storeId: 'a2b3c4d5-1111-4222-8333-123456789abc' };
@@ -96,4 +97,13 @@ test('propagates RPC errors without hiding the server error code', async () => {
 test('rejects malformed RPC payloads rather than silently accepting them', async () => {
   const supabase = { async rpc() { return { data: { unexpected: true }, error: null }; } };
   await assert.rejects(() => loadInventoryStockReport(context, { supabase }), /report_rpc_expected_rows/);
+});
+
+
+test('loads staff payroll report through its manager-protected RPC', async () => {
+  const supabase = fakeSupabase([{ staff_id: 'EMP-1', payable_balance_toman: '1000' }]);
+  const rows = await loadStaffPositionReport(context, { supabase });
+  assert.equal(supabase.calls[0].name, 'staff_position_report');
+  assert.deepEqual(supabase.calls[0].args, { p_store_id: context.storeId });
+  assert.equal(rows[0].payable_balance_toman, '1000');
 });
