@@ -245,7 +245,6 @@ function commandIdentity(command) {
     entityId: command.entityId,
     operation: command.operation,
     baseRevision: command.baseRevision,
-    createdAt: command.createdAt,
     schemaVersion: command.schemaVersion,
     payload: command.payload
   });
