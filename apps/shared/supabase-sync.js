@@ -269,6 +269,16 @@ export async function syncWithSupabase({
     }));
   }
 
+  let backgroundInboxProcess = null;
+  if (processInbox && MANAGER_ROLES.has(context.role) && pending.length === 0) {
+    const { data, error } = await supabase.rpc('process_sync_inbox_batch', {
+      p_store_id: context.storeId,
+      p_limit: 100
+    });
+    if (error) throw error;
+    backgroundInboxProcess = data;
+  }
+
   const pull = await pullPages({
     supabase,
     context,
@@ -283,6 +293,7 @@ export async function syncWithSupabase({
     pushedCommands: pending.length,
     skippedLocalCommands: localCommands.length - pending.length,
     pushBatches: Object.freeze(pushes),
+    backgroundInboxProcess,
     pull
   });
 }
