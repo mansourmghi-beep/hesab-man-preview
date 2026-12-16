@@ -7,8 +7,8 @@ import {
 } from './invoice-service.js';
 
 const context={storeId:'a2b3c4d5-1111-4222-8333-123456789abc',deviceId:'b2c3d4e5-1111-4222-8333-123456789abc',userId:'c2d3e4f5-1111-4222-8333-123456789abc',role:'owner'};
-const ids=['d2b3c4d5-1111-4222-8333-123456789abc','e2b3c4d5-1111-4222-8333-123456789abc','f2b3c4d5-1111-4222-8333-123456789abc'];
-const createId=()=>ids.shift();
+let idCounter=1;
+const createId=()=>`10000000-0000-4000-8000-${String(idCounter++).padStart(12,'0')}`;
 const saleCalculation={
   type:'sale',subtotal:360000,totalDiscount:20000,total:340000,
   lines:[{productId:'123e4567-e89b-42d3-a456-426614174000',productNameSnapshot:'کالای آزمایشی',quantity:2,unitPriceSnapshot:180000,lineDiscount:0,invoiceDiscountShare:20000,finalAmount:340000,costPriceSnapshot:90000,costAmountSnapshot:180000}]
