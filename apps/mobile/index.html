@@ -2816,7 +2816,7 @@
         if(new Set(orderedOriginalItems.map(item=>item.product_id)).size!==orderedOriginalItems.length)throw new Error('duplicate_product_lines_return_not_supported');
         const originalForCalculation={
           id:originalCloud.id,type:originalCloud.invoice_kind,total:originalCloud.total_toman,
-          items:orderedOriginalItems.map(item=>({
+          items:orderedOriginalItems.map((item,index)=>({
             productId:item.product_id,productNameSnapshot:item.product_name_snapshot,
             quantity:original.items[index].qty,finalAmount:original.items[index].finalAmount,
             costAmountSnapshot:original.items[index].costAmountSnapshot
