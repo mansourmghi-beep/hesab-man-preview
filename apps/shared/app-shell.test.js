@@ -305,3 +305,11 @@ test('mobile staff screen uses shared payroll and separate actual payment comman
   assert.match(mobile, /سوابق قدیمی محلی/);
   assert.match(mobile, /هزینه شخصی ثبت شد؛ این مورد در حسابداری مغازه یا حقوق اثر ندارد/);
 });
+
+
+test('mobile operations mirror only prunes after a completed network sync', async () => {
+  const mobile = await read(mobilePath);
+  assert.match(mobile, /return syncCompleted/);
+  assert.match(mobile, /syncOperationsFromCloud\(\{skipNetworkSync:completed\}\)/);
+  assert.match(mobile, /const completed = await syncProductsFromCloud\(\)/);
+});
