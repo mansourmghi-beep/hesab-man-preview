@@ -313,3 +313,16 @@ test('mobile operations mirror only prunes after a completed network sync', asyn
   assert.match(mobile, /syncOperationsFromCloud\(\{skipNetworkSync:completed\}\)/);
   assert.match(mobile, /const completed = await syncProductsFromCloud\(\)/);
 });
+
+
+test('shared core exposes atomic invoice draft and payment posting services', async () => {
+  const bridge = await read(bridgePath);
+  const servicePath = fileURLToPath(new URL('./invoice-service.js', import.meta.url));
+  const service = await read(servicePath);
+  assert.ok(bridge.includes("import * as InvoiceService from './invoice-service.js'"));
+  assert.ok(bridge.includes('...InvoiceService'));
+  assert.match(service, /saveLocalEntityBatch/);
+  assert.match(service, /recordInvoicePayment/);
+  assert.match(service, /post_invoice/);
+  assert.match(service, /sale_cheque_not_allowed/);
+});
