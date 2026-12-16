@@ -1700,6 +1700,7 @@
         await put('invoices',inv);
         if(posted.status==='posted'){
           await syncProductsFromCloud({skipNetworkSync:true});
+          await syncInvoicesFromCloud();
           return {status:'posted',message:'فاکتور در دفتر مشترک ثبت و نهایی شد.'};
         }
         if(posted.status==='awaiting_manager')return {status:'queued',message:'فاکتور و پرداخت‌ها ثبت و برای نهایی‌سازی مدیر در صف قرار گرفتند.'};
@@ -2846,6 +2847,7 @@
         ret.cloudStatus=posted.status;await put('invoices',ret);
         if(posted.status==='posted'){
           await syncProductsFromCloud({skipNetworkSync:true});
+          await syncInvoicesFromCloud();
           return {status:'posted',message:'برگشت در دفتر مشترک ثبت و موجودی اصلاح شد.'};
         }
         return {status:'queued',message:'برگشت ثبت شد و برای نهایی‌سازی مدیر در صف قرار گرفت.'};
@@ -3049,6 +3051,63 @@
       return syncCompleted;
     }
 
+    async function syncInvoicesFromCloud() {
+      const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
+      if(!core||!context)return {synced:0};
+      try{
+        const cloudInvoices=await core.listLocalInvoices(context);
+        const itemRecords=await core.listLocalEntities({storeId:context.storeId,entityTable:'invoice_items'});
+        const paymentRecords=await core.listLocalEntities({storeId:context.storeId,entityTable:'payments'});
+        const allocationRecords=await core.listLocalEntities({storeId:context.storeId,entityTable:'payment_allocations'});
+        const checkRecords=await core.listLocalEntities({storeId:context.storeId,entityTable:'checks'});
+        const items=itemRecords.map(record=>record.payload);
+        const payments=paymentRecords.map(record=>record.payload);
+        const allocations=allocationRecords.map(record=>record.payload);
+        const checks=checkRecords.map(record=>record.payload);
+        const localInvoices=await getAll('invoices');
+        const localPayments=await getAll('paymentDocuments');
+        const localIds=new Map(localInvoices.filter(invoice=>invoice.cloudId).map(invoice=>[String(invoice.cloudId),Number(invoice.id)]));
+        for(const invoice of cloudInvoices){
+          if(!localIds.has(String(invoice.id))){
+            const legacyType=invoice.invoice_kind==='sale_return'?'saleReturn':invoice.invoice_kind==='purchase_return'?'purchaseReturn':invoice.invoice_kind;
+            const id=await add('invoices',{cloudId:invoice.id,type:legacyType,originalInvoiceCloudId:invoice.original_invoice_id||null});
+            localIds.set(String(invoice.id),Number(id));
+          }
+        }
+        const productIdMap={};
+        products.forEach(product=>{if(product.cloudId)productIdMap[String(product.cloudId)]=Number(product.id);});
+        let synced=0;
+        for(const invoice of cloudInvoices){
+          const localInvoiceId=localIds.get(String(invoice.id));
+          const invoiceItems=items.filter(item=>String(item.invoice_id)===String(invoice.id));
+          if(invoice.status==='draft'&&!invoiceItems.length)continue;
+          const supplier=parties.find(p=>String(p.cloudId||'')===String(invoice.supplier_id||''));
+          const originalLocalId=invoice.original_invoice_id?localIds.get(String(invoice.original_invoice_id))||null:null;
+          const mirror=core.mapCloudInvoiceToLegacy({
+            invoice,items:invoiceItems,payments,allocations,checks,
+            localInvoiceId,productIdMap,localSupplierId:supplier?.id||null,
+            localOriginalInvoiceId:originalLocalId
+          });
+          await put('invoices',mirror.invoice);
+          for(const document of mirror.paymentDocuments){
+            const existing=localPayments.find(item=>String(item.cloudId||'')===String(document.cloudId)&&Number(item.invoiceId)===Number(localInvoiceId));
+            if(existing){await put('paymentDocuments',{...document,id:existing.id});}
+            else{
+              const id=await add('paymentDocuments',document);
+              localPayments.push({...document,id});
+            }
+          }
+          synced++;
+        }
+        invoices=await getAll('invoices');
+        paymentDocuments=await getAll('paymentDocuments');
+        return {synced};
+      }catch(error){
+        console.warn('Shared invoice history mirror deferred; local records preserved:',error);
+        return {synced:0,error:error.message};
+      }
+    }
+
     async function syncPendingInvoicesToCloud() {
       const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
       if(!core||!context||!navigator.onLine||!['owner','admin','manager'].includes(context.role))return;
@@ -3137,12 +3196,16 @@
         }
         void syncProductsFromCloud().then(async completed => {
           await syncOperationsFromCloud({skipNetworkSync:completed});
+          await syncInvoicesFromCloud();
           await syncPendingInvoicesToCloud();
+          await syncInvoicesFromCloud();
         });
         window.addEventListener('online', async () => {
           const completed = await syncProductsFromCloud();
           await syncOperationsFromCloud({skipNetworkSync:completed});
+          await syncInvoicesFromCloud();
           await syncPendingInvoicesToCloud();
+          await syncInvoicesFromCloud();
         });
       } catch (error) {
         hesabManStarted = false;
