@@ -2496,10 +2496,10 @@
           const invoiceNumber=invoice?(invoice.invoiceNumber||invoice.internalNumber||invoice.externalNumber||invoice.id):'—';
           let due='—';
           if(check.due_date){try{due=core.gregorianToJalali(check.due_date).iso;}catch{due=check.due_date;}}
-          const actions=check.status==='pending'&&manager
+          const actions=check.status==='pending'&&manager&&!check.pendingTransitionStatus
             ? '<div class="flex" style="flex-wrap:wrap;gap:5px"><button class="btn btn-primary btn-sm" data-mobile-check="'+escapeCategoryHtml(check.id)+'" data-status="cleared">وصول شد</button><button class="btn btn-outline btn-sm" data-mobile-check="'+escapeCategoryHtml(check.id)+'" data-status="bounced">برگشت خورد</button><button class="btn btn-outline btn-sm" data-mobile-check="'+escapeCategoryHtml(check.id)+'" data-status="returned">عودت شد</button><button class="btn btn-outline btn-sm" data-mobile-check="'+escapeCategoryHtml(check.id)+'" data-status="cancelled">باطل شد</button></div>'
             : '—';
-          return '<div class="list-item"><div style="min-width:0"><b>'+escapeCategoryHtml(check.serial_number||'چک بدون شماره')+'</b><div class="text-muted text-sm">'+(check.check_direction==='received'?'دریافتی':'پرداختی')+' · '+escapeCategoryHtml(check.bank_name||'بانک نامشخص')+' · سررسید '+escapeCategoryHtml(due)+'</div><div class="text-muted text-sm">فاکتور '+escapeCategoryHtml(invoiceNumber)+' · '+escapeCategoryHtml(statusLabels[check.status]||check.status||'—')+'</div></div><div style="text-align:left;min-width:110px"><b>'+formatMoney(Number(check.amount_toman||0))+'</b> تومان'+actions+'</div></div>';
+          return '<div class="list-item"><div style="min-width:0"><b>'+escapeCategoryHtml(check.serial_number||'چک بدون شماره')+'</b><div class="text-muted text-sm">'+(check.check_direction==='received'?'دریافتی':'پرداختی')+' · '+escapeCategoryHtml(check.bank_name||'بانک نامشخص')+' · سررسید '+escapeCategoryHtml(due)+'</div><div class="text-muted text-sm">فاکتور '+escapeCategoryHtml(invoiceNumber)+' · '+escapeCategoryHtml(check.pendingTransitionStatus?'در صف ثبت: '+(statusLabels[check.pendingTransitionStatus]||check.pendingTransitionStatus):(statusLabels[check.status]||check.status||'—'))+'</div></div><div style="text-align:left;min-width:110px"><b>'+formatMoney(Number(check.amount_toman||0))+'</b> تومان'+actions+'</div></div>';
         }).join('');
         host.innerHTML=rows||'<div class="empty-state">هنوز چکی در دفتر مشترک ثبت نشده است.</div>';
         host.querySelectorAll('[data-mobile-check]').forEach(button=>{
@@ -2514,11 +2514,15 @@
       const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
       if(!core||!context)return toast('سرویس حسابداری آماده نیست.');
       if(!['owner','admin','manager'].includes(context.role))return toast('تغییر وضعیت چک فقط برای مدیر مجاز است.');
-      if(!navigator.onLine)return toast('برای تغییر وضعیت چک، ابتدا اتصال اینترنت را برقرار کنید.');
       const labels={cleared:'وصول‌شده',bounced:'برگشت‌خورده',returned:'عودت‌شده',cancelled:'باطل‌شده'};
       if(!confirm('وضعیت این چک به «'+labels[newStatus]+'» تغییر کند؟ این عملیات در سوابق مالی ثبت می‌شود.'))return;
       try{
-        await core.transitionCheckStatus(context,{checkId,newStatus});
+        const result=await core.transitionCheckStatus(context,{checkId,newStatus});
+        if(result?.queued){
+          toast('درخواست تغییر وضعیت روی همین دستگاه ذخیره شد؛ پس از اتصال و همگام‌سازی، ثبت نهایی و محاسبه مانده انجام می‌شود.');
+          await renderCheckRegister();
+          return;
+        }
         await core.syncNow(context);
         await syncInvoicesFromCloud();
         await loadAll();
