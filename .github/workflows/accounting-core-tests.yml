@@ -33,3 +33,6 @@ jobs:
           node --check ../../apps/shared/offline-repository.js
           node --check ../../apps/shared/product-service.js
           node --check ../../apps/shared/legacy-id-map.js
+          node --check ../../apps/shared/core-bridge.js
+          node --check ../../apps/shared/stock-service.js
+          node --check ../../apps/shared/operations-service.js
