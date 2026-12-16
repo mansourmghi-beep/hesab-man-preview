@@ -191,9 +191,11 @@ export async function signUpWithEmail(email, password) {
   if (!normalizedEmail || !password) throw new Error('ایمیل و رمز عبور را وارد کنید.');
   if (password.length < 8) throw new Error('رمز عبور باید حداقل ۸ کاراکتر باشد.');
 
+  const redirectTo = window.location.href.split(/[?#]/)[0];
   const { data, error } = await supabase.auth.signUp({
     email: normalizedEmail,
-    password
+    password,
+    options: { emailRedirectTo: redirectTo }
   });
   if (error) throw error;
 
