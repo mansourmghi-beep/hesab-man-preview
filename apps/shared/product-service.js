@@ -240,12 +240,12 @@ export async function createProduct(context, input, {
   localMetadata = {}
 } = {}) {
   const storeId = requiredText(context?.storeId, 'context_store_id');
+  const existingProducts = await listLocalEntities({ storeId, entityTable: 'products' }, { db });
+  assertNoDuplicateProductIdentity(existingProducts, input, id);
   const categoryId = Object.prototype.hasOwnProperty.call(input || {},'category_id') || Object.prototype.hasOwnProperty.call(input || {},'categoryId')
     ? (input.category_id ?? input.categoryId ?? null)
     : await ensureProductCategory(context,input?.categoryName ?? input?.category ?? localMetadata.categoryName,{db});
   const fields = normalizeProductFields({ ...input, category_id: categoryId });
-  const existingProducts = await listLocalEntities({ storeId, entityTable: 'products' }, { db });
-  assertNoDuplicateProductIdentity(existingProducts, fields, id);
   const createdAt = new Date().toISOString();
   const mutations = [localProductMutation(context, id, fields, 'insert', 0, {
     commandId, createdAt, localMetadata
@@ -282,13 +282,13 @@ export async function updateProduct(context, productId, changes, {
   if (current.deleted) throw new Error('product_already_archived');
   const merged={...current.payload,...(changes||{})};
   const hasCategoryId=Object.prototype.hasOwnProperty.call(changes||{},'category_id')||Object.prototype.hasOwnProperty.call(changes||{},'categoryId');
+  const existingProducts = await listLocalEntities({ storeId, entityTable: 'products' }, { db });
+  assertNoDuplicateProductIdentity(existingProducts, merged, id);
   const categoryId=hasCategoryId?(changes.category_id??changes.categoryId??null):
     (Object.prototype.hasOwnProperty.call(changes||{},'categoryName')||Object.prototype.hasOwnProperty.call(changes||{},'category')
       ? await ensureProductCategory(context,changes.categoryName??changes.category,{db})
       : current.payload.category_id??null);
   const fields = normalizeProductFields({ ...merged, category_id: categoryId });
-  const existingProducts = await listLocalEntities({ storeId, entityTable: 'products' }, { db });
-  assertNoDuplicateProductIdentity(existingProducts, fields, id);
   return saveLocalEntity(localProductMutation(
     context, id, fields, 'update', current.entityRevision,
     { commandId, localMetadata: localMetadata ?? {
