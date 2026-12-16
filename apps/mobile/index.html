@@ -1979,14 +1979,15 @@
         const reportById=new Map(report.map(row=>[row.staff_id,row]));
         host.innerHTML=cloudStaffRows.length?cloudStaffRows.map(staff=>{
           const r=reportById.get(staff.id)||{};
+          const reportValue=key=>reportById.has(staff.id)?formatMoney(r[key]||0):'—';
           return `<div class="card mb-2"><div class="flex" style="justify-content:space-between;align-items:center"><b>${escapeCategoryHtml(staff.name)}</b><span class="badge ${staff.is_active?'badge-green':'badge-yellow'}">${staff.is_active?'فعال':'غیرفعال'}</span></div>
             <div class="text-muted text-sm">${escapeCategoryHtml(staff.role_title||'بدون سمت')} · ${escapeCategoryHtml(staff.phone||'بدون تلفن')}</div>
             <div class="stats mt-2">
-              <div class="stat-card"><div class="num">${formatMoney(r.net_obligations_toman||0)}</div><div class="label">تعهد خالص حقوق</div></div>
-              <div class="stat-card"><div class="num">${formatMoney(r.cleared_payments_toman||0)}</div><div class="label">پرداخت قطعی</div></div>
-              <div class="stat-card"><div class="num">${formatMoney(r.payable_balance_toman||0)}</div><div class="label">مانده طلب</div></div>
-              <div class="stat-card"><div class="num">${formatMoney(r.pending_cheques_toman||0)}</div><div class="label">چک در انتظار وصول</div></div>
-              <div class="stat-card"><div class="num">${formatMoney(r.personal_expenses_toman||0)}</div><div class="label">هزینه شخصی (اطلاعاتی)</div></div>
+              <div class="stat-card"><div class="num">${reportValue('net_obligations_toman')}</div><div class="label">تعهد خالص حقوق</div></div>
+              <div class="stat-card"><div class="num">${reportValue('cleared_payments_toman')}</div><div class="label">پرداخت قطعی</div></div>
+              <div class="stat-card"><div class="num">${reportValue('payable_balance_toman')}</div><div class="label">مانده طلب</div></div>
+              <div class="stat-card"><div class="num">${reportValue('pending_cheques_toman')}</div><div class="label">چک در انتظار وصول</div></div>
+              <div class="stat-card"><div class="num">${reportValue('personal_expenses_toman')}</div><div class="label">هزینه شخصی (اطلاعاتی)</div></div>
             </div>
             <div class="flex mt-2" style="flex-wrap:wrap">
               <button class="btn btn-primary btn-sm" onclick="openCloudStaffTransactionModal('${staff.id}')">ثبت حقوق</button>
