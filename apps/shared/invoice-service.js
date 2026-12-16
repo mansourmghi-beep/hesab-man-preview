@@ -18,9 +18,14 @@ function requiredText(value, field) {
 }
 function requiredDateOnly(value, field) {
   const text=requiredText(value,field);
-  if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(text))throw new TypeError(field+'_invalid');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(text))throw new TypeError(field+'_invalid');
   const date=new Date(text+'T00:00:00.000Z');
   if(!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==text)throw new TypeError(field+'_invalid');
+  return text;
+}
+function requiredUuid(value, field) {
+  const text=requiredText(String(value||''),field);
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(text))throw new TypeError(field+'_invalid');
   return text;
 }
 function requiredIso(value, field) {
@@ -44,7 +49,7 @@ export function prepareInvoiceDraft(context, input, { createId = createSyncUuid 
   const calculation=input?.calculation;
   if(!calculation||calculation.type!==kind||!Array.isArray(calculation.lines)||calculation.lines.length===0)throw new TypeError('invoice_calculation_invalid');
   if(!Number.isSafeInteger(calculation.subtotal)||!Number.isSafeInteger(calculation.totalDiscount)||!Number.isSafeInteger(calculation.total)||calculation.subtotal<0||calculation.totalDiscount<0||calculation.total<0)throw new RangeError('invoice_calculation_totals_invalid');
-  const invoiceId=input.invoiceId||createId();
+  const invoiceId=requiredUuid(input.invoiceId||createId(),'invoice_id');
   const issuedAt=requiredIso(input.issuedAt,'invoice_issued_at');
   const header={
     id:invoiceId,store_id:ctx.storeId,invoice_kind:kind,status:'draft',
@@ -58,7 +63,7 @@ export function prepareInvoiceDraft(context, input, { createId = createSyncUuid 
     total_toman:calculation.total,notes:input.notes?String(input.notes):null
   };
   if(kind==='purchase'&&!header.supplier_id)throw new TypeError('purchase_supplier_id_required');
-  if(header.supplier_id&&typeof header.supplier_id!=='string')throw new TypeError('supplier_id_invalid');
+  if(header.supplier_id)header.supplier_id=requiredUuid(header.supplier_id,'supplier_id');
   const sourceItems=Array.isArray(input.items)?input.items:[];
   if(sourceItems.length&&sourceItems.length!==calculation.lines.length)throw new TypeError('invoice_item_metadata_count_mismatch');
   const itemIds=[];
@@ -72,7 +77,7 @@ export function prepareInvoiceDraft(context, input, { createId = createSyncUuid 
     const lineDiscount=Number(line.lineDiscount||0)+Number(line.invoiceDiscountShare||0);
     const item={
       id:itemId,store_id:ctx.storeId,invoice_id:invoiceId,
-      product_id:requiredText(String(line.productId||''),'invoice_product_id'),
+      product_id:requiredUuid(String(line.productId||''),'invoice_product_id'),
       product_name_snapshot:requiredText(line.productNameSnapshot||source.productName||'','invoice_product_name'),
       sku_snapshot:source.sku?String(source.sku):null,
       quantity:Number(line.quantity),
@@ -101,10 +106,11 @@ export async function createInvoiceDraft(context,input,options={}) {
 
 export function prepareInvoicePaymentCommand(context,input,{createId=createSyncUuid}={}) {
   const ctx=requiredContext(context);
-  const invoiceId=requiredText(input?.invoiceId,'payment_invoice_id');
+  const invoiceId=requiredUuid(input?.invoiceId,'payment_invoice_id');
   const invoiceKind=requiredText(input?.invoiceKind,'payment_invoice_kind');
   const paymentKind=input.paymentKind||PAYMENT_KINDS[invoiceKind];
-  if(!PAYMENT_KINDS[invoiceKind]||!Object.values(PAYMENT_KINDS).includes(paymentKind))throw new TypeError('payment_invoice_kind_invalid');
+  const allowedPaymentKinds=invoiceKind==='sale'?['receipt','debt_collection']:[PAYMENT_KINDS[invoiceKind]];
+  if(!PAYMENT_KINDS[invoiceKind]||!allowedPaymentKinds.includes(paymentKind))throw new TypeError('payment_invoice_kind_invalid');
   const method=requiredText(input.method,'payment_method');
   if(!['cash','card','transfer','cheque','other'].includes(method))throw new TypeError('payment_method_invalid');
   if(invoiceKind==='sale'&&method==='cheque')throw new TypeError('sale_cheque_not_allowed');
