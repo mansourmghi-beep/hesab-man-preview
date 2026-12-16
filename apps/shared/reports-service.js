@@ -222,12 +222,12 @@ export function buildLocalStaffPositionReport({ staff = [], transactions = [], p
     const staffPayments = payments.filter(row =>
       !row.deleted && row.target_type === 'staff' && String(row.target_id) === id
     );
-    const cleared = staffPayments.filter(row => row.is_cleared !== false && row.method !== 'cheque')
+    const cleared = staffPayments.filter(row => row.is_cleared !== false)
       .reduce((sum, row) => sum + Math.max(0, Number(row.amount_toman || 0)), 0);
     const pending = staffPayments.filter(row => row.method === 'cheque' && row.is_cleared === false)
       .reduce((sum, row) => sum + Math.max(0, Number(row.amount_toman || 0)), 0);
     const personal = personalExpenses.filter(row => !row.deleted && String(row.staff_id) === id)
-      .reduce((sum, row) => sum + Math.max(0, Number(row.amount_toman || 0)), 0);
+      .reduce((sum, row) => { const value = Number(row.amount_toman || 0); return Number.isSafeInteger(value) && value > 0 ? sum + value : sum; }, 0);
     return Object.freeze({
       staff_id: id,
       net_obligations_toman: obligations,
@@ -253,7 +253,9 @@ function buildLocalCashflowBreakdown(events, startDate, endDate) {
   })));
 }
 
-function buildLocalCashflowPeriod(events, startDate, endDate, group) {
+export function buildLocalCashflowPeriodReport(events, startDate, endDate, group = 'day') {
+  if (!['day', 'month'].includes(group)) throw new TypeError('cashflow_group_invalid');
+  reportPeriod(startDate, endDate);
   const filtered = events.filter(event =>
     compareJalaliDates(event.date, startDate) >= 0 &&
     compareJalaliDates(event.date, endDate) <= 0
@@ -284,7 +286,7 @@ async function localCashflowEvents(context, options = {}) {
     localRows(context, 'independent_payment_commands', options)
   ]);
   const pending = [...invoiceCommands, ...independentCommands].filter(row => row.pendingSync);
-  const merged = uniqueRowsById([...canonical, ...pending]);
+  const merged = uniqueRowsById([...pending, ...canonical]);
   return Object.freeze(merged.map(toLocalCashflowEvent).filter(Boolean));
 }
 
@@ -330,7 +332,7 @@ function argsForPeriod(context, startDate, endDate) {
 
 export async function loadCashflowPeriodReport(context, startDate, endDate, group = 'day', options = {}) {
   if (!['day', 'month'].includes(group)) throw new TypeError('cashflow_group_invalid');
-  if (isOffline(options)) return buildLocalCashflowPeriod(await localCashflowEvents(context, options), startDate, endDate, group);
+  if (isOffline(options)) return buildLocalCashflowPeriodReport(await localCashflowEvents(context, options), startDate, endDate, group);
   return callReport('cashflow_period_report', { ...argsForPeriod(context, startDate, endDate), p_group: group }, options);
 }
 
