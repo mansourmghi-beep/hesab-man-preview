@@ -40,7 +40,14 @@ test('bridge exposes required financial modules through one entry point', () => 
     'markLocalEntitySynced',
     'markLocalEntityConflict',
     'markLocalEntityFailed',
-    'listLocalConflicts'
+    'listLocalConflicts',
+    'normalizeProductFields',
+    'createProduct',
+    'updateProduct',
+    'archiveProduct',
+    'listProducts',
+    'findProduct',
+    'searchProducts'
   ]) {
     assert.equal(typeof api[name], 'function', name + '_must_be_exported');
   }
