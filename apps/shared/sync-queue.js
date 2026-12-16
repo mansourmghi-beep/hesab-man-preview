@@ -335,3 +335,53 @@ export async function touchDeviceIdentity({ db } = {}) {
   await done;
   return Object.freeze(identity);
 }
+
+
+export async function saveSyncCursor(storeId, cursor, { db } = {}) {
+  const id = requiredString(storeId, 'store_id');
+  if (!Number.isSafeInteger(cursor) || cursor < 0) throw new RangeError('invalid_sync_cursor');
+  const database = db || await openSyncDatabase();
+  const tx = database.transaction(['sync_cursors'], 'readwrite');
+  const done = transactionResult(tx);
+  const record = { storeId: id, cursor, updatedAt: new Date().toISOString() };
+  tx.objectStore('sync_cursors').put(record);
+  await done;
+  return Object.freeze(record);
+}
+
+export async function markSyncCommandFailed(commandId, reason, { db } = {}) {
+  const id = requiredString(commandId, 'command_id');
+  const database = db || await openSyncDatabase();
+  const tx = database.transaction(['sync_commands'], 'readwrite');
+  const done = transactionResult(tx);
+  const store = tx.objectStore('sync_commands');
+  const record = await requestResult(store.get(id));
+  if (!record) await abortAndThrow(tx, done, 'sync_command_not_found');
+  if (record.status === 'acknowledged' || record.status === 'conflict') {
+    await done;
+    return Object.freeze(record);
+  }
+  record.status = 'failed';
+  record.lastError = String(reason || 'sync_command_failed').slice(0, 1000);
+  record.failedAt = new Date().toISOString();
+  store.put(record);
+  await done;
+  return Object.freeze(record);
+}
+
+export async function retryFailedSyncCommand(commandId, { db } = {}) {
+  const id = requiredString(commandId, 'command_id');
+  const database = db || await openSyncDatabase();
+  const tx = database.transaction(['sync_commands'], 'readwrite');
+  const done = transactionResult(tx);
+  const store = tx.objectStore('sync_commands');
+  const record = await requestResult(store.get(id));
+  if (!record) await abortAndThrow(tx, done, 'sync_command_not_found');
+  if (record.status !== 'failed') await abortAndThrow(tx, done, 'only_failed_commands_can_be_retried');
+  record.status = 'pending';
+  record.lastError = null;
+  record.failedAt = null;
+  store.put(record);
+  await done;
+  return Object.freeze(record);
+}
