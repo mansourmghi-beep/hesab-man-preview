@@ -646,6 +646,7 @@
       <button class="btn btn-outline flex-1" id="reportTab-purchases" onclick="setReportTab('purchases')">فاکتورهای خرید</button>
       <button class="btn btn-outline flex-1" id="reportTab-inventory" onclick="setReportTab('inventory')">ارزش انبار</button>
       <button class="btn btn-outline flex-1" id="reportTab-balance" onclick="setReportTab('balance')">بیلان دخل‌وخرج</button>
+      <button class="btn btn-outline flex-1" id="reportTab-checks" onclick="setReportTab('checks')">چک‌ها</button>
     </div>
     <div id="reportInventoryPanel" class="hidden">
       <div class="card">
@@ -683,6 +684,13 @@
         <button class="btn btn-primary btn-block mt-2" onclick="openStoreExpenseModal()">+ ثبت هزینه مغازه</button>
       </div>
       <div class="card"><div class="section-title" style="margin-top:0">هزینه‌های ثبت‌شده</div><div id="storeExpensesList"></div></div>
+    </div>
+    <div id="reportChecksPanel" class="hidden">
+      <div class="card">
+        <div class="section-title" style="margin-top:0">دفتر چک‌ها</div>
+        <p class="text-muted text-sm">وضعیت چک‌ها از دفتر مشترک خوانده می‌شود. تغییر وضعیت فقط برای مدیر و با اتصال اینترنت انجام می‌شود.</p>
+        <div id="reportChecksList"><div class="text-muted">در حال بارگذاری...</div></div>
+      </div>
     </div>
     <div id="reportPurchasesPanel" class="hidden">
       <div id="purchaseReportLock" class="card"><p class="text-muted">فاکتورهای خرید محرمانه هستند و برای مشاهده رمز چهاررقمی لازم است.</p><button class="btn btn-primary btn-block" onclick="unlockPurchaseReports()">نمایش فاکتورهای خرید</button></div>
@@ -2399,9 +2407,9 @@
       if(tab==='purchases'&&!purchaseReportsUnlocked){requirePrivacyPin('برای مشاهده فاکتورهای خرید رمز چهاررقمی را وارد کنید.',()=>{purchaseReportsUnlocked=true;syncPurchaseReportUI();setReportTab('purchases');});return;}
       if(tab!=='purchases'&&purchaseReportsUnlocked)lockPurchaseReports();
       activeReportTab = tab;
-      const panels = {ledger:'reportLedgerPanel', sales:'reportSalesPanel', purchases:'reportPurchasesPanel', inventory:'reportInventoryPanel'};
+      const panels = {ledger:'reportLedgerPanel', sales:'reportSalesPanel', purchases:'reportPurchasesPanel', inventory:'reportInventoryPanel', checks:'reportChecksPanel'};
       Object.entries(panels).forEach(([key,id]) => document.getElementById(id).classList.toggle('hidden', key !== tab));
-      Object.entries({ledger:'reportTab-ledger',sales:'reportTab-sales',purchases:'reportTab-purchases',inventory:'reportTab-inventory'}).forEach(([key,id]) => {
+      Object.entries({ledger:'reportTab-ledger',sales:'reportTab-sales',purchases:'reportTab-purchases',inventory:'reportTab-inventory',checks:'reportTab-checks'}).forEach(([key,id]) => {
         const btn=document.getElementById(id);
         btn.classList.toggle('btn-primary', key===tab);
         btn.classList.toggle('btn-outline', key!==tab);
@@ -2410,6 +2418,56 @@
       if(tab==='sales') renderInvoiceReport('sale');
       if(tab==='purchases') renderInvoiceReport('purchase');
       if(tab==='inventory') lockInventoryValues();
+      if(tab==='checks') renderCheckRegister();
+    }
+
+
+    async function renderCheckRegister() {
+      const host=document.getElementById('reportChecksList');
+      if(!host)return;
+      const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
+      if(!core||!context){host.innerHTML='<div class="text-muted">دفتر چک‌ها پس از ورود بارگذاری می‌شود.</div>';return;}
+      try{
+        const checks=await core.listChecks(context);
+        const manager=['owner','admin','manager'].includes(context.role);
+        const statusLabels={pending:'در انتظار وصول',cleared:'وصول‌شده',bounced:'برگشت‌خورده',returned:'عودت‌شده',cancelled:'باطل‌شده'};
+        const rows=[...checks].sort((a,b)=>String(a.due_date||'').localeCompare(String(b.due_date||''))).map(check=>{
+          const paymentDoc=paymentDocuments.find(doc=>String(doc.cloudId||'')===String(check.payment_id));
+          const invoice=invoices.find(inv=>String(inv.cloudId||'')===String(check.invoice_id||'')||Number(inv.id)===Number(paymentDoc?.invoiceId));
+          const invoiceNumber=invoice?(invoice.invoiceNumber||invoice.internalNumber||invoice.externalNumber||invoice.id):'—';
+          let due='—';
+          if(check.due_date){try{due=core.gregorianToJalali(check.due_date).iso;}catch{due=check.due_date;}}
+          const actions=check.status==='pending'&&manager
+            ? '<div class="flex" style="flex-wrap:wrap;gap:5px"><button class="btn btn-primary btn-sm" data-mobile-check="'+escapeCategoryHtml(check.id)+'" data-status="cleared">وصول شد</button><button class="btn btn-outline btn-sm" data-mobile-check="'+escapeCategoryHtml(check.id)+'" data-status="bounced">برگشت خورد</button><button class="btn btn-outline btn-sm" data-mobile-check="'+escapeCategoryHtml(check.id)+'" data-status="returned">عودت شد</button><button class="btn btn-outline btn-sm" data-mobile-check="'+escapeCategoryHtml(check.id)+'" data-status="cancelled">باطل شد</button></div>'
+            : '—';
+          return '<div class="list-item"><div style="min-width:0"><b>'+escapeCategoryHtml(check.serial_number||'چک بدون شماره')+'</b><div class="text-muted text-sm">'+(check.check_direction==='received'?'دریافتی':'پرداختی')+' · '+escapeCategoryHtml(check.bank_name||'بانک نامشخص')+' · سررسید '+escapeCategoryHtml(due)+'</div><div class="text-muted text-sm">فاکتور '+escapeCategoryHtml(invoiceNumber)+' · '+escapeCategoryHtml(statusLabels[check.status]||check.status||'—')+'</div></div><div style="text-align:left;min-width:110px"><b>'+formatMoney(Number(check.amount_toman||0))+'</b> تومان'+actions+'</div></div>';
+        }).join('');
+        host.innerHTML=rows||'<div class="empty-state">هنوز چکی در دفتر مشترک ثبت نشده است.</div>';
+        host.querySelectorAll('[data-mobile-check]').forEach(button=>{
+          button.addEventListener('click',()=>transitionMobileCheck(button.getAttribute('data-mobile-check'),button.getAttribute('data-status')));
+        });
+      }catch(error){
+        host.innerHTML='<div class="text-muted">بارگذاری دفتر چک‌ها انجام نشد: '+escapeCategoryHtml(error.message)+'</div>';
+      }
+    }
+
+    async function transitionMobileCheck(checkId,newStatus) {
+      const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
+      if(!core||!context)return toast('سرویس حسابداری آماده نیست.');
+      if(!['owner','admin','manager'].includes(context.role))return toast('تغییر وضعیت چک فقط برای مدیر مجاز است.');
+      if(!navigator.onLine)return toast('برای تغییر وضعیت چک، ابتدا اتصال اینترنت را برقرار کنید.');
+      const labels={cleared:'وصول‌شده',bounced:'برگشت‌خورده',returned:'عودت‌شده',cancelled:'باطل‌شده'};
+      if(!confirm('وضعیت این چک به «'+labels[newStatus]+'» تغییر کند؟ این عملیات در سوابق مالی ثبت می‌شود.'))return;
+      try{
+        await core.transitionCheckStatus(context,{checkId,newStatus});
+        await core.syncNow(context);
+        await syncInvoicesFromCloud();
+        await loadAll();
+        toast('وضعیت چک ثبت شد و مانده فاکتور دوباره محاسبه شد.');
+        await renderCheckRegister();
+      }catch(error){
+        toast('تغییر وضعیت چک انجام نشد: '+error.message);
+      }
     }
 
     function partyAccountData(party) {
