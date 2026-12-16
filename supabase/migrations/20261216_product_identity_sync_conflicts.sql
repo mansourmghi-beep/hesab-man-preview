@@ -12,12 +12,6 @@ begin
      or new.status <> 'queued' or jsonb_typeof(new.payload) <> 'object' then
     return new;
   end if;
-  if v_barcode is not null then
-    perform pg_advisory_xact_lock(hashtextextended(new.store_id::text || '|product-barcode|' || v_barcode,0));
-  end if;
-  if v_sku is not null then
-    perform pg_advisory_xact_lock(hashtextextended(new.store_id::text || '|product-sku|' || v_sku,0));
-  end if;
   select p.* into v_match
   from public.products p
   where p.store_id = new.store_id and p.deleted_at is null and p.id <> new.entity_id
