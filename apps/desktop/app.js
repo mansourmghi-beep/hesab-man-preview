@@ -91,6 +91,7 @@ async function renderDesktopLivePage(name) {
   }
   if (name === 'طرف‌حساب‌ها') { await renderDesktopSuppliers(); return; }
   if (name === 'هزینه‌های فروشگاه') { await renderDesktopExpenses(); return; }
+  if (name === 'فروشنده‌ها') { await renderDesktopStaff(); return; }
   if (name === 'گزارش فروش') {
     host.innerHTML = '<section class="panel"><h3>گزارش سود فروش</h3><p class="desktop-muted">فقط فاکتورهای فروش تسویه‌شده در سود قطعی محاسبه می‌شوند.</p><div class="desktop-toolbar"><input id="desktopLiveReportFrom" placeholder="از تاریخ شمسی · ۱۴۰۵/۰۱/۰۱"><input id="desktopLiveReportTo" placeholder="تا تاریخ شمسی · ۱۴۰۵/۱۲/۲۹"><button class="btn primary" id="desktopLiveReportRun">دریافت گزارش</button></div><div id="desktopLiveReportResult"></div></section>';
     document.getElementById('desktopLiveReportRun').addEventListener('click', loadDesktopLiveSalesReport);
@@ -397,6 +398,106 @@ function openDesktopExpensePayment(id,rows) {
 async function syncDesktopIfOnline() {
   if(navigator.onLine){try{return await core().syncNow(context());}catch(error){console.warn('Desktop sync deferred; local queue preserved',error);}}
   return null;
+}
+
+
+async function renderDesktopStaff() {
+  const host=document.getElementById('desktopPageContent');
+  try {
+    const staff=await core().listStaff(context());
+    let report=[];
+    try { report=await core().loadStaffPositionReport(context()); }
+    catch(error) { console.warn('Staff position report unavailable for this role or while offline:',error); }
+    const reportById=new Map(report.map(function(row){return [row.staff_id,row];}));
+    host.innerHTML='<div class="desktop-toolbar"><input id="desktopStaffSearch" placeholder="جستجوی نام، سمت یا تلفن..."><button class="btn primary" id="desktopAddStaff">＋ افزودن کارمند</button></div><div class="panel"><table class="table"><thead><tr><th>نام</th><th>سمت</th><th>حقوق و مزایا</th><th>پرداخت قطعی</th><th>مانده طلب</th><th>چک در انتظار</th><th>هزینه شخصی</th><th>عملیات</th></tr></thead><tbody id="desktopStaffRows"></tbody></table><p class="desktop-muted">تعهد حقوق، پرداخت واقعی و هزینه شخصی کارکنان سه ثبت مستقل هستند. پرداخت چک تا زمان وصول، پرداخت قطعی نیست. گردش‌ها append-only هستند و حذف مستقیم ندارند.</p></div>';
+    const draw=function(){
+      const q=(document.getElementById('desktopStaffSearch').value||'').trim().toLocaleLowerCase('fa');
+      const list=staff.filter(function(s){return !q||[s.name,s.phone,s.role_title].some(function(v){return String(v||'').toLocaleLowerCase('fa').includes(q);});});
+      document.getElementById('desktopStaffRows').innerHTML=list.length?list.map(function(s){
+        const r=reportById.get(s.id)||{};
+        const actions='<button class="btn" data-staff-edit="'+esc(s.id)+'">ویرایش</button> <button class="btn" data-staff-payroll="'+esc(s.id)+'">ثبت حقوق</button> <button class="btn" data-staff-payment="'+esc(s.id)+'">ثبت پرداخت</button> <button class="btn" data-staff-personal="'+esc(s.id)+'">هزینه شخصی</button>';
+        return '<tr><td>'+esc(s.name)+(s.is_active?'':' · غیرفعال')+'</td><td>'+esc(s.role_title||'—')+'</td><td>'+money(r.net_obligations_toman)+'</td><td>'+money(r.cleared_payments_toman)+'</td><td>'+money(r.payable_balance_toman)+'</td><td>'+money(r.pending_cheques_toman)+'</td><td>'+money(r.personal_expenses_toman)+'</td><td>'+actions+'</td></tr>';
+      }).join(''):'<tr><td colspan="8">کارمندی ثبت نشده است.</td></tr>';
+      document.querySelectorAll('[data-staff-edit]').forEach(function(b){b.onclick=function(){openDesktopStaffEditor(b.getAttribute('data-staff-edit'),staff);};});
+      document.querySelectorAll('[data-staff-payroll]').forEach(function(b){b.onclick=function(){openDesktopStaffTransaction(b.getAttribute('data-staff-payroll'),staff);};});
+      document.querySelectorAll('[data-staff-payment]').forEach(function(b){b.onclick=function(){openDesktopStaffPayment(b.getAttribute('data-staff-payment'),staff);};});
+      document.querySelectorAll('[data-staff-personal]').forEach(function(b){b.onclick=function(){openDesktopStaffPersonalExpense(b.getAttribute('data-staff-personal'),staff);};});
+    };
+    document.getElementById('desktopStaffSearch').addEventListener('input',draw);
+    document.getElementById('desktopAddStaff').onclick=function(){openDesktopStaffEditor(null,staff);};
+    draw();
+  } catch(error) { host.innerHTML='<section class="panel">دریافت کارکنان انجام نشد: '+esc(error.message)+'</section>'; }
+}
+function openDesktopStaffEditor(id,staff) {
+  const row=id?staff.find(function(s){return s.id===id;}):null;
+  openDesktopLiveForm('مشخصات کارمند',[
+    ['نام و نام خانوادگی','name',row?row.name:''],
+    ['شماره تماس','phone',row?row.phone||'':''],
+    ['سمت','roleTitle',row?row.role_title||'':'']
+  ],function(values){return saveDesktopStaff(id,values);});
+}
+async function saveDesktopStaff(id,values) {
+  try {
+    await core().saveStaff(context(),{name:values.name,phone:values.phone,roleTitle:values.roleTitle},{id:id||undefined});
+    await syncDesktopIfOnline();await renderDesktopStaff();
+  } catch(error) { notice('ذخیره کارمند انجام نشد: '+error.message); }
+}
+async function archiveDesktopStaff(id) {
+  if(!confirm('کارمند غیرفعال/بایگانی شود؟ سوابق حقوق و پرداخت حذف نمی‌شوند.'))return;
+  try { await core().archiveStaff(context(),id);await syncDesktopIfOnline();await renderDesktopStaff(); }
+  catch(error) { notice('بایگانی کارمند انجام نشد: '+error.message); }
+}
+function desktopJalaliIso(value) {
+  const parsed=core().jalaliToGregorian(value);
+  return new Date(parsed.iso+'T12:00:00.000Z').toISOString();
+}
+function openDesktopStaffTransaction(staffId,staff) {
+  if(!['owner','admin','manager'].includes(context().role))return notice('ثبت حقوق فقط برای مدیر یا مالک مجاز است.');
+  const person=staff.find(function(s){return s.id===staffId;});if(!person)return;
+  openDesktopLiveForm('ثبت تعهد حقوق یا مزایا',[
+    ['نوع تعهد','entryType','salary',[['salary','حقوق'],['commission','پورسانت'],['bonus','پاداش'],['benefit','مزایا'],['deduction','کسورات']]],
+    ['مبلغ (تومان)','amount',''],
+    ['تاریخ شمسی','date',new Date().toLocaleDateString('fa-IR')],
+    ['توضیحات','notes','']
+  ],async function(values){
+    try{
+      await core().recordStaffTransaction(context(),{staffId:staffId,entryType:values.entryType,amount:values.amount,occurredAt:desktopJalaliIso(values.date),note:values.notes});
+      await syncDesktopIfOnline();await renderDesktopStaff();
+    }catch(error){notice('ثبت تعهد حقوق انجام نشد: '+error.message);}
+  });
+}
+function openDesktopStaffPayment(staffId,staff) {
+  const person=staff.find(function(s){return s.id===staffId;});if(!person)return;
+  openDesktopLiveForm('ثبت پرداخت واقعی به کارمند',[
+    ['مبلغ پرداختی (تومان)','amount',''],
+    ['روش پرداخت','method','cash',[['cash','نقدی'],['card','کارت'],['transfer','حواله'],['cheque','چک'],['other','سایر']]],
+    ['تاریخ پرداخت شمسی','date',new Date().toLocaleDateString('fa-IR')],
+    ['سررسید چک (در صورت انتخاب چک)','due',''],
+    ['شماره چک / مرجع','reference',''],
+    ['توضیحات','notes','']
+  ],async function(values){
+    try{
+      const input={targetType:'staff',targetId:staffId,amount:values.amount,method:values.method,paidAt:desktopJalaliIso(values.date),referenceNumber:values.reference,notes:values.notes};
+      if(values.method==='cheque')input.checkDueDate=core().jalaliToGregorian(values.due).iso;
+      await core().recordIndependentPayment(context(),input);
+      await syncDesktopIfOnline();await renderDesktopStaff();
+    }catch(error){notice('ثبت پرداخت انجام نشد: '+error.message);}
+  });
+}
+function openDesktopStaffPersonalExpense(staffId,staff) {
+  if(!['owner','admin','manager'].includes(context().role))return notice('ثبت هزینه شخصی کارکنان فقط برای مدیر یا مالک مجاز است.');
+  const person=staff.find(function(s){return s.id===staffId;});if(!person)return;
+  openDesktopLiveForm('ثبت هزینه شخصی کارمند (اطلاعاتی)',[
+    ['عنوان','title',''],
+    ['مبلغ (تومان)','amount',''],
+    ['تاریخ شمسی','date',new Date().toLocaleDateString('fa-IR')],
+    ['توضیحات','notes','']
+  ],async function(values){
+    try{
+      await core().recordStaffPersonalExpense(context(),{staffId:staffId,staffNameSnapshot:person.name,title:values.title,amount:values.amount,occurredAt:desktopJalaliIso(values.date),notes:values.notes});
+      await syncDesktopIfOnline();await renderDesktopStaff();
+    }catch(error){notice('ثبت هزینه شخصی انجام نشد: '+error.message);}
+  });
 }
 
 async function loadDesktopLiveSalesReport() {
