@@ -135,8 +135,8 @@ document.getElementById('desktopAuthForm').addEventListener('submit',async event
       ? await auth.signUpWithEmail(email,password)
       : await auth.signInWithEmail(email,password);
     if(result?.needsEmailConfirmation){
-      setDesktopAuthMessage('حساب ایجاد شد. ایمیل تأیید را بررسی کنید؛ سپس از همین صفحه وارد شوید.');
       setDesktopAuthMode('signin');
+      setDesktopAuthMessage('حساب ایجاد شد. ایمیل تأیید را بررسی کنید؛ سپس از همین صفحه وارد شوید.');
       document.getElementById('desktopAuthEmail').value=email;
     }else{
       openDesktopShell(result);
