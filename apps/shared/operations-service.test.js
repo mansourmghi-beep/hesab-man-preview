@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   normalizeSupplier, normalizeStoreExpense, normalizeStaff,
-  prepareIndependentPayment, prepareStaffTransaction
+  prepareIndependentPayment, prepareStaffTransaction, prepareStaffPersonalExpense
 } from './operations-service.js';
 
 const context = { storeId: 'a2b3c4d5-1111-4222-8333-123456789abc', role: 'owner' };
@@ -105,4 +105,22 @@ test('blocks payroll obligation creation for cashier and observer roles', () => 
       staffId:target,entryType:'salary',amount:100
     }),/payroll_role_requires_manager/);
   }
+});
+
+test('prepares informational staff personal expense commands separately from payroll', () => {
+  const command = prepareStaffPersonalExpense(context,{
+    staffId:target,staffNameSnapshot:'کارمند نمونه',title:'هزینه شخصی',
+    amount:'۳۰۰٬۰۰۰',occurredAt:'2026-12-01T10:00:00.000Z',notes:'صرفاً جهت اطلاع'
+  },{commandId});
+  assert.equal(command.entityTable,'staff_personal_expense_commands');
+  assert.equal(command.payload.staff_id,target);
+  assert.equal(command.payload.staff_name_snapshot,'کارمند نمونه');
+  assert.equal(command.payload.amount_toman,300_000);
+  assert.equal(command.payload.title,'هزینه شخصی');
+});
+
+test('blocks staff personal expense entries for non-manager roles', () => {
+  assert.throws(() => prepareStaffPersonalExpense({...context,role:'cashier'},{
+    staffId:target,staffNameSnapshot:'کارمند',title:'یادداشت',amount:100
+  }),/role_requires_manager/);
 });
