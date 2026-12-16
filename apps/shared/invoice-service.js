@@ -97,6 +97,7 @@ export function prepareInvoiceDraft(context, input, { createId = createSyncUuid 
     const productId=requiredUuid(String(line.productId||source.product_id||''),'invoice_product_id');
     const item={
       id:itemId,store_id:ctx.storeId,invoice_id:invoiceId,
+      line_index:isReturn?Number(line.lineIndex):index,
       product_id:productId,
       product_name_snapshot:requiredText(line.productNameSnapshot||source.product_name_snapshot||source.productName||'','invoice_product_name'),
       sku_snapshot:source.sku_snapshot?String(source.sku_snapshot):(source.sku?String(source.sku):null),
