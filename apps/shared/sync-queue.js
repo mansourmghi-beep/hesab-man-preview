@@ -7,7 +7,7 @@
  */
 
 export const SYNC_DB_NAME = 'HesabManCoreStagingDB';
-export const SYNC_DB_VERSION = 2;
+export const SYNC_DB_VERSION = 3;
 
 const OPERATIONS = new Set(['insert', 'update', 'delete']);
 const COMMAND_STATES = new Set(['pending', 'sending', 'acknowledged', 'conflict', 'failed']);
@@ -134,6 +134,12 @@ export function openSyncDatabase(factory = globalThis.indexedDB) {
       }
       if (!db.objectStoreNames.contains('device_settings')) {
         db.createObjectStore('device_settings', { keyPath: 'key' });
+      }
+      if (!db.objectStoreNames.contains('local_entities')) {
+        const entities = db.createObjectStore('local_entities', { keyPath: 'key' });
+        entities.createIndex('by_store', 'storeId', { unique: false });
+        entities.createIndex('by_store_table', ['storeId', 'entityTable'], { unique: false });
+        entities.createIndex('by_revision', ['storeId', 'serverRevision'], { unique: false });
       }
     };
     request.onsuccess = () => resolve(request.result);
