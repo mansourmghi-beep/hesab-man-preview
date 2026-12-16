@@ -8,6 +8,7 @@ let desktopLiveBusy = false;
 let desktopLivePage = 'نمای کلی';
 let desktopInvoiceCarts = { sale: [], purchase: [] };
 let desktopInvoiceSuppliers = [];
+let desktopReturnState = null;
 let desktopPurchasePricesUnlocked = false;
 let desktopInvoiceFormState = { sale: {}, purchase: {} };
 
@@ -107,6 +108,8 @@ async function renderDesktopLivePage(name) {
   }
   if (name === 'فاکتور فروش') { await renderDesktopInvoicePage('sale'); return; }
   if (name === 'فاکتور خرید') { await renderDesktopInvoicePage('purchase'); return; }
+  if (name === 'برگشت از فروش') { await renderDesktopReturnPage('sale_return'); return; }
+  if (name === 'برگشت از خرید') { await renderDesktopReturnPage('purchase_return'); return; }
   if (name === 'طرف‌حساب‌ها') { await renderDesktopSuppliers(); return; }
   if (name === 'هزینه‌های فروشگاه') { await renderDesktopExpenses(); return; }
   if (name === 'فروشنده‌ها') { await renderDesktopStaff(); return; }
@@ -544,6 +547,112 @@ function printDesktopInvoice(kind,calculation,items,meta) {
   }).join('');
   const supplier=meta.supplier?meta.supplier.name:(document.getElementById('desktopInvoiceCustomer')?.value||'مشتری گذری');
   area.innerHTML='<h2>حساب من ۲۱</h2><h3>'+(kind==='sale'?'فاکتور فروش':'فاکتور خرید')+'</h3><p>شماره: '+esc(meta.invoiceNumber||'—')+' | تاریخ: '+esc(meta.date||'')+'</p><p>طرف حساب: '+esc(supplier||'—')+'</p><table style="width:100%;border-collapse:collapse" border="1"><thead><tr><th>ردیف</th><th>شرح کالا</th><th>تعداد</th><th>قیمت واحد</th><th>تخفیف ردیف</th><th>مبلغ نهایی</th></tr></thead><tbody>'+rows+'</tbody></table><p>جمع قبل از تخفیف: '+money(calculation.subtotal)+' تومان</p><p>تخفیف ردیف: '+money(calculation.lineDiscountTotal)+' تومان</p><p>تخفیف کل فاکتور: '+money(calculation.invoiceDiscount)+' تومان</p><h3>مبلغ نهایی: '+money(calculation.total)+' تومان</h3><p>پرداخت قطعی: '+money(meta.paymentStatus.clearedAmount)+' تومان</p><p>چک در انتظار وصول: '+money(meta.paymentStatus.pendingChequeAmount)+' تومان</p><p>مانده تا تسویه قطعی: '+money(meta.paymentStatus.remainingToSettle)+' تومان</p><p>مهر و امضا</p>';
+  window.print();
+}
+
+
+async function renderDesktopReturnPage(kind) {
+  const host=document.getElementById('desktopPageContent');
+  if(!['owner','admin','manager'].includes(context().role)){
+    host.innerHTML='<section class="panel">دسترسی ثبت برگشت برای نقش فعلی مجاز نیست.</section>';return;
+  }
+  try{
+    const originalKind=kind==='sale_return'?'sale':'purchase';
+    const invoices=await core().listLocalInvoices(context());
+    const originals=invoices.filter(function(invoice){return invoice.invoice_kind===originalKind&&['posted','partially_paid','settled'].includes(invoice.status)&&!invoice.deleted;});
+    desktopReturnState={kind,originalKind,invoices,originals,selected:null,originalItems:[],originalForCalculation:null,previousReturns:[]};
+    host.innerHTML=[
+      '<div class="desktop-toolbar"><span class="desktop-muted">'+(kind==='sale_return'?'برگشت از فروش':'برگشت از خرید')+'</span><button class="btn" id="desktopReturnBack">بازگشت</button></div>',
+      '<section class="desktop-invoice-panel">',
+      '<div class="desktop-form"><div class="desktop-field full"><label>فاکتور اصلی</label><select id="desktopReturnOriginal"><option value="">انتخاب فاکتور اصلی</option>'+originals.map(function(invoice){return '<option value="'+esc(invoice.id)+'">'+esc(invoice.internal_number||invoice.external_number||invoice.id)+' · '+esc(invoice.counterparty_name_snapshot||'طرف حساب')+' · '+money(invoice.total_toman)+' تومان</option>';}).join('')+'</select></div>',
+      '<div class="desktop-field"><label>تاریخ برگشت شمسی</label><input id="desktopReturnDate" value="'+new Date().toLocaleDateString('fa-IR')+'"></div>',
+      '<div class="desktop-field"><label>توضیحات</label><input id="desktopReturnNotes"></div></div>',
+      '<div id="desktopReturnItems" class="mt-3"><div class="desktop-empty">ابتدا فاکتور اصلی را انتخاب کنید.</div></div>',
+      '<p class="desktop-muted">ثبت برگشت، موجودی و مبلغ برگشت را ثبت می‌کند. بازپرداخت نقدی یا دریافت وجه از تأمین‌کننده، سند پرداخت جداگانه است.</p>',
+      '<div class="desktop-actions"><button class="btn primary" id="desktopReturnSave" disabled>ثبت فاکتور</button><button class="btn" id="desktopReturnSavePrint" disabled>ثبت و چاپ فاکتور</button></div>',
+      '</section>'
+    ].join('');
+    document.getElementById('desktopReturnBack').onclick=function(){desktopSetPage('گزارش فروش');};
+    document.getElementById('desktopReturnOriginal').onchange=function(){loadDesktopReturnOriginal(kind,this.value);};
+    document.getElementById('desktopReturnSave').onclick=function(){saveDesktopReturn(kind,false);};
+    document.getElementById('desktopReturnSavePrint').onclick=function(){saveDesktopReturn(kind,true);};
+  }catch(error){host.innerHTML='<section class="panel">آماده‌سازی برگشت انجام نشد: '+esc(error.message)+'</section>';}
+}
+async function loadDesktopReturnOriginal(kind,invoiceId) {
+  const state=desktopReturnState;
+  const host=document.getElementById('desktopReturnItems');
+  if(!state||!invoiceId){host.innerHTML='<div class="desktop-empty">ابتدا فاکتور اصلی را انتخاب کنید.</div>';return;}
+  try{
+    const header=state.originals.find(function(invoice){return String(invoice.id)===String(invoiceId);});
+    const records=await core().listLocalEntities({storeId:context().storeId,entityTable:'invoice_items'});
+    const items=records.map(function(record){return record.payload;}).filter(function(item){return String(item.invoice_id)===String(invoiceId);});
+    items.sort(function(a,b){
+      const ai=Number.isInteger(a.line_index)?a.line_index:Number.MAX_SAFE_INTEGER;
+      const bi=Number.isInteger(b.line_index)?b.line_index:Number.MAX_SAFE_INTEGER;
+      return ai-bi||String(a.created_at||'').localeCompare(String(b.created_at||''))||String(a.id).localeCompare(String(b.id));
+    });
+    if(!header||!items.length)throw new Error('original_invoice_items_not_available');
+    if(items.some(function(item){return !Number.isSafeInteger(Number(item.line_total_toman))||!Number.isSafeInteger(Number(item.unit_price_toman));}))throw new Error('original_invoice_snapshots_incomplete');
+    const discountShares=Number(header.discount_toman||0)>0?core().allocateProportionally(Number(header.discount_toman),items.map(function(item){return Number(item.line_total_toman);})):items.map(function(){return 0;});
+    const originalForCalculation={
+      id:header.id,type:header.invoice_kind,total:Number(header.total_toman),
+      items:items.map(function(item,index){return {
+        productId:item.product_id,productNameSnapshot:item.product_name_snapshot,
+        quantity:Number(item.quantity),finalAmount:Number(item.line_total_toman)-discountShares[index],
+        costAmountSnapshot:Number(item.cost_amount_toman)
+      };})
+    };
+    const invoices=await core().listLocalInvoices(context());
+    const returnHeaders=invoices.filter(function(invoice){return invoice.original_invoice_id===header.id;});
+    const previousReturns=[];
+    for(const returned of returnHeaders){
+      const returnItems=records.map(function(record){return record.payload;}).filter(function(item){return String(item.invoice_id)===String(returned.id);});
+      previousReturns.push({items:returnItems.map(function(item){
+        let lineIndex=Number.isInteger(item.line_index)?item.line_index:items.findIndex(function(original){return original.product_id===item.product_id;});
+        if(lineIndex<0||lineIndex>=items.length)throw new Error('previous_return_line_not_in_original');
+        return {lineIndex,quantity:Number(item.quantity),amount:Number(item.line_total_toman),costAmount:Number(item.cost_amount_toman||0)};
+      })});
+    }
+    state.selected=header;state.originalItems=items;state.originalForCalculation=originalForCalculation;state.previousReturns=previousReturns;
+    const returnedQty=new Map();
+    previousReturns.forEach(function(entry){entry.items.forEach(function(item){returnedQty.set(item.lineIndex,(returnedQty.get(item.lineIndex)||0)+item.quantity);});});
+    host.innerHTML='<table><thead><tr><th>کالا</th><th>تعداد اصلی</th><th>برگشت قبلی</th><th>تعداد برگشتی جدید</th><th>مبلغ خالص اصلی</th></tr></thead><tbody>'+items.map(function(item,index){
+      return '<tr><td>'+esc(item.product_name_snapshot)+'</td><td>'+money(item.quantity)+'</td><td>'+money(returnedQty.get(index)||0)+'</td><td><input data-return-qty="'+index+'" inputmode="decimal" value="0" style="width:100px"></td><td>'+money(originalForCalculation.items[index].finalAmount)+'</td></tr>';
+    }).join('')+'</tbody></table>';
+    document.querySelectorAll('[data-return-qty]').forEach(function(input){input.addEventListener('input',function(){const ready=Array.from(document.querySelectorAll('[data-return-qty]')).some(function(el){return Number(el.value)>0;});document.getElementById('desktopReturnSave').disabled=!ready;document.getElementById('desktopReturnSavePrint').disabled=!ready;});});
+  }catch(error){state.selected=null;host.innerHTML='<div class="desktop-empty">فاکتور اصلی برای برگشت آماده نیست: '+esc(error.message)+'</div>';notice(error.message);}
+}
+async function saveDesktopReturn(kind,shouldPrint) {
+  const state=desktopReturnState;
+  if(!state?.selected||!state.originalForCalculation)return notice('فاکتور اصلی را انتخاب کنید.');
+  try{
+    const returnItems=Array.from(document.querySelectorAll('[data-return-qty]')).map(function(input){return {lineIndex:Number(input.dataset.returnQty),quantity:Number(input.value||0)};}).filter(function(item){return item.quantity>0;});
+    if(!returnItems.length)return notice('تعداد برگشتی را وارد کنید.');
+    const calculation=core().calculateReturn({originalInvoice:state.originalForCalculation,returnItems,previousReturns:state.previousReturns});
+    const issuedAt=desktopInvoiceDateIso(document.getElementById('desktopReturnDate').value);
+    const draft=await core().createInvoiceDraft(context(),{
+      invoiceKind:calculation.type,calculation,
+      originalInvoice:{...state.selected,items:state.originalItems},
+      items:state.originalItems,issuedAt,
+      counterpartyName:state.selected.counterparty_name_snapshot||'',
+      supplierId:state.selected.supplier_id||null,
+      notes:document.getElementById('desktopReturnNotes').value.trim()
+    });
+    let posting;
+    try{posting=await core().postInvoiceDraft(context(),draft.invoiceId);}
+    catch(error){console.warn('Return draft queued; posting will retry:',error);posting={status:'queued'};}
+    if(shouldPrint)printDesktopReturn(kind,calculation,state.selected,state.originalItems);
+    await renderDesktopReturnPage(kind);
+    notice(posting.status==='posted'?'برگشت ثبت و موجودی اصلاح شد. بازپرداخت جداگانه ثبت می‌شود.':'برگشت در صف نهایی‌سازی مدیر یا همگام‌سازی قرار گرفت.');
+  }catch(error){notice('ثبت برگشت انجام نشد: '+error.message);}
+}
+function printDesktopReturn(kind,calculation,original,originalItems) {
+  let area=document.getElementById('desktopPrintArea');
+  if(!area){area=document.createElement('div');area.id='desktopPrintArea';document.body.appendChild(area);}
+  const rows=calculation.lines.map(function(line){
+    return '<tr><td>'+esc(line.productNameSnapshot)+'</td><td>'+money(line.quantity)+'</td><td>'+money(line.amount)+'</td></tr>';
+  }).join('');
+  area.innerHTML='<h2>حساب من ۲۱</h2><h3>'+(kind==='sale_return'?'برگشت از فروش':'برگشت از خرید')+'</h3><p>فاکتور اصلی: '+esc(original.internal_number||original.external_number||original.id)+'</p><p>طرف حساب: '+esc(original.counterparty_name_snapshot||'—')+'</p><table style="width:100%;border-collapse:collapse" border="1"><thead><tr><th>کالا</th><th>تعداد برگشتی</th><th>مبلغ برگشت</th></tr></thead><tbody>'+rows+'</tbody></table><h3>جمع برگشت: '+money(calculation.total)+' تومان</h3><p>بازپرداخت یا دریافت وجه، سند جداگانه است.</p>';
   window.print();
 }
 
