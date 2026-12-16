@@ -7,7 +7,7 @@
  */
 
 export const SYNC_DB_NAME = 'HesabManDB';
-export const SYNC_DB_VERSION = 5;
+export const SYNC_DB_VERSION = 6;
 export const LEGACY_SYNC_DB_NAME = 'HesabManCoreStagingDB';
 export const LEGACY_SYNC_DB_VERSION = 4;
 
@@ -130,6 +130,12 @@ function ensureUnifiedStores(db) {
     const conflicts = db.createObjectStore('sync_conflicts', { keyPath: 'conflictId' });
     conflicts.createIndex('by_command', 'commandId', { unique: false });
     conflicts.createIndex('by_store', 'storeId', { unique: false });
+  }
+  if (!db.objectStoreNames.contains('check_transition_commands')) {
+    const transitions = db.createObjectStore('check_transition_commands', { keyPath: 'commandId' });
+    transitions.createIndex('by_store', 'storeId', { unique: false });
+    transitions.createIndex('by_check', 'checkId', { unique: false });
+    transitions.createIndex('by_status', 'status', { unique: false });
   }
   if (!db.objectStoreNames.contains('device_settings')) db.createObjectStore('device_settings', { keyPath: 'key' });
   if (!db.objectStoreNames.contains('local_entities')) {
@@ -509,6 +515,101 @@ export async function retryFailedSyncCommand(commandId, { db } = {}) {
   record.lastError = null;
   record.failedAt = null;
   store.put(record);
+  await done;
+  return Object.freeze(record);
+}
+
+
+const CHECK_TERMINAL_STATUSES = new Set(['cleared','bounced','returned','cancelled']);
+
+export async function enqueueCheckTransition(command, { db } = {}) {
+  for (const field of ['commandId','storeId','deviceId','actorId','checkId']) {
+    requiredString(command?.[field], 'check_transition_' + field);
+  }
+  if (!CHECK_TERMINAL_STATUSES.has(command.newStatus)) throw new TypeError('check_status_invalid');
+  if (command.newStatus === 'cleared' && command.clearedAt != null &&
+      !Number.isFinite(Date.parse(command.clearedAt))) throw new TypeError('check_cleared_at_invalid');
+  const safe = safeJson({
+    commandId: command.commandId, storeId: command.storeId, deviceId: command.deviceId,
+    actorId: command.actorId, checkId: command.checkId, newStatus: command.newStatus,
+    clearedAt: command.clearedAt ?? null, createdAt: command.createdAt || new Date().toISOString()
+  });
+  const database = db || await openSyncDatabase();
+  const tx = database.transaction(['check_transition_commands'], 'readwrite');
+  const done = transactionResult(tx);
+  const store = tx.objectStore('check_transition_commands');
+  const existing = await requestResult(store.get(safe.commandId));
+  if (existing) {
+    const identity = item => JSON.stringify([item.storeId,item.deviceId,item.actorId,item.checkId,item.newStatus,item.clearedAt]);
+    if (identity(existing) !== identity(safe)) await abortAndThrow(tx, done, 'check_transition_idempotency_mismatch');
+    await done;
+    return Object.freeze(existing);
+  }
+  const record = { ...safe, status: 'pending', attempts: 0 };
+  store.add(record);
+  await done;
+  return Object.freeze(record);
+}
+
+export async function listCheckTransitionCommands({ storeId, checkId, statuses = ['pending','sending'] } = {}, { db } = {}) {
+  const database = db || await openSyncDatabase();
+  const tx = database.transaction(['check_transition_commands'], 'readonly');
+  const done = transactionResult(tx);
+  const records = await requestResult(tx.objectStore('check_transition_commands').getAll());
+  await done;
+  return records.filter(item =>
+    (!storeId || item.storeId === storeId) &&
+    (!checkId || item.checkId === checkId) &&
+    statuses.includes(item.status)
+  ).sort((a,b) => a.createdAt.localeCompare(b.createdAt)).map(item => Object.freeze(item));
+}
+
+export async function markCheckTransitionSending(commandId, { db } = {}) {
+  const database = db || await openSyncDatabase();
+  const tx = database.transaction(['check_transition_commands'], 'readwrite');
+  const done = transactionResult(tx);
+  const store = tx.objectStore('check_transition_commands');
+  const record = await requestResult(store.get(requiredString(commandId,'command_id')));
+  if (!record) await abortAndThrow(tx, done, 'check_transition_not_found');
+  if (record.status === 'acknowledged' || record.status === 'failed') {
+    await done; return Object.freeze(record);
+  }
+  record.status = 'sending';
+  record.attempts = (record.attempts || 0) + 1;
+  record.lastAttemptAt = new Date().toISOString();
+  store.put(record);
+  await done;
+  return Object.freeze(record);
+}
+
+export async function acknowledgeCheckTransitionCommand(commandId, { result, db } = {}) {
+  const database = db || await openSyncDatabase();
+  const tx = database.transaction(['check_transition_commands'], 'readwrite');
+  const done = transactionResult(tx);
+  const store = tx.objectStore('check_transition_commands');
+  const record = await requestResult(store.get(requiredString(commandId,'command_id')));
+  if (!record) await abortAndThrow(tx, done, 'check_transition_not_found');
+  record.status = 'acknowledged';
+  record.result = result == null ? null : safeJson(result);
+  record.acknowledgedAt = new Date().toISOString();
+  store.put(record);
+  await done;
+  return Object.freeze(record);
+}
+
+export async function failCheckTransitionCommand(commandId, reason, { db } = {}) {
+  const database = db || await openSyncDatabase();
+  const tx = database.transaction(['check_transition_commands'], 'readwrite');
+  const done = transactionResult(tx);
+  const store = tx.objectStore('check_transition_commands');
+  const record = await requestResult(store.get(requiredString(commandId,'command_id')));
+  if (!record) await abortAndThrow(tx, done, 'check_transition_not_found');
+  if (record.status !== 'acknowledged') {
+    record.status = 'failed';
+    record.lastError = String(reason || 'check_transition_failed').slice(0,1000);
+    record.failedAt = new Date().toISOString();
+    store.put(record);
+  }
   await done;
   return Object.freeze(record);
 }
