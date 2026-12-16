@@ -213,3 +213,28 @@ test('manager processes queued commands from other devices with an empty local o
   assert.ok(result.backgroundInboxProcess);
   assert.ok(supabase.calls.some(call => call[0] === 'process_sync_inbox_batch'));
 });
+
+
+test('staff transaction commands use the dedicated append-only inbox path', () => {
+  const staffCommand = {
+    ...command,
+    commandId: '5a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+    entityType: 'staff_transaction_commands',
+    entityId: '5a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+    operation: 'insert',
+    baseRevision: 0,
+    payload: {
+      id: '5a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+      store_id: context.storeId,
+      staff_id: 'd2b3c4d5-1111-4222-8333-123456789abc',
+      entry_type: 'salary',
+      amount_toman: 1000,
+      occurred_at: '2026-12-16T00:00:00.000Z',
+      note: 'حقوق'
+    }
+  };
+  const envelope = toSupabaseSyncChange(staffCommand, context);
+  assert.equal(envelope.entity_table, 'staff_transaction_commands');
+  assert.equal(envelope.operation, 'insert');
+  assert.equal(envelope.base_revision, 0);
+});
