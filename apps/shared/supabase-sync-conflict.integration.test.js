@@ -119,3 +119,31 @@ test('sync does not acknowledge the pull cursor when durable local application f
   assert.equal(calls.includes('ack_device_sync'), false);
   assert.equal(queue.cursor, undefined);
 });
+
+test('sync does not advance the local cursor when server acknowledgement fails', async () => {
+  const queue = {
+    cursor: 7, saved: [],
+    async listPaymentReversalCommands() { return []; },
+    async listCheckTransitionCommands() { return []; },
+    async listSyncCommands() { return []; },
+    async getSyncCursor() { return { cursor: this.cursor }; },
+    async saveSyncCursor(_storeId, cursor) { this.saved.push(cursor); this.cursor = cursor; }
+  };
+  const supabase = {
+    async rpc(name) {
+      if (name === 'process_sync_inbox_batch') return { data: { processed: 0 }, error: null };
+      if (name === 'pull_device_sync_page') return {
+        data: { changes: [{ revision: 8, entity_table: 'products', entity_id: productId, payload: { id: productId } }], next_revision: 8, has_more: false }, error: null
+      };
+      if (name === 'ack_device_sync') return { data: null, error: new Error('ack_network_error') };
+      throw new Error('unexpected_rpc_' + name);
+    },
+    from() { throw new Error('unexpected_table_query'); }
+  };
+  await assert.rejects(syncWithSupabase({
+    supabase, context: { storeId, deviceId, userId, role: 'owner' }, queue,
+    applyRemoteChanges: async rows => { assert.equal(rows.length, 1); }
+  }), /ack_network_error/);
+  assert.equal(queue.cursor, 7);
+  assert.deepEqual(queue.saved, []);
+});
