@@ -1696,6 +1696,8 @@
         }
 
         const posted=await core.postInvoiceDraft(context,draft.invoiceId);
+        inv.cloudStatus=posted.status;
+        await put('invoices',inv);
         if(posted.status==='posted'){
           await syncProductsFromCloud({skipNetworkSync:true});
           return {status:'posted',message:'فاکتور در دفتر مشترک ثبت و نهایی شد.'};
@@ -1704,7 +1706,7 @@
         return {status:'queued',message:'فاکتور و پرداخت‌ها آفلاین ذخیره شدند و پس از اتصال همگام می‌شوند.'};
       }catch(error){
         console.warn('Cloud invoice posting deferred; legacy local invoice is preserved:',error);
-        if(inv.cloudId)return {status:'queued',message:'فاکتور روی دستگاه ثبت شد و نسخه مشترک آن در صف ارسال/نهایی‌سازی باقی ماند.'};
+        if(inv.cloudId){inv.cloudStatus='queued';await put('invoices',inv);return {status:'queued',message:'فاکتور روی دستگاه ثبت شد و نسخه مشترک آن در صف ارسال/نهایی‌سازی باقی ماند.'};}
         if(error.message==='invoice_product_not_synced')return {status:'local_only',message:'فاکتور محلی ثبت شد؛ کالاهای انتخاب‌شده هنوز به دفتر مشترک منتقل نشده‌اند.'};
         if(error.message==='invoice_supplier_not_synced')return {status:'local_only',message:'فاکتور محلی ثبت شد؛ تأمین‌کننده هنوز به دفتر مشترک متصل نشده است.'};
         return {status:'local_only',message:'فاکتور محلی ثبت شد؛ همگام‌سازی ابری انجام نشد: '+error.message};
