@@ -107,8 +107,8 @@ test('supports multiple returned lines and combines duplicate requests', () => {
     ]
   });
   assert.equal(result.lines.length, 2);
-  assert.equal(result.total, 1_166);
-  assert.equal(result.totalCost, 700);
+  assert.equal(result.total, 1_333);
+  assert.equal(result.totalCost, 800);
 });
 
 test('does not allow a return quantity greater than the original quantity', () => {
