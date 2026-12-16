@@ -77,3 +77,40 @@ export function prepareLegacyInvoice({ type, items, invoiceDiscount = 0 } = {}) 
     items: Object.freeze(legacyItems)
   });
 }
+
+
+/**
+ * Converts legacy paymentDocuments into the canonical settlement calculation.
+ * Old check documents are treated as pending unless their source explicitly
+ * marks them cleared; this prevents an unverified cheque from settling a bill.
+ */
+export function calculateLegacyPaymentStatus({ invoice, paymentDocuments = [] } = {}) {
+  if (!invoice || typeof invoice !== 'object') throw new TypeError('legacy_invoice_required');
+  if (!Array.isArray(paymentDocuments)) throw new TypeError('legacy_payment_documents_required');
+  const type = invoice.type === 'sale' ? 'sale' : invoice.type === 'purchase' ? 'purchase' : null;
+  if (!type) throw new TypeError('legacy_invoice_type_must_be_sale_or_purchase');
+
+  let source = paymentDocuments.filter(doc => Number(doc.invoiceId) === Number(invoice.id));
+  if (!source.length && Number(invoice.paidAmount || 0) > 0) {
+    source = [{
+      amount: invoice.paidAmount,
+      method: invoice.payMethod === 'credit'
+        ? (invoice.initialReceiptMethod || 'cash')
+        : invoice.payMethod || 'cash',
+      status: 'cleared'
+    }];
+  }
+
+  const payments = source.map(doc => {
+    const rawMethod = doc.method === 'card2card' ? 'card'
+      : (doc.method === 'check' ? 'cheque' : doc.method);
+    const status = doc.status
+      ?? (rawMethod === 'cheque' ? 'pending' : 'cleared');
+    return { id: doc.id, method: rawMethod, amount: parseToman(doc.amount), status };
+  });
+  return calculatePaymentStatus({
+    type,
+    invoiceTotal: parseToman(invoice.total),
+    payments
+  });
+}
