@@ -1,0 +1,68 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parseStockQuantity, prepareStockCommand } from './stock-service.js';
+
+const context = { storeId: 'a2b3c4d5-1111-4222-8333-123456789abc' };
+const productId = 'd2b3c4d5-1111-4222-8333-123456789abc';
+const commandId = '4a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10';
+
+test('parses Persian decimal stock quantities up to three places', () => {
+  assert.equal(parseStockQuantity('۱۲٫۵'), 12.5);
+  assert.equal(parseStockQuantity('۰٫۱۲۵'), 0.125);
+  assert.throws(() => parseStockQuantity('1.2345'), /invalid_stock_quantity/);
+  assert.throws(() => parseStockQuantity('0'), /out_of_range/);
+});
+
+test('prepares an opening stock command with required acquisition cost', () => {
+  const command = prepareStockCommand({
+    context, productId, action: 'opening',
+    quantity: '۱۰', unitCostToman: '۱٬۲۰۰',
+    commandId
+  });
+  assert.equal(command.entityId, commandId);
+  assert.equal(command.payload.id, commandId);
+  assert.equal(command.payload.store_id, context.storeId);
+  assert.equal(command.payload.action, 'opening');
+  assert.equal(command.payload.quantity, 10);
+  assert.equal(command.payload.unit_cost_toman, 1_200);
+  assert.equal(command.payload.notes, null);
+});
+
+test('manual stock adjustments require a reason and incoming cost', () => {
+  assert.throws(() => prepareStockCommand({
+    context, productId, action: 'adjustment_in', quantity: 2, unitCostToman: 500
+  }), /adjustment_reason_required/);
+  assert.throws(() => prepareStockCommand({
+    context, productId, action: 'adjustment_in', quantity: 2, notes: 'اصلاح موجودی'
+  }), /stock_unit_cost_required/);
+  assert.throws(() => prepareStockCommand({
+    context, productId, action: 'adjustment_out', quantity: 1
+  }), /adjustment_reason_required/);
+});
+
+test('outgoing adjustment cost is calculated from weighted average, not entered', () => {
+  const command = prepareStockCommand({
+    context, productId, action: 'adjustment_out',
+    quantity: 1.5, notes: 'کسری شمارش',
+    commandId
+  });
+  assert.equal(command.payload.unit_cost_toman, null);
+  assert.equal(command.payload.notes, 'کسری شمارش');
+  assert.throws(() => prepareStockCommand({
+    context, productId, action: 'adjustment_out',
+    quantity: 1, unitCostToman: 100, notes: 'کسری'
+  }), /adjustment_out_cost_is_calculated/);
+});
+
+test('rejects unsupported action, invalid cost and excessive notes', () => {
+  assert.throws(() => prepareStockCommand({
+    context, productId, action: 'sale', quantity: 1, commandId
+  }), /invalid_stock_action/);
+  assert.throws(() => prepareStockCommand({
+    context, productId, action: 'opening', quantity: 1, unitCostToman: -1, commandId
+  }), /negative/);
+  assert.throws(() => prepareStockCommand({
+    context, productId, action: 'adjustment_in', quantity: 1,
+    unitCostToman: 10, notes: 'x'.repeat(1001), commandId
+  }), /too_long/);
+});
