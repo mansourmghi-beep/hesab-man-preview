@@ -184,42 +184,44 @@ export async function postInvoiceDraft(context,invoiceId,options={}) {
   const id=requiredText(invoiceId,'invoice_id');
   const online=options.online ?? globalThis.navigator?.onLine !== false;
   const invoiceRecord=await getLocalEntity({storeId:ctx.storeId,entityTable:'invoices',entityId:id},{db:options.db});
-  if(!invoiceRecord)throw new Error('invoice_draft_not_found');
-  const invoice=invoiceRecord.payload;
-  if(invoice.status!=='draft'&&!invoiceRecord.localMetadata?.locallyPosted) {
-    return Object.freeze({status:invoice.status||'not_draft',invoiceId:id});
-  }
 
-  // Validate stock locally before recording the local posting marker.
-  if(!invoiceRecord.localMetadata?.locallyPosted) {
-    const itemRows=await listLocalEntities({storeId:ctx.storeId,entityTable:'invoice_items'},{db:options.db});
-    const items=itemRows.filter(row=>row.payload.invoice_id===id).map(row=>row.payload);
-    if(!items.length)throw new Error('invoice_items_missing');
-    const needsStockOut=invoice.invoice_kind==='sale'||invoice.invoice_kind==='purchase_return';
-    if(needsStockOut) {
-      const totals=new Map();
-      for(const item of items)totals.set(item.product_id,(totals.get(item.product_id)||0)+Number(item.quantity));
-      for(const [productId,quantity] of totals) {
-        const inventory=await getProductInventory(ctx,productId,{db:options.db});
-        if(inventory.quantity+1e-9<quantity)throw new Error('insufficient_stock_for_invoice');
-      }
+  // The local draft is the source for offline posting. Keep the legacy
+  // server-only call contract for callers that already own a remote draft.
+  if(invoiceRecord) {
+    const invoice=invoiceRecord.payload;
+    if(invoice.status!=='draft'&&!invoiceRecord.localMetadata?.locallyPosted) {
+      return Object.freeze({status:invoice.status||'not_draft',invoiceId:id});
     }
-    await updateLocalEntityMetadata({
-      storeId:ctx.storeId,entityTable:'invoices',entityId:id,
-      patch:{locallyPosted:true,localPostedAt:new Date().toISOString()}
-    },{db:options.db});
+    if(!invoiceRecord.localMetadata?.locallyPosted) {
+      const itemRows=await listLocalEntities({storeId:ctx.storeId,entityTable:'invoice_items'},{db:options.db});
+      const items=itemRows.filter(row=>row.payload.invoice_id===id).map(row=>row.payload);
+      if(!items.length)throw new Error('invoice_items_missing');
+      const needsStockOut=invoice.invoice_kind==='sale'||invoice.invoice_kind==='purchase_return';
+      if(needsStockOut) {
+        const totals=new Map();
+        for(const item of items)totals.set(item.product_id,(totals.get(item.product_id)||0)+Number(item.quantity));
+        for(const [productId,quantity] of totals) {
+          const inventory=await getProductInventory(ctx,productId,{db:options.db});
+          if(inventory.quantity+1e-9<quantity)throw new Error('insufficient_stock_for_invoice');
+        }
+      }
+      await updateLocalEntityMetadata({
+        storeId:ctx.storeId,entityTable:'invoices',entityId:id,
+        patch:{locallyPosted:true,localPostedAt:new Date().toISOString()}
+      },{db:options.db});
+    }
   }
 
-  if(!online)return Object.freeze({status:'queued_offline',invoiceId:id,locallyPosted:true});
+  if(!online)return Object.freeze({status:'queued_offline',invoiceId:id,locallyPosted:Boolean(invoiceRecord)});
   const supabase=options.supabase||await getSupabaseClient();
   const sync=options.syncNow||((syncOptions={})=>syncWithSupabase({
     supabase,context:ctx,applyRemoteChanges,db:options.db,processInbox:syncOptions.processInbox!==false
   }));
   await sync({processInbox:true});
-  if(!MANAGER_ROLES.has(ctx.role))return Object.freeze({status:'awaiting_manager',invoiceId:id,locallyPosted:true});
+  if(!MANAGER_ROLES.has(ctx.role))return Object.freeze({status:'awaiting_manager',invoiceId:id,locallyPosted:Boolean(invoiceRecord)});
   const {data,error}=await supabase.rpc('post_invoice',{p_invoice_id:id});
   if(error){const wrapped=new Error('invoice_post_failed');wrapped.cause=error;wrapped.code=error.code||null;throw wrapped;}
   await sync({processInbox:true});
   await sync({processInbox:true});
-  return Object.freeze({status:'posted',invoiceId:id,data,locallyPosted:true});
+  return Object.freeze({status:'posted',invoiceId:id,data,locallyPosted:Boolean(invoiceRecord)});
 }
