@@ -95,3 +95,10 @@ export async function loadSalesProfitByProductReport(context, startDate, endDate
 export async function loadSalesProfitByCategoryReport(context, startDate, endDate, options = {}) {
   return callReport('sales_profit_by_category_report', argsForPeriod(context, startDate, endDate), options);
 }
+
+
+export async function loadStaffPositionReport(context, options = {}) {
+  return callReport('staff_position_report', {
+    p_store_id: requiredStoreId(context)
+  }, options);
+}
