@@ -1,0 +1,8 @@
+{
+  "name": "hesab-man-accounting-core",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}
