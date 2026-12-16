@@ -4,6 +4,7 @@
  * Uses only public RPC wrappers and authenticated user sessions. Remote pull
  * pages are acknowledged only after the caller has durably applied them.
  */
+import { getLocalEntity } from './offline-repository.js';
 import {
   listSyncCommands,
   markSyncCommandSending,
@@ -238,7 +239,8 @@ export async function syncWithSupabase({
     saveSyncCursor,
     markLocalEntitySynced,
     markLocalEntityConflict,
-    markLocalEntityFailed
+    markLocalEntityFailed,
+    getLocalEntity
   },
   db,
   batchSize = 50,
@@ -257,7 +259,22 @@ export async function syncWithSupabase({
     storeId: context.storeId,
     statuses: ['pending', 'sending']
   }, queueOptions);
-  const pending = COMMAND_ROLES.has(context.role) ? localCommands : [];
+  const roleEligible = COMMAND_ROLES.has(context.role) ? localCommands : [];
+  const pending = [];
+  let deferredInvoicePaymentCommands = 0;
+  for (const command of roleEligible) {
+    if (command.entityType === 'payment_commands') {
+      const invoiceId = command.payload?.invoice_id;
+      const invoice = invoiceId ? await (queue.getLocalEntity || getLocalEntity)({
+        storeId: context.storeId, entityTable: 'invoices', entityId: invoiceId
+      }, queueOptions) : null;
+      if (!['posted','partially_paid','settled'].includes(invoice?.payload?.status)) {
+        deferredInvoicePaymentCommands += 1;
+        continue;
+      }
+    }
+    pending.push(command);
+  }
 
   const pushes = [];
   for (let offset = 0; offset < pending.length; offset += batchSize) {
@@ -294,6 +311,7 @@ export async function syncWithSupabase({
   return Object.freeze({
     pushedCommands: pending.length,
     skippedLocalCommands: localCommands.length - pending.length,
+    deferredInvoicePaymentCommands,
     pushBatches: Object.freeze(pushes),
     backgroundInboxProcess,
     pull
