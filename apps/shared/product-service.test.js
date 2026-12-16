@@ -67,3 +67,15 @@ test('maps normalized cloud product fields back to the legacy mobile product sha
   assert.equal(mapped.stock, 4);
   assert.equal(mapped.category, 'لوازم');
 });
+
+test('detects duplicate product identity by barcode or SKU, never by name alone', async () => {
+  const { findDuplicateProductIdentity } = await import('./product-service.js');
+  const existing = [
+    { entityId: 'p-1', payload: { id: 'p-1', name: 'مانتو', sku: 'SKU-1', barcode: '6260001', is_active: true } }
+  ];
+  assert.equal(findDuplicateProductIdentity(existing, { name: 'مانتو دیگر' }), null);
+  assert.equal(findDuplicateProductIdentity(existing, { name: 'کالای دیگر', barcode: '6260001' }).kind, 'barcode');
+  assert.equal(findDuplicateProductIdentity(existing, { sku: 'SKU-1' }).kind, 'sku');
+  assert.equal(findDuplicateProductIdentity(existing, { sku: 'SKU-1' }, 'p-1'), null);
+  assert.equal(findDuplicateProductIdentity([...existing, { entityId: 'p-2', payload: { sku: 'SKU-2', barcode: null, is_active: false } }], { sku: 'SKU-2' }), null);
+});
