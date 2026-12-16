@@ -238,3 +238,29 @@ test('staff transaction commands use the dedicated append-only inbox path', () =
   assert.equal(envelope.operation, 'insert');
   assert.equal(envelope.base_revision, 0);
 });
+
+
+test('staff personal expense commands are sent through the dedicated inbox processor', () => {
+  const personalExpense = {
+    ...command,
+    commandId: '6a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+    entityType: 'staff_personal_expense_commands',
+    entityId: '6a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+    operation: 'insert',
+    baseRevision: 0,
+    payload: {
+      id: '6a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+      store_id: context.storeId,
+      staff_id: 'd2b3c4d5-1111-4222-8333-123456789abc',
+      staff_name_snapshot: 'کارمند آزمایشی',
+      title: 'هزینه شخصی',
+      amount_toman: 500,
+      occurred_at: '2026-12-16T00:00:00.000Z',
+      notes: null
+    }
+  };
+  const envelope = toSupabaseSyncChange(personalExpense, context);
+  assert.equal(envelope.entity_table, 'staff_personal_expense_commands');
+  assert.equal(envelope.operation, 'insert');
+  assert.equal(envelope.base_revision, 0);
+});
