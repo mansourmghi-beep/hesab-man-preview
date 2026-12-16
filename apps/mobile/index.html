@@ -3078,26 +3078,28 @@
         products.forEach(product=>{if(product.cloudId)productIdMap[String(product.cloudId)]=Number(product.id);});
         let synced=0;
         for(const invoice of cloudInvoices){
-          const localInvoiceId=localIds.get(String(invoice.id));
-          const invoiceItems=items.filter(item=>String(item.invoice_id)===String(invoice.id));
-          if(invoice.status==='draft'&&!invoiceItems.length)continue;
-          const supplier=parties.find(p=>String(p.cloudId||'')===String(invoice.supplier_id||''));
-          const originalLocalId=invoice.original_invoice_id?localIds.get(String(invoice.original_invoice_id))||null:null;
-          const mirror=core.mapCloudInvoiceToLegacy({
-            invoice,items:invoiceItems,payments,allocations,checks,
-            localInvoiceId,productIdMap,localSupplierId:supplier?.id||null,
-            localOriginalInvoiceId:originalLocalId
-          });
-          await put('invoices',mirror.invoice);
-          for(const document of mirror.paymentDocuments){
-            const existing=localPayments.find(item=>String(item.cloudId||'')===String(document.cloudId)&&Number(item.invoiceId)===Number(localInvoiceId));
-            if(existing){await put('paymentDocuments',{...document,id:existing.id});}
-            else{
-              const id=await add('paymentDocuments',document);
-              localPayments.push({...document,id});
+          try{
+            const localInvoiceId=localIds.get(String(invoice.id));
+            const invoiceItems=items.filter(item=>String(item.invoice_id)===String(invoice.id));
+            if(invoice.status==='draft'&&!invoiceItems.length)continue;
+            const supplier=parties.find(p=>String(p.cloudId||'')===String(invoice.supplier_id||''));
+            const originalLocalId=invoice.original_invoice_id?localIds.get(String(invoice.original_invoice_id))||null:null;
+            const mirror=core.mapCloudInvoiceToLegacy({
+              invoice,items:invoiceItems,payments,allocations,checks,
+              localInvoiceId,productIdMap,localSupplierId:supplier?.id||null,
+              localOriginalInvoiceId:originalLocalId
+            });
+            await put('invoices',mirror.invoice);
+            for(const document of mirror.paymentDocuments){
+              const existing=localPayments.find(item=>String(item.cloudId||'')===String(document.cloudId)&&Number(item.invoiceId)===Number(localInvoiceId));
+              if(existing){await put('paymentDocuments',{...document,id:existing.id});}
+              else{
+                const id=await add('paymentDocuments',document);
+                localPayments.push({...document,id});
+              }
             }
-          }
-          synced++;
+            synced++;
+          }catch(invoiceError){console.warn('Skipped one invoice mirror; other invoices continue:',invoice.id,invoiceError);}
         }
         invoices=await getAll('invoices');
         paymentDocuments=await getAll('paymentDocuments');
