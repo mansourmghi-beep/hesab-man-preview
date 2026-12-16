@@ -77,5 +77,5 @@ test('detects duplicate product identity by barcode or SKU, never by name alone'
   assert.equal(findDuplicateProductIdentity(existing, { name: 'کالای دیگر', barcode: '6260001' }).kind, 'barcode');
   assert.equal(findDuplicateProductIdentity(existing, { sku: 'SKU-1' }).kind, 'sku');
   assert.equal(findDuplicateProductIdentity(existing, { sku: 'SKU-1' }, 'p-1'), null);
-  assert.equal(findDuplicateProductIdentity([...existing, { entityId: 'p-2', payload: { sku: 'SKU-2', barcode: null, is_active: false } }], { sku: 'SKU-2' }), null);
+  assert.equal(findDuplicateProductIdentity([...existing, { entityId: 'p-2', payload: { sku: 'SKU-2', barcode: null, is_active: false } }], { sku: 'SKU-2' }).kind, 'sku');
 });
