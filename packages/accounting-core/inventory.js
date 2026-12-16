@@ -90,6 +90,9 @@ export function applyStockMovement(state, movement) {
     if (movement.type === 'purchase_return') {
       // Reverse the acquisition cost from the original purchase snapshot.
       // Do not silently substitute today's weighted average.
+      if (movement.costAmount === undefined || movement.costAmount === null) {
+        throw new TypeError('purchase_return_cost_snapshot_required');
+      }
       movementCost = safeValue(movement.costAmount, 'purchase_return_cost_amount');
       if (movementCost > currentValue) {
         throw new RangeError('purchase_return_cost_exceeds_inventory_value');
