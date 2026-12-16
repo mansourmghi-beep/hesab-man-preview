@@ -62,7 +62,7 @@ export async function transitionCheckStatus(context,{
     if (!context?.deviceId || !context?.userId) throw new Error('offline_check_transition_identity_required');
     const existing=(await listCheckTransitionCommands({storeId:context.storeId,checkId:id},{db})).find(item=>['pending','sending'].includes(item.status));
     if (existing) throw new Error('check_transition_already_queued');
-    const checks=await listChecks(context);
+    const checks=await listChecks(context,{db});
     const check=checks.find(item=>String(item.id)===id);
     if (!check) throw new Error('check_not_found_locally');
     if (check.status!=='pending') throw new Error('invalid_check_status_transition');
