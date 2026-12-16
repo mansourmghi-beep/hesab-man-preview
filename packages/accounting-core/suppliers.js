@@ -62,12 +62,18 @@ export function calculateSupplierBalance({
   }
 
   let returns = 0;
+  const returnedByInvoice = new Map();
   for (const record of purchaseReturns) {
     if (!record || typeof record !== 'object') throw new TypeError('invalid_purchase_return');
     if (String(record.supplierId) !== id || record.status === 'cancelled' || record.status === 'draft') continue;
     const originalId = requiredId(record.originalInvoiceId, 'original_purchase_invoice_id');
     if (!invoiceMap.has(originalId)) throw new RangeError('purchase_return_original_invoice_not_found');
     const total = amount(record.total, 'purchase_return_total');
+    const cumulative = addToman(returnedByInvoice.get(originalId) ?? 0, total);
+    if (cumulative > invoiceMap.get(originalId)) {
+      throw new RangeError('purchase_returns_exceed_original_invoice_' + originalId);
+    }
+    returnedByInvoice.set(originalId, cumulative);
     returns = addToman(returns, total);
   }
   if (returns > purchases) throw new RangeError('purchase_returns_exceed_purchase_total');
