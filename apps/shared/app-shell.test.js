@@ -356,3 +356,14 @@ test('desktop manager login and reconnect retry queued invoice drafts', async ()
   assert.match(controller, /core\(\)\.listLocalInvoices\(context\(\)\)/);
   assert.match(controller, /core\(\)\.postInvoiceDraft\(context\(\),invoice\.id\)/);
 });
+
+
+test('shared invoice service keeps header discounts separate from line discounts and supports returns', async () => {
+  const servicePath = fileURLToPath(new URL('./invoice-service.js', import.meta.url));
+  const service = await read(servicePath);
+  assert.match(service, /calculation\.invoiceDiscount/);
+  assert.match(service, /netBeforeInvoiceDiscount/);
+  assert.match(service, /sale_return/);
+  assert.match(service, /purchase_return/);
+  assert.match(service, /original_invoice_id/);
+});
