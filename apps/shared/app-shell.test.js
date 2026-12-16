@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { SUPABASE_JS_VERSION, SUPABASE_SDK_URL } from './supabase-config.js';
 
 const mobilePath = fileURLToPath(new URL('../mobile/index.html', import.meta.url));
 const desktopPath = fileURLToPath(new URL('../desktop/index.html', import.meta.url));
