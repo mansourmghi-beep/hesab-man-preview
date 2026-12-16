@@ -167,11 +167,13 @@ test('builds offline staff positions from obligations, cleared payments and pend
     transactions: [
       { staff_id: 'EMP-1', entry_type: 'salary', amount_toman: 10000 },
       { staff_id: 'EMP-1', entry_type: 'commission', amount_toman: 2000 },
-      { staff_id: 'EMP-1', entry_type: 'deduction', amount_toman: 1000 }
+      { staff_id: 'EMP-1', entry_type: 'deduction', amount_toman: 1000 },
+      { staff_id: 'EMP-1', entry_type: 'payment', payment_id: 'PAY-1', amount_toman: 5000 },
+      { staff_id: 'EMP-1', entry_type: 'payment', payment_id: 'PAY-2', amount_toman: 2000 }
     ],
     payments: [
-      { target_type: 'staff', target_id: 'EMP-1', amount_toman: 5000, method: 'cash', is_cleared: true },
-      { target_type: 'staff', target_id: 'EMP-1', amount_toman: 2000, method: 'cheque', is_cleared: false }
+      { id: 'PAY-1', amount_toman: 5000, method: 'cash', is_cleared: true },
+      { id: 'PAY-2', amount_toman: 2000, method: 'cheque', is_cleared: false }
     ],
     personalExpenses: [{ staff_id: 'EMP-1', amount_toman: 700 }]
   });
