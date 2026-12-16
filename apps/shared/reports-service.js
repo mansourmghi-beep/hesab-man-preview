@@ -312,6 +312,63 @@ async function localCashflowEvents(context, options = {}) {
   return Object.freeze(merged.map(toLocalCashflowEvent).filter(Boolean));
 }
 
+
+export function buildLocalExpenseCategoryReport(expenses = [], startDate, endDate) {
+  const period = reportPeriod(startDate, endDate);
+  const groups = new Map();
+  for (const expense of expenses) {
+    if (expense.deleted || !withinReportPeriod(expense.incurred_at, period.p_from, period.p_to)) continue;
+    const category = expense.category || 'بدون دسته‌بندی';
+    const current = groups.get(category) || { category, expense_count: 0, total_expenses_toman: 0 };
+    const value = Number(expense.amount_toman);
+    if (!Number.isSafeInteger(value) || value < 0) continue;
+    current.expense_count++;
+    current.total_expenses_toman += value;
+    groups.set(category, current);
+  }
+  return Object.freeze([...groups.values()].map(row => Object.freeze({
+    ...row, report_source: 'local_device'
+  })));
+}
+
+export function buildLocalCashflowExpenseStatusReport(expenses = [], payments = [], startDate, endDate) {
+  const period = reportPeriod(startDate, endDate);
+  const rows = [];
+  for (const expense of expenses) {
+    if (expense.deleted || !withinReportPeriod(expense.incurred_at, period.p_from, period.p_to)) continue;
+    const amount = Number(expense.amount_toman);
+    if (!Number.isSafeInteger(amount) || amount < 0) continue;
+    const linked = payments.filter(payment =>
+      !payment.deleted && payment.target_type === 'store_expense' &&
+      String(payment.target_id) === String(expense.id)
+    );
+    const cleared = linked.filter(payment => payment.is_cleared !== false)
+      .reduce((sum, payment) => sum + Math.max(0, Number(payment.amount_toman || 0)), 0);
+    const pending = linked.filter(payment => payment.method === 'cheque' && payment.is_cleared === false)
+      .reduce((sum, payment) => sum + Math.max(0, Number(payment.amount_toman || 0)), 0);
+    rows.push(Object.freeze({
+      expense_id: String(expense.id),
+      title: expense.title || '',
+      category: expense.category || 'بدون دسته‌بندی',
+      amount_toman: amount,
+      cleared_payments_toman: cleared,
+      pending_cheques_toman: pending,
+      outstanding_toman: Math.max(0, amount - cleared),
+      status: cleared >= amount ? 'settled' : pending > 0 ? 'pending_cheque' : 'unpaid',
+      report_source: 'local_device'
+    }));
+  }
+  return Object.freeze(rows);
+}
+
+async function localExpensePayments(context, options = {}) {
+  const [canonical, queued] = await Promise.all([
+    localRows(context, 'payments', options),
+    localRows(context, 'independent_payment_commands', options)
+  ]);
+  return uniqueRowsById([...queued.filter(row => row.pendingSync), ...canonical]);
+}
+
 async function localStaffPosition(context, options = {}) {
   const [staff, transactions, transactionCommands, payments, independentCommands, personalExpenses, personalCommands] = await Promise.all([
     localRows(context, 'staff', options),
@@ -364,10 +421,15 @@ export async function loadCashflowBreakdownReport(context, startDate, endDate, o
 }
 
 export async function loadCashflowExpenseStatusReport(context, startDate, endDate, options = {}) {
+  if (isOffline(options)) {
+    const [expenses, payments] = await Promise.all([localRows(context, 'store_expenses', options), localExpensePayments(context, options)]);
+    return buildLocalCashflowExpenseStatusReport(expenses, payments, startDate, endDate);
+  }
   return callReport('cashflow_expense_status_report', argsForPeriod(context, startDate, endDate), options);
 }
 
 export async function loadExpenseCategoryReport(context, startDate, endDate, options = {}) {
+  if (isOffline(options)) return buildLocalExpenseCategoryReport(await localRows(context, 'store_expenses', options), startDate, endDate);
   return callReport('expense_category_period_report', argsForPeriod(context, startDate, endDate), options);
 }
 
