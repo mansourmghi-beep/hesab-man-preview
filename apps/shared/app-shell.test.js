@@ -280,3 +280,16 @@ test('mobile suppliers and store expenses use shared offline services without tu
   assert.match(mobile, /صرفاً یادداشت؛ سند پرداخت واقعی جدا ثبت می‌شود/);
   assert.match(mobile, /سابقه فاکتور دارد؛ برای حفظ سوابق/);
 });
+
+
+test('desktop staff screen separates payroll obligations, actual payments and personal expenses', async () => {
+  const controllerPath = fileURLToPath(new URL('../desktop/app.js', import.meta.url));
+  const controller = await read(controllerPath);
+  assert.match(controller, /core\(\)\.listStaff\(context\(\)\)/);
+  assert.match(controller, /core\(\)\.loadStaffPositionReport\(context\(\)\)/);
+  assert.match(controller, /core\(\)\.recordStaffTransaction\(context\(\)/);
+  assert.match(controller, /core\(\)\.recordIndependentPayment\(context\(\),input\)/);
+  assert.match(controller, /core\(\)\.recordStaffPersonalExpense\(context\(\)/);
+  assert.match(controller, /pending_cheques_toman/);
+  assert.match(controller, /هزینه شخصی/);
+});
