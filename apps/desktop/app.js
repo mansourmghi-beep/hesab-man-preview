@@ -6,6 +6,8 @@ let desktopLiveProducts = [];
 let desktopLiveSelection = null;
 let desktopLiveBusy = false;
 let desktopLivePage = 'نمای کلی';
+let desktopInvoiceCarts = { sale: [], purchase: [] };
+let desktopInvoiceSuppliers = [];
 
 function core() { return globalThis.HesabManCore || null; }
 function context() { return globalThis.HesabManContext || null; }
@@ -45,6 +47,15 @@ function prepareDesktopWorkspace() {
       '.desktop-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}',
       '.desktop-empty{grid-column:1/-1;padding:28px;text-align:center;background:#fff;border:1px dashed var(--line);border-radius:14px;color:var(--muted)}',
       '.desktop-report-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:16px}',
+      '.desktop-invoice-grid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px}',
+      '.desktop-invoice-panel{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px}',
+      '.desktop-invoice-panel input,.desktop-invoice-panel select{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff}',
+      '.desktop-invoice-panel table{width:100%;border-collapse:collapse}',
+      '.desktop-invoice-panel th,.desktop-invoice-panel td{padding:9px 7px;border-bottom:1px solid var(--line);text-align:right}',
+      '.desktop-invoice-summary{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line)}',
+      '#desktopPrintArea{display:none}',
+      '@media(max-width:950px){.desktop-invoice-grid{grid-template-columns:1fr}}',
+      '@media print{body *{visibility:hidden!important}#desktopPrintArea,#desktopPrintArea *{visibility:visible!important}#desktopPrintArea{display:block!important;position:absolute;inset:0;width:100%;background:#fff;padding:24px;color:#111;font-family:Vazirmatn,sans-serif}}',
       '@media(max-width:850px){.desktop-form{grid-template-columns:1fr}.desktop-report-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}'
     ].join('');
     document.head.appendChild(style);
@@ -89,6 +100,8 @@ async function renderDesktopLivePage(name) {
     await renderDesktopLiveProducts();
     return;
   }
+  if (name === 'فاکتور فروش') { await renderDesktopInvoicePage('sale'); return; }
+  if (name === 'فاکتور خرید') { await renderDesktopInvoicePage('purchase'); return; }
   if (name === 'طرف‌حساب‌ها') { await renderDesktopSuppliers(); return; }
   if (name === 'هزینه‌های فروشگاه') { await renderDesktopExpenses(); return; }
   if (name === 'فروشنده‌ها') { await renderDesktopStaff(); return; }
@@ -263,6 +276,203 @@ async function archiveDesktopLiveProduct(productId) {
   } catch (error) { notice('بایگانی کالا انجام نشد: ' + error.message); }
 }
 
+
+
+async function renderDesktopInvoicePage(kind) {
+  const host=document.getElementById('desktopPageContent');
+  const cart=desktopInvoiceCarts[kind];
+  const purchase=kind==='purchase';
+  if(purchase&&!['owner','admin','manager'].includes(context().role)){
+    host.innerHTML='<section class="panel">دسترسی ثبت فاکتور خرید برای نقش فعلی مجاز نیست.</section>';return;
+  }
+  try {
+    desktopInvoiceSuppliers=purchase?await core().listSuppliers(context()):[];
+    const supplierOptions=desktopInvoiceSuppliers.map(function(s){return '<option value="'+esc(s.id)+'">'+esc(s.name)+'</option>';}).join('');
+    host.innerHTML=[
+      '<div class="desktop-toolbar"><span class="desktop-muted">'+(purchase?'ثبت خرید و افزایش موجودی':'ثبت فروش و کنترل موجودی')+'</span><spacer></spacer><button class="btn" id="desktopInvoiceBack">بازگشت به انبار</button></div>',
+      '<div class="desktop-invoice-grid">',
+      '<section class="desktop-invoice-panel">',
+      '<div class="desktop-form">',
+      purchase?'<div class="desktop-field full"><label>تأمین‌کننده</label><select id="desktopInvoiceSupplier"><option value="">انتخاب تأمین‌کننده</option>'+supplierOptions+'</select></div>':'<div class="desktop-field"><label>نام مشتری (اختیاری؛ بدون حساب دائمی)</label><input id="desktopInvoiceCustomer" placeholder="مشتری گذری"></div>',
+      '<div class="desktop-field"><label>شماره فاکتور (اختیاری)</label><input id="desktopInvoiceNumber" placeholder="شماره دستی"></div>',
+      '<div class="desktop-field"><label>تاریخ شمسی</label><input id="desktopInvoiceDate" value="'+new Date().toLocaleDateString('fa-IR')+'"></div>',
+      '<div class="desktop-field"><label>تخفیف کل فاکتور (تومان)</label><input id="desktopInvoiceDiscount" inputmode="numeric" value="0"></div>',
+      '</div>',
+      '<div class="section-head"><h3>اقلام فاکتور</h3><span>برای افزودن کالا از انبار، کارت کالا را انتخاب کنید</span></div>',
+      '<div id="desktopInvoiceCartRows"></div>',
+      '<div class="desktop-muted">قیمت خرید در فرم و جدول با حالت مخفی نمایش داده می‌شود. در فروش، بهای تمام‌شده از میانگین موزون دفتر موجودی گرفته می‌شود.</div>',
+      '</section>',
+      '<aside class="desktop-invoice-panel">',
+      '<h3>پرداخت و تسویه</h3>',
+      '<div class="desktop-field"><label>روش پرداخت</label><select id="desktopInvoicePaymentMode">'+(purchase?'<option value="cash">نقدی</option><option value="card">کارت</option><option value="transfer">حواله</option><option value="cheque">چک</option><option value="mixed">ترکیبی: نقد + چک</option><option value="credit">نسیه / مانده</option>':'<option value="cash">نقدی</option><option value="card">کارت</option><option value="transfer">حواله</option><option value="credit">نسیه / مانده</option>')+'</select></div>',
+      '<div class="desktop-field"><label>مبلغ پرداختی (تومان؛ خالی = کل فاکتور)</label><input id="desktopInvoicePaid" inputmode="numeric" placeholder="0"></div>',
+      '<div class="desktop-field"><label>روش دریافت اولیه در حالت نسیه</label><select id="desktopInvoiceInitialMethod"><option value="cash">نقدی</option><option value="card">کارت</option><option value="transfer">حواله</option></select></div>',
+      '<div id="desktopInvoiceMixedFields" style="display:none"><div class="desktop-field"><label>مبلغ نقدی (تومان)</label><input id="desktopInvoiceCash" inputmode="numeric" value="0"></div><div class="desktop-field"><label>مبلغ چک (تومان)</label><input id="desktopInvoiceCheque" inputmode="numeric" value="0"></div></div>',
+      '<div class="desktop-field" id="desktopInvoiceDueField" style="display:none"><label>سررسید چک (شمسی)</label><input id="desktopInvoiceDue" placeholder="۱۴۰۵/۱۰/۰۵"></div>',
+      '<div class="desktop-field"><label>شماره چک / مرجع</label><input id="desktopInvoiceReference"></div>',
+      '<div class="desktop-field"><label>توضیحات</label><input id="desktopInvoiceNotes"></div>',
+      '<div class="divider"></div>',
+      '<div class="desktop-invoice-summary"><span>جمع قبل از تخفیف</span><b id="desktopInvoiceSubtotal">—</b></div>',
+      '<div class="desktop-invoice-summary"><span>تخفیف</span><b id="desktopInvoiceDiscountTotal">—</b></div>',
+      '<div class="desktop-invoice-summary"><span>مبلغ نهایی</span><b id="desktopInvoiceTotal">—</b></div>',
+      '<div class="desktop-invoice-summary"><span>پرداخت قطعی</span><b id="desktopInvoiceCleared">—</b></div>',
+      '<div class="desktop-invoice-summary"><span>چک در انتظار وصول</span><b id="desktopInvoicePendingCheque">—</b></div>',
+      '<div class="desktop-actions"><button class="btn primary" id="desktopInvoiceSave">ثبت فاکتور</button><button class="btn" id="desktopInvoiceSavePrint">ثبت و چاپ فاکتور</button></div>',
+      '</aside></div>'
+    ].join('');
+    document.getElementById('desktopInvoiceBack').onclick=function(){desktopSetPage('موجودی انبار');};
+    document.getElementById('desktopInvoicePaymentMode').onchange=renderDesktopInvoicePaymentFields;
+    document.getElementById('desktopInvoiceDiscount').oninput=function(){renderDesktopInvoiceCart(kind);};
+    document.getElementById('desktopInvoiceSave').onclick=function(){saveDesktopInvoice(kind,false);};
+    document.getElementById('desktopInvoiceSavePrint').onclick=function(){saveDesktopInvoice(kind,true);};
+    renderDesktopInvoicePaymentFields();
+    renderDesktopInvoiceCart(kind);
+  } catch(error) {
+    host.innerHTML='<section class="panel">آماده‌سازی فاکتور انجام نشد: '+esc(error.message)+'</section>';
+  }
+}
+
+function renderDesktopInvoicePaymentFields() {
+  const mode=document.getElementById('desktopInvoicePaymentMode')?.value;
+  const mixed=document.getElementById('desktopInvoiceMixedFields');
+  const due=document.getElementById('desktopInvoiceDueField');
+  if(mixed)mixed.style.display=mode==='mixed'?'block':'none';
+  if(due)due.style.display=(mode==='cheque'||mode==='mixed')?'block':'none';
+}
+function renderDesktopInvoiceCart(kind) {
+  const host=document.getElementById('desktopInvoiceCartRows');
+  if(!host)return;
+  const cart=desktopInvoiceCarts[kind];
+  if(!cart.length){host.innerHTML='<div class="desktop-empty">هنوز کالایی به فاکتور اضافه نشده است.</div>';updateDesktopInvoiceTotals(kind);return;}
+  host.innerHTML='<table><thead><tr><th>کالا</th><th>تعداد</th><th>قیمت واحد (تومان)</th><th>مبلغ</th><th></th></tr></thead><tbody>'+cart.map(function(item,index){
+    const gross=Number(item.qty||0)*Number(item.price||0);
+    return '<tr><td>'+esc(item.name)+'</td><td><input data-invoice-qty="'+index+'" inputmode="decimal" value="'+esc(item.qty)+'" style="width:76px"></td><td><input data-invoice-price="'+index+'" '+(kind==='purchase'?'type="password"':'inputmode="numeric"')+' value="'+esc(item.price)+'" style="width:120px"></td><td>'+money(gross)+'</td><td><button class="btn" data-invoice-remove="'+index+'">حذف</button></td></tr>';
+  }).join('')+'</tbody></table>';
+  host.querySelectorAll('[data-invoice-qty]').forEach(function(input){input.onchange=function(){cart[Number(input.dataset.invoiceQty)].qty=Number(input.value);renderDesktopInvoiceCart(kind);};});
+  host.querySelectorAll('[data-invoice-price]').forEach(function(input){input.onchange=function(){cart[Number(input.dataset.invoicePrice)].price=Number(input.value);renderDesktopInvoiceCart(kind);};});
+  host.querySelectorAll('[data-invoice-remove]').forEach(function(button){button.onclick=function(){cart.splice(Number(button.dataset.invoiceRemove),1);renderDesktopInvoiceCart(kind);};});
+  updateDesktopInvoiceTotals(kind);
+}
+function getDesktopInvoiceCalculation(kind) {
+  const discount=core().parseToman(document.getElementById('desktopInvoiceDiscount')?.value||0);
+  return core().prepareLegacyInvoice({
+    type:kind,
+    items:desktopInvoiceCarts[kind].map(function(item){
+      return {productId:item.productId,name:item.name,price:item.price,costPrice:item.costPrice||0,qty:item.qty};
+    }),
+    invoiceDiscount:discount
+  });
+}
+function updateDesktopInvoiceTotals(kind) {
+  const cart=desktopInvoiceCarts[kind];
+  let calculation=null;
+  try { if(cart.length)calculation=getDesktopInvoiceCalculation(kind); } catch(error) { console.warn('Invoice totals need valid line values',error); }
+  const set=function(id,value){const el=document.getElementById(id);if(el)el.textContent=value;};
+  if(!calculation){set('desktopInvoiceSubtotal','—');set('desktopInvoiceDiscountTotal','—');set('desktopInvoiceTotal','—');set('desktopInvoiceCleared','—');set('desktopInvoicePendingCheque','—');return;}
+  set('desktopInvoiceSubtotal',money(calculation.subtotal));
+  set('desktopInvoiceDiscountTotal',money(calculation.totalDiscount));
+  set('desktopInvoiceTotal',money(calculation.total));
+  try{
+    const rows=buildDesktopPaymentRows(kind,calculation.total);
+    const status=core().calculatePaymentStatus({type:kind,invoiceTotal:calculation.total,payments:rows.map(row=>({method:row.method,amount:row.amount,status:row.method==='cheque'?'pending':'cleared'}))});
+    set('desktopInvoiceCleared',money(status.clearedAmount));
+    set('desktopInvoicePendingCheque',money(status.pendingChequeAmount));
+  }catch(error){set('desktopInvoiceCleared','—');set('desktopInvoicePendingCheque','—');}
+}
+function buildDesktopPaymentRows(kind,total) {
+  const mode=document.getElementById('desktopInvoicePaymentMode')?.value||'cash';
+  const paidInput=document.getElementById('desktopInvoicePaid')?.value;
+  const paid=paidInput===''||paidInput==null?(mode==='credit'?0:total):core().parseToman(paidInput);
+  const rows=[];
+  const base={
+    paidAt:desktopInvoiceDateIso(document.getElementById('desktopInvoiceDate')?.value),
+    referenceNumber:document.getElementById('desktopInvoiceReference')?.value||'',
+    notes:document.getElementById('desktopInvoiceNotes')?.value||''
+  };
+  if(mode==='mixed'){
+    const cash=core().parseToman(document.getElementById('desktopInvoiceCash')?.value||0);
+    const cheque=core().parseToman(document.getElementById('desktopInvoiceCheque')?.value||0);
+    if(cash>0)rows.push({...base,method:'cash',amount:cash});
+    if(cheque>0)rows.push({...base,method:'cheque',amount:cheque,checkDueDate:desktopInvoiceDueIso(document.getElementById('desktopInvoiceDue')?.value)});
+  } else if(mode==='credit') {
+    if(paid>0)rows.push({...base,method:document.getElementById('desktopInvoiceInitialMethod')?.value||'cash',amount:paid});
+  } else if(paid>0) {
+    rows.push({...base,method:mode,amount:paid,...(mode==='cheque'?{checkDueDate:desktopInvoiceDueIso(document.getElementById('desktopInvoiceDue')?.value)}:{})});
+  }
+  core().calculatePaymentStatus({type:kind,invoiceTotal:total,payments:rows.map(row=>({method:row.method,amount:row.amount,status:row.method==='cheque'?'pending':'cleared'}))});
+  return rows;
+}
+function desktopInvoiceDateIso(value) {
+  const parsed=core().jalaliToGregorian(value);
+  return new Date(parsed.iso+'T12:00:00.000Z').toISOString();
+}
+function desktopInvoiceDueIso(value) { return core().jalaliToGregorian(value).iso; }
+
+async function saveDesktopInvoice(kind,shouldPrint) {
+  const cart=desktopInvoiceCarts[kind];
+  if(!cart.length)return notice('ابتدا کالا به فاکتور اضافه کنید.');
+  const purchase=kind==='purchase';
+  const supplierId=purchase?document.getElementById('desktopInvoiceSupplier')?.value:null;
+  const supplier=purchase?desktopInvoiceSuppliers.find(function(s){return s.id===supplierId;}):null;
+  if(purchase&&!supplier)return notice('تأمین‌کننده را انتخاب کنید.');
+  const cartSnapshot=cart.map(function(item){return {...item};});
+  try {
+    if(purchase){
+      for(const item of cartSnapshot)if(!Number.isSafeInteger(Number(item.price))||Number(item.price)<=0)return notice('قیمت خرید هر کالا را وارد کنید.');
+    } else {
+      for(const item of cartSnapshot){
+        const state=await core().getProductInventory(context(),item.productId);
+        if(Number(state.quantity)<Number(item.qty))return notice('موجودی '+item.name+' کافی نیست.');
+        if(state.averageCost===null||state.averageCost===undefined||!Number.isSafeInteger(Number(state.averageCost)))return notice('بهای تمام‌شده تاریخی '+item.name+' مشخص نیست؛ فروش متوقف شد.');
+        item.costPrice=Number(state.averageCost);
+      }
+    }
+    const discount=core().parseToman(document.getElementById('desktopInvoiceDiscount')?.value||0);
+    const calculation=core().prepareLegacyInvoice({
+      type:kind,
+      items:cartSnapshot.map(function(item){return {productId:item.productId,name:item.name,price:item.price,costPrice:item.costPrice||0,qty:item.qty};}),
+      invoiceDiscount:discount
+    });
+    const paymentRows=buildDesktopPaymentRows(kind,calculation.total);
+    const issuedAt=desktopInvoiceDateIso(document.getElementById('desktopInvoiceDate').value);
+    const draft=await core().createInvoiceDraft(context(),{
+      invoiceKind:kind,calculation,
+      items:cartSnapshot.map(function(item){return {sku:item.sku||null,unitName:item.unitName||'عدد',productName:item.name};}),
+      issuedAt,externalNumber:document.getElementById('desktopInvoiceNumber').value.trim()||null,
+      supplierId:supplierId||null,
+      counterpartyName:purchase?(supplier?.name||''):document.getElementById('desktopInvoiceCustomer').value.trim(),
+      counterpartyPhone:supplier?.phone||'',
+      notes:document.getElementById('desktopInvoiceNotes').value.trim()
+    });
+    for(const row of paymentRows){
+      await core().recordInvoicePayment(context(),{
+        invoiceId:draft.invoiceId,invoiceKind:kind,method:row.method,amount:row.amount,
+        paidAt:row.paidAt,checkDueDate:row.checkDueDate,
+        checkSerialNumber:row.method==='cheque'?row.referenceNumber:undefined,
+        referenceNumber:row.referenceNumber,notes:row.notes
+      });
+    }
+    desktopInvoiceCarts[kind]=[];
+    let posting;
+    try{posting=await core().postInvoiceDraft(context(),draft.invoiceId);}
+    catch(error){console.warn('Invoice draft queued; posting will retry:',error);posting={status:'queued',error:error.message};}
+    if(shouldPrint)printDesktopInvoice(kind,calculation,cartSnapshot,{supplier:supplier,invoiceNumber:document.getElementById('desktopInvoiceNumber').value.trim(),date:document.getElementById('desktopInvoiceDate').value,paymentRows:paymentRows});
+    await renderDesktopInvoicePage(kind);
+    notice(posting.status==='posted'?'فاکتور ثبت و در دفتر مشترک نهایی شد.':posting.status==='awaiting_manager'?'فاکتور برای نهایی‌سازی مدیر در صف قرار گرفت.':'فاکتور در دستگاه ذخیره شد و پس از اتصال همگام می‌شود.');
+  } catch(error) {
+    notice('ثبت فاکتور انجام نشد: '+error.message);
+  }
+}
+function printDesktopInvoice(kind,calculation,items,meta) {
+  let area=document.getElementById('desktopPrintArea');
+  if(!area){area=document.createElement('div');area.id='desktopPrintArea';document.body.appendChild(area);}
+  const rows=calculation.lines.map(function(line,index){
+    return '<tr><td>'+(index+1)+'</td><td>'+esc(line.productNameSnapshot)+'</td><td>'+money(line.quantity)+'</td><td>'+money(line.unitPriceSnapshot)+'</td><td>'+money(line.lineDiscount)+'</td><td>'+money(line.finalAmount)+'</td></tr>';
+  }).join('');
+  const supplier=meta.supplier?meta.supplier.name:(document.getElementById('desktopInvoiceCustomer')?.value||'مشتری گذری');
+  area.innerHTML='<h2>حساب من ۲۱</h2><h3>'+(kind==='sale'?'فاکتور فروش':'فاکتور خرید')+'</h3><p>شماره: '+esc(meta.invoiceNumber||'—')+' | تاریخ: '+esc(meta.date||'')+'</p><p>طرف حساب: '+esc(supplier||'—')+'</p><table style="width:100%;border-collapse:collapse" border="1"><thead><tr><th>ردیف</th><th>شرح کالا</th><th>تعداد</th><th>قیمت واحد</th><th>تخفیف ردیف</th><th>مبلغ نهایی</th></tr></thead><tbody>'+rows+'</tbody></table><p>جمع قبل از تخفیف: '+money(calculation.subtotal)+' تومان</p><p>تخفیف ردیف: '+money(calculation.lineDiscountTotal)+' تومان</p><p>تخفیف کل فاکتور: '+money(calculation.invoiceDiscount)+' تومان</p><h3>مبلغ نهایی: '+money(calculation.total)+' تومان</h3><p>پرداخت‌های ثبت‌شده: '+money(meta.paymentRows.reduce(function(sum,row){return sum+row.amount;},0))+' تومان</p><p>مهر و امضا</p>';
+  window.print();
+}
 
 async function renderDesktopSuppliers() {
   const host=document.getElementById('desktopPageContent');
@@ -522,10 +732,30 @@ async function loadDesktopLiveSalesReport() {
 function desktopOpenProductEditorFromModal() {
   if (desktopLiveSelection) openDesktopLiveProductEditor(desktopLiveSelection.id);
 }
-function desktopAddProductToInvoice(kind) {
+async function desktopAddProductToInvoice(kind) {
   if (!desktopLiveSelection) return;
+  const product=desktopLiveSelection;
+  const cart=desktopInvoiceCarts[kind];
+  let costPrice=null,available=Number(product.stock||0);
+  if(kind==='sale'){
+    try{
+      const state=await core().getProductInventory(context(),product.id);
+      available=Number(state.quantity||0);
+      if(available<1)return notice('موجودی قابل فروش این کالا صفر است.');
+      if(state.averageCost===null||state.averageCost===undefined||!Number.isSafeInteger(Number(state.averageCost)))return notice('بهای تمام‌شده تاریخی این کالا مشخص نیست.');
+      costPrice=Number(state.averageCost);
+    }catch(error){return notice('دریافت موجودی کالا انجام نشد: '+error.message);}
+  }
+  const existing=cart.find(item=>item.productId===product.id);
+  if(existing){
+    if(kind==='sale'&&Number(existing.qty)+1>available)return notice('موجودی کافی نیست.');
+    existing.qty+=1;
+    if(kind==='sale')existing.costPrice=costPrice;
+  } else {
+    cart.push({productId:product.id,name:product.name,price:kind==='sale'?Number(product.sale_price_toman||0):0,costPrice,qty:1,sku:product.sku||null,unitName:product.unit_name||'عدد'});
+  }
   closeProduct();
-  notice('کالا انتخاب شد. فرم فاکتور ' + (kind === 'sale' ? 'فروش' : 'خرید') + ' در مرحله بعدی اتصال داده می‌شود.');
+  desktopSetPage(kind==='sale'?'فاکتور فروش':'فاکتور خرید');
 }
 
 
