@@ -221,6 +221,7 @@ export async function recordIndependentPayment(context, input, options = {}) {
 
 /** Appends a salary/commission/bonus/benefit/deduction obligation offline. */
 export function prepareStaffTransaction(context, input = {}, { commandId = createSyncUuid() } = {}) {
+  if (!['owner', 'admin', 'manager'].includes(context?.role)) throw new Error('payroll_role_requires_manager');
   const storeId = store(context);
   const staffId = id(input.staff_id ?? input.staffId, 'staff_id');
   const entryType = input.entry_type ?? input.entryType;
