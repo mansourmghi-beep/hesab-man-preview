@@ -101,7 +101,7 @@ test('stock commands require their entity ID to equal the idempotency key', () =
     payload: { id: command.commandId, store_id: context.storeId, action: 'adjust_in', product_id: 'P1', quantity: 1 }
   };
   assert.equal(toSupabaseSyncChange(stockCommand, context).entity_table, 'stock_commands');
-  assert.throws(() => toSupabaseSyncChange({ ...stockCommand, entityId: command.entityId }, context), /stock_command_id_must_match/);
+  assert.throws(() => toSupabaseSyncChange({ ...stockCommand, entityId: command.entityId, payload: { ...stockCommand.payload, id: command.entityId } }, context), /stock_command_id_must_match/);
 });
 
 test('pushes commands, processes inbox as owner, and records applied acknowledgement', async () => {
