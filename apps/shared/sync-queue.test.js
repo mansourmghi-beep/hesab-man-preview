@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createSyncCommand,
+  createDeviceIdentity,
   validateSyncCommand,
   canonicalizePayload,
   SYNC_DB_NAME,
@@ -57,4 +58,20 @@ test('rejects non-JSON, undefined, non-finite and circular payload values', () =
 test('uses a separate versioned database name for the offline queue', () => {
   assert.equal(SYNC_DB_NAME, 'HesabManCoreStagingDB');
   assert.equal(SYNC_DB_VERSION, 1);
+});
+
+
+test('creates a stable device identity record without store or account data', () => {
+  const identity = createDeviceIdentity({
+    deviceId: 'e2b3c4d5-1111-4222-8333-123456789abc',
+    createdAt: '2026-12-16T00:00:00.000Z'
+  });
+  assert.equal(identity.key, 'primary');
+  assert.equal(identity.deviceId, 'e2b3c4d5-1111-4222-8333-123456789abc');
+  assert.equal(identity.lastSeenAt, identity.createdAt);
+  assert.equal(Object.isFrozen(identity), true);
+});
+
+test('rejects malformed device identity UUID', () => {
+  assert.throws(() => createDeviceIdentity({ deviceId: 'device-1' }), /device_id_must_be_uuid/);
 });
