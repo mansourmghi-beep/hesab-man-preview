@@ -129,6 +129,25 @@ function stockMutationInput(context, productId, options) {
   };
 }
 
+export function findDuplicateProductIdentity(products, candidate = {}, excludeId = null) {
+  const sku = optionalText(candidate.sku);
+  const barcode = optionalText(candidate.barcode);
+  if (!sku && !barcode) return null;
+  for (const record of Array.isArray(products) ? products : []) {
+    const row = record?.payload || record;
+    const id = record?.entityId ?? row?.id;
+    if (!row || record?.deleted || row.deleted_at || row.is_active === false || String(id) === String(excludeId ?? '')) continue;
+    if (barcode && optionalText(row.barcode) === barcode) return Object.freeze({ kind: 'barcode', product: record });
+    if (sku && optionalText(row.sku) === sku) return Object.freeze({ kind: 'sku', product: record });
+  }
+  return null;
+}
+
+function assertNoDuplicateProductIdentity(products, candidate, excludeId = null) {
+  const duplicate = findDuplicateProductIdentity(products, candidate, excludeId);
+  if (duplicate) throw new Error(duplicate.kind === 'barcode' ? 'product_barcode_exists' : 'product_sku_exists');
+}
+
 function categoryNameKey(value) {
   return String(value ?? '').trim().normalize('NFKC').toLocaleLowerCase('fa');
 }
@@ -225,6 +244,8 @@ export async function createProduct(context, input, {
     ? (input.category_id ?? input.categoryId ?? null)
     : await ensureProductCategory(context,input?.categoryName ?? input?.category ?? localMetadata.categoryName,{db});
   const fields = normalizeProductFields({ ...input, category_id: categoryId });
+  const existingProducts = await listLocalEntities({ storeId, entityTable: 'products' }, { db });
+  assertNoDuplicateProductIdentity(existingProducts, fields, id);
   const createdAt = new Date().toISOString();
   const mutations = [localProductMutation(context, id, fields, 'insert', 0, {
     commandId, createdAt, localMetadata
@@ -266,6 +287,8 @@ export async function updateProduct(context, productId, changes, {
       ? await ensureProductCategory(context,changes.categoryName??changes.category,{db})
       : current.payload.category_id??null);
   const fields = normalizeProductFields({ ...merged, category_id: categoryId });
+  const existingProducts = await listLocalEntities({ storeId, entityTable: 'products' }, { db });
+  assertNoDuplicateProductIdentity(existingProducts, fields, id);
   return saveLocalEntity(localProductMutation(
     context, id, fields, 'update', current.entityRevision,
     { commandId, localMetadata: localMetadata ?? {
@@ -288,12 +311,20 @@ export async function getProductStock(context, productId, { db } = {}) {
 export async function upsertLegacyProduct(context, legacyProduct, { db } = {}) {
   const legacyId = requiredText(legacyProduct?.id, 'legacy_product_id');
   const storeId = requiredText(context?.storeId, 'context_store_id');
-  const id = legacyProduct.cloudId || await getOrCreateLegacyUuid(storeId, 'products', legacyId, { db });
-  const current = await getLocalEntity({
+  let id = legacyProduct.cloudId || await getOrCreateLegacyUuid(storeId, 'products', legacyId, { db });
+  let current = await getLocalEntity({
     storeId, entityTable: 'products', entityId: id, includeDeleted: true
   }, { db });
+  if (!current && !legacyProduct.cloudId) {
+    const localProducts = await listLocalEntities({ storeId, entityTable: 'products' }, { db });
+    const identityMatch = findDuplicateProductIdentity(localProducts, legacyProduct);
+    if (identityMatch) {
+      id = identityMatch.product.entityId ?? identityMatch.product.payload?.id;
+      current = await getLocalEntity({ storeId, entityTable: 'products', entityId: id, includeDeleted: true }, { db });
+    }
+  }
   const localMetadata = {
-    legacyId: legacyProduct.legacyId ?? (legacyProduct.cloudId ? null : legacyId),
+    legacyId: current?.localMetadata?.legacyId ?? (legacyProduct.legacyId ?? (legacyProduct.cloudId ? null : legacyId)),
     categoryName: optionalText(legacyProduct.category ?? legacyProduct.categoryName)
   };
   const categoryId=await ensureProductCategory(context,legacyProduct.category??legacyProduct.categoryName,{db});
