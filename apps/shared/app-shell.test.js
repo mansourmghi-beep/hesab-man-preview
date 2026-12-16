@@ -418,3 +418,10 @@ test('mobile mirrors cloud invoice, payment and check history into legacy invoic
   assert.match(mobile, /localOriginalInvoiceId:originalLocalId/);
   assert.match(mobile, /paymentDocuments=await getAll\('paymentDocuments'\)/);
 });
+
+test('mobile cloud return snapshot maps each original line using its matching index', async () => {
+  const mobile = await read(mobilePath);
+  assert.match(mobile, /items:orderedOriginalItems\.map\(\(item,index\)=>\(\{/);
+  assert.match(mobile, /quantity:original\.items\[index\]\.qty/);
+  assert.match(mobile, /finalAmount:original\.items\[index\]\.finalAmount/);
+});
