@@ -77,7 +77,7 @@ async function renderDesktopLivePage(name) {
       '<div class="stats">',
       '<div class="stat"><span class="label">تعداد کالاها</span><strong id="desktopLiveProductCount">—</strong><small>کالاهای فعال</small></div>',
       '<div class="stat"><span class="label">موجودی کل</span><strong id="desktopLiveStockCount">—</strong><small>جمع مقدار موجودی</small></div>',
-      '<div class="stat"><span class="label">ارزش موجودی</span><strong id="desktopLiveInventoryValue">—</strong><small>تومان · بهای تمام‌شده</small></div>',
+      '<div class="stat"><span class="label">ارزش موجودی</span><strong id="desktopLiveInventoryValue">محافظت‌شده</strong><small>اطلاعات بهای خرید محرمانه است</small></div>',
       '<div class="stat"><span class="label">نیازمند بررسی</span><strong id="desktopLiveWarnings">—</strong><small>موجودی منفی یا بهای نامشخص</small></div>',
       '</div>',
       '<div class="section-head"><h3>کالاهای انبار</h3><span>برای عملیات هر کالا، کارت آن را انتخاب کنید</span></div>',
@@ -122,11 +122,11 @@ async function renderDesktopLiveProducts() {
       });
     });
     const quantity = desktopLiveProducts.reduce(function(sum, product) { return sum + Number(product.stock || 0); }, 0);
-    const value = desktopLiveProducts.reduce(function(sum, product) { return sum + (product.inventoryValue == null ? 0 : Number(product.inventoryValue)); }, 0);
+    const value = null;
     const warnings = desktopLiveProducts.filter(function(product) { return Number(product.stock) < 0 || (product.inventoryValue == null && Number(product.stock) !== 0); }).length;
     document.getElementById('desktopLiveProductCount').textContent = desktopLiveProducts.length.toLocaleString('fa-IR');
     document.getElementById('desktopLiveStockCount').textContent = quantity.toLocaleString('fa-IR');
-    document.getElementById('desktopLiveInventoryValue').textContent = money(value);
+    document.getElementById('desktopLiveInventoryValue').textContent = 'محافظت‌شده';
     document.getElementById('desktopLiveWarnings').textContent = warnings.toLocaleString('fa-IR');
     host.innerHTML = filtered.length ? filtered.map(function(product) {
       return '<div class="product" role="button" tabindex="0" data-product-id="' + esc(product.id) + '"><div class="photo">📦</div><b>' + esc(product.name) + ' <span class="stock">' + money(product.stock) + ' ' + esc(product.unit_name || 'عدد') + '</span></b><small>' + esc(product.categoryName || 'بدون دسته‌بندی') + '</small><div class="price">' + money(product.sale_price_toman) + ' تومان</div></div>';
@@ -158,7 +158,7 @@ async function viewDesktopLiveProductDetails() {
   if (!desktopLiveSelection) return;
   try {
     const state = await core().getProductInventory(context(), desktopLiveSelection.id);
-    notice('نام کالا: ' + desktopLiveSelection.name + '\nموجودی: ' + money(state.quantity) + '\nارزش موجودی: ' + money(state.inventoryValue) + ' تومان\nمیانگین بهای خرید: ' + money(state.averageCost) + ' تومان\nتعداد گردش ثبت‌شده: ' + state.movementCount);
+    notice('نام کالا: ' + desktopLiveSelection.name + '\nموجودی: ' + money(state.quantity) + '\nتعداد گردش ثبت‌شده: ' + state.movementCount + '\nاطلاعات بهای خرید و ارزش موجودی در این صفحه نمایش داده نمی‌شود.');
   } catch (error) { notice('نمایش گردش کالا انجام نشد: ' + error.message); }
 }
 
@@ -269,7 +269,7 @@ async function loadDesktopLiveSalesReport() {
     result.innerHTML = '<div class="desktop-report-grid">' +
       '<div class="stat"><span class="label">فروش تسویه‌شده</span><strong>' + money(report.sales_total_toman) + '</strong></div>' +
       '<div class="stat"><span class="label">برگشت فروش</span><strong>' + money(report.sales_returns_total_toman) + '</strong></div>' +
-      '<div class="stat"><span class="label">سود ناخالص قطعی</span><strong>' + (report.gross_profit_toman == null ? 'نامشخص' : money(report.gross_profit_toman)) + '</strong></div>' +
+      '<div class="stat"><span class="label">سود ناخالص قطعی</span><strong>محافظت‌شده</strong></div>' +
       '<div class="stat"><span class="label">ردیف بدون بهای خرید</span><strong>' + money(report.missing_cost_sale_lines) + '</strong></div></div>';
   } catch (error) { result.textContent = 'گزارش دریافت نشد: ' + error.message; }
 }
