@@ -150,3 +150,32 @@ test('app does not retain the old device-only password verifier flow', async () 
   assert.doesNotMatch(mobile, /hesabManAuthV1/);
   assert.doesNotMatch(mobile, /authDerive\(password/);
 });
+
+
+test('mobile and desktop shells load the shared Supabase auth bridge', async () => {
+  const [mobile, desktop] = await Promise.all([read(mobilePath), read(desktopPath)]);
+  const authTag = '<script type="module" src="../shared/supabase-auth-bridge.js"></script>';
+  assert.ok(mobile.includes(authTag));
+  assert.ok(desktop.includes(authTag));
+});
+
+test('Supabase SDK is dynamically imported so cached offline auth can boot without CDN', async () => {
+  const [client, auth] = await Promise.all([
+    read(new URL('./supabase-client.js', import.meta.url)),
+    read(new URL('./supabase-auth.js', import.meta.url))
+  ]);
+  assert.match(client, /import\(SUPABASE_SDK_URL\)/);
+  assert.doesNotMatch(client, /from ['"]https:\/\//);
+  assert.match(auth, /if \(!online\)/);
+  assert.match(auth, /return Object\.freeze\(\{ \.\.\.cached, offline: true \}\)/);
+});
+
+test('both app caches include all Supabase auth modules and pinned SDK', async () => {
+  const [mobileSw, desktopSw] = await Promise.all([read(mobileSwPath), read(desktopSwPath)]);
+  for (const asset of ['supabase-config.js', 'supabase-client.js', 'supabase-auth.js', 'supabase-auth-bridge.js']) {
+    assert.ok(mobileSw.includes(asset), 'mobile cache missing ' + asset);
+    assert.ok(desktopSw.includes(asset), 'desktop cache missing ' + asset);
+  }
+  assert.match(mobileSw, /@supabase\/supabase-js@2\.120\.0/);
+  assert.match(desktopSw, /@supabase\/supabase-js@2\.120\.0/);
+});
