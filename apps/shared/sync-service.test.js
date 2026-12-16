@@ -61,8 +61,8 @@ test('maps reversals only to append-only command entities', () => {
       is_cleared: true
     }
   };
-  assert.equal(toServerSyncChange(payment).operation, 'insert');
-  assert.throws(() => toServerSyncChange({ ...command, operation: 'reverse' }), /new_command/);
+  assert.throws(() => toServerSyncChange(payment), /dedicated_reversal_workflow/);
+  assert.throws(() => toServerSyncChange({ ...command, operation: 'reverse' }), /dedicated_reversal_workflow/);
 });
 
 test('rejects unsupported tables, mismatched identities and invalid revisions', () => {
@@ -206,4 +206,16 @@ test('requires a valid context and atomic local apply callback', async () => {
   await assert.rejects(() => pullAndApplySyncPage(context, {
     transport: { async pullPage() { return { next_revision: 0, changes: [] }; } }
   }), /atomic_apply_changes_callback_required/);
+});
+
+
+test('does not send commands created by another device or account context', async () => {
+  const foreign = { ...command, deviceId: 'e2b3c4d5-1111-4222-8333-123456789abc' };
+  const queue = makeQueue([foreign]);
+  let sent = false;
+  const transport = {
+    async receiveSyncBatch() { sent = true; return {}; }
+  };
+  await assert.rejects(() => pushQueuedCommands(context, { queue, transport }), /context_mismatch/);
+  assert.equal(sent, false);
 });
