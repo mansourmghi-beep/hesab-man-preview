@@ -587,21 +587,23 @@
     <div id="paymentsList"></div>
   </div>
 
-  <!-- Staff ledger: independent from store accounting -->
+  <!-- Staff ledger: cloud payroll and legacy local notes -->
   <div class="page" id="page-staff">
     <div class="card mb-2">
-      <div class="section-title" style="margin-top:0">حساب حقوق و دستمزد فروشنده‌ها</div>
-      <p class="text-muted">این بخش مستقل از صندوق، فاکتورها و حسابداری مغازه است. حقوق و دستمزد ثبت‌شده به طلب فروشنده اضافه می‌شود و پرداخت‌ها از آن کم می‌شود.</p>
+      <div class="section-title" style="margin-top:0">کارکنان، حقوق و پرداخت‌ها</div>
+      <p class="text-muted">تعهد حقوق و مزایا، پرداخت واقعی و هزینه شخصی کارکنان جدا ثبت می‌شوند. چک تا زمان وصول پرداخت قطعی نیست.</p>
       <div class="flex" style="flex-wrap:wrap">
-        <button class="btn btn-primary flex-1" onclick="openStaffModal(null,'earning')">+ ثبت حقوق / دستمزد</button>
-        <button class="btn btn-outline flex-1" onclick="openStaffModal(null,'payment')">+ ثبت پرداخت</button>
+        <button class="btn btn-primary flex-1" onclick="openCloudStaffEditor()">+ افزودن کارمند</button>
+        <button class="btn btn-outline flex-1" onclick="openCloudStaffTransactionModal()">+ ثبت حقوق / مزایا</button>
+        <button class="btn btn-outline flex-1" onclick="openCloudStaffPaymentModal()">+ ثبت پرداخت</button>
+        <button class="btn btn-outline flex-1" onclick="openCloudStaffPersonalExpenseModal()">+ هزینه شخصی</button>
       </div>
     </div>
     <div id="staffList"></div>
     <div class="card mt-3">
-      <div class="section-title" style="margin-top:0">هزینه‌های شخصی فروشنده‌ها</div>
-      <p class="text-muted">ثبت هدیه، غذا، خرید شخصی یا پول دستی؛ این موارد فقط برای اطلاع شما هستند و هیچ اثری روی حقوق، مانده فروشنده یا حسابداری مغازه ندارند.</p>
-      <button class="btn btn-primary btn-block" onclick="openStaffExpenseModal()">+ ثبت هزینه شخصی</button>
+      <div class="section-title" style="margin-top:0">سوابق قدیمی هزینه‌های شخصی (محلی)</div>
+      <p class="text-muted">سوابق قبلی این قسمت روی همین دستگاه نگهداری می‌شوند؛ ثبت‌های جدید از دکمه «هزینه شخصی» بالا در دفتر مشترک ثبت می‌شوند.</p>
+      <button class="btn btn-outline btn-block" onclick="openStaffExpenseModal()">+ ثبت یادداشت محلی قدیمی</button>
       <div class="stats mt-3">
         <div class="stat-card"><div class="num" id="staff-exp-week">۰</div><div class="label">جمع این هفته</div></div>
         <div class="stat-card"><div class="num" id="staff-exp-month">۰</div><div class="label">جمع این ماه</div></div>
@@ -1923,8 +1925,8 @@
       return [...grouped.values()].map(a => ({...a, balance:a.earned-a.paid, entries:a.entries.sort((x,y)=>y.date-x.date)}))
         .sort((a,b)=>a.name.localeCompare(b.name,'fa'));
     }
-    function renderStaff() {
-      const el = document.getElementById('staffList');
+    function renderLegacyStaffNotes() {
+      const el = document.getElementById('legacyStaffList') || document.getElementById('staffList');
       const accounts = staffLedgerData();
       if (!accounts.length) {
         el.innerHTML = '<div class="empty-state"><div class="icon">👥</div>هنوز حسابی برای فروشنده‌ها ثبت نشده است</div>';
@@ -1959,6 +1961,137 @@
           </details>
         </div>
       `).join('');
+    }
+
+    let cloudStaffRows = [];
+    async function renderCloudStaff() {
+      const host=document.getElementById('staffList');
+      const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
+      if(!host)return;
+      if(!core||!context){host.innerHTML='<div class="empty-state">هسته مشترک هنوز آماده نیست.</div>';return;}
+      if(!['owner','admin','manager'].includes(context.role)){
+        host.innerHTML='<div class="empty-state">نمایش اطلاعات حقوق و دستمزد برای نقش فعلی مجاز نیست.</div>';return;
+      }
+      try{
+        cloudStaffRows=await core.listStaff(context);
+        let report=[];
+        try{report=await core.loadStaffPositionReport(context);}catch(error){console.warn('Staff report unavailable offline or for this role:',error);}
+        const reportById=new Map(report.map(row=>[row.staff_id,row]));
+        host.innerHTML=cloudStaffRows.length?cloudStaffRows.map(staff=>{
+          const r=reportById.get(staff.id)||{};
+          return \`<div class="card mb-2"><div class="flex" style="justify-content:space-between;align-items:center"><b>\${escapeCategoryHtml(staff.name)}</b><span class="badge \${staff.is_active?'badge-green':'badge-yellow'}">\${staff.is_active?'فعال':'غیرفعال'}</span></div>
+            <div class="text-muted text-sm">\${escapeCategoryHtml(staff.role_title||'بدون سمت')} · \${escapeCategoryHtml(staff.phone||'بدون تلفن')}</div>
+            <div class="stats mt-2">
+              <div class="stat-card"><div class="num">\${formatMoney(r.net_obligations_toman||0)}</div><div class="label">تعهد خالص حقوق</div></div>
+              <div class="stat-card"><div class="num">\${formatMoney(r.cleared_payments_toman||0)}</div><div class="label">پرداخت قطعی</div></div>
+              <div class="stat-card"><div class="num">\${formatMoney(r.payable_balance_toman||0)}</div><div class="label">مانده طلب</div></div>
+              <div class="stat-card"><div class="num">\${formatMoney(r.pending_cheques_toman||0)}</div><div class="label">چک در انتظار وصول</div></div>
+              <div class="stat-card"><div class="num">\${formatMoney(r.personal_expenses_toman||0)}</div><div class="label">هزینه شخصی (اطلاعاتی)</div></div>
+            </div>
+            <div class="flex mt-2" style="flex-wrap:wrap">
+              <button class="btn btn-primary btn-sm" onclick="openCloudStaffTransactionModal('\${staff.id}')">ثبت حقوق</button>
+              <button class="btn btn-outline btn-sm" onclick="openCloudStaffPaymentModal('\${staff.id}')">ثبت پرداخت</button>
+              <button class="btn btn-outline btn-sm" onclick="openCloudStaffPersonalExpenseModal('\${staff.id}')">هزینه شخصی</button>
+              <button class="btn btn-outline btn-sm" onclick="openCloudStaffEditor('\${staff.id}')">ویرایش</button>
+              <button class="btn btn-outline btn-sm" onclick="archiveCloudStaff('\${staff.id}')">بایگانی</button>
+            </div></div>\`;
+        }).join(''):'<div class="empty-state">هنوز کارمندی ثبت نشده است.</div>';
+        host.insertAdjacentHTML('beforeend','<details class="card mt-3"><summary>سوابق قدیمی محلی (قبل از اتصال آنلاین)</summary><div id="legacyStaffList" class="mt-2"></div></details>');
+        renderLegacyStaffNotes();
+      }catch(error){host.innerHTML='<div class="empty-state">دریافت کارکنان انجام نشد: '+escapeCategoryHtml(error.message)+'</div>';}
+    }
+    function renderStaff(){void renderCloudStaff();}
+    function staffDateIso(value){
+      const parsed=globalThis.HesabManCore.jalaliToGregorian(value);
+      return new Date(parsed.iso+'T12:00:00.000Z').toISOString();
+    }
+    function staffSelectOptions(selectedId=''){
+      return cloudStaffRows.map(s=>\`<option value="\${s.id}" \${String(s.id)===String(selectedId)?'selected':''}>\${escapeCategoryHtml(s.name)}</option>\`).join('');
+    }
+    function openCloudStaffEditor(id=null){
+      const old=id?cloudStaffRows.find(s=>s.id===id):null;
+      showModal(\`<h3>\${old?'ویرایش مشخصات کارمند':'افزودن کارمند'}</h3>
+        <div class="form-row"><label>نام و نام خانوادگی</label><input id="cloud-staff-name" value="\${escapeCategoryHtml(old?.name||'')}"></div>
+        <div class="form-row"><label>شماره تماس</label><input id="cloud-staff-phone" value="\${escapeCategoryHtml(old?.phone||'')}"></div>
+        <div class="form-row"><label>سمت</label><input id="cloud-staff-role" value="\${escapeCategoryHtml(old?.role_title||'')}"></div>
+        <div class="flex"><button class="btn btn-primary flex-1" onclick="saveCloudStaff('\${id||''}')">ذخیره</button><button class="btn btn-outline" onclick="closeModal()">انصراف</button></div>\`);
+    }
+    async function saveCloudStaff(id=''){
+      const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
+      try{
+        await core.saveStaff(context,{name:document.getElementById('cloud-staff-name').value.trim(),phone:document.getElementById('cloud-staff-phone').value.trim(),roleTitle:document.getElementById('cloud-staff-role').value.trim()},{id:id||undefined});
+        if(navigator.onLine){try{await core.syncNow(context);}catch(error){console.warn('Staff sync deferred:',error);}}
+        closeModal();await renderCloudStaff();toast('مشخصات کارمند ذخیره شد.');
+      }catch(error){toast('ذخیره کارمند انجام نشد: '+error.message);}
+    }
+    function openCloudStaffTransactionModal(staffId=''){
+      if(!['owner','admin','manager'].includes(globalThis.HesabManContext?.role))return toast('ثبت حقوق فقط برای مدیر یا مالک مجاز است.');
+      if(!cloudStaffRows.length)return toast('ابتدا یک کارمند ثبت کنید.');
+      showModal(\`<h3>ثبت تعهد حقوق و مزایا</h3>
+        <div class="form-row"><label>کارمند</label><select id="cloud-staff-tx-person">\${staffSelectOptions(staffId)}</select></div>
+        <div class="form-row"><label>نوع</label><select id="cloud-staff-tx-type"><option value="salary">حقوق</option><option value="commission">پورسانت</option><option value="bonus">پاداش</option><option value="benefit">مزایا</option><option value="deduction">کسورات</option></select></div>
+        <div class="form-row"><label>مبلغ (تومان)</label><input id="cloud-staff-tx-amount" type="number" min="1"></div>
+        <div class="form-row"><label>تاریخ شمسی</label><input id="cloud-staff-tx-date" value="\${jalaliToday()}" placeholder="۱۴۰۵/۰۹/۲۵"></div>
+        <div class="form-row"><label>توضیحات</label><input id="cloud-staff-tx-note"></div>
+        <div class="flex"><button class="btn btn-primary flex-1" onclick="saveCloudStaffTransaction()">ثبت تعهد</button><button class="btn btn-outline" onclick="closeModal()">انصراف</button></div>\`);
+    }
+    async function saveCloudStaffTransaction(){
+      const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
+      try{
+        await core.recordStaffTransaction(context,{staffId:document.getElementById('cloud-staff-tx-person').value,entryType:document.getElementById('cloud-staff-tx-type').value,amount:document.getElementById('cloud-staff-tx-amount').value,occurredAt:staffDateIso(document.getElementById('cloud-staff-tx-date').value),note:document.getElementById('cloud-staff-tx-note').value.trim()});
+        if(navigator.onLine){try{await core.syncNow(context);}catch(error){console.warn('Payroll command queued for retry:',error);}}
+        closeModal();await renderCloudStaff();toast('تعهد حقوق در دفتر کارکنان ثبت شد.');
+      }catch(error){toast('ثبت تعهد انجام نشد: '+error.message);}
+    }
+    function openCloudStaffPaymentModal(staffId=''){
+      if(!cloudStaffRows.length)return toast('ابتدا یک کارمند ثبت کنید.');
+      showModal(\`<h3>ثبت پرداخت واقعی به کارمند</h3>
+        <div class="form-row"><label>کارمند</label><select id="cloud-staff-pay-person">\${staffSelectOptions(staffId)}</select></div>
+        <div class="form-row"><label>مبلغ پرداختی (تومان)</label><input id="cloud-staff-pay-amount" type="number" min="1"></div>
+        <div class="form-row"><label>روش پرداخت</label><select id="cloud-staff-pay-method"><option value="cash">نقدی</option><option value="card">کارت</option><option value="transfer">حواله</option><option value="cheque">چک</option><option value="other">سایر</option></select></div>
+        <div class="form-row"><label>تاریخ پرداخت شمسی</label><input id="cloud-staff-pay-date" value="\${jalaliToday()}"></div>
+        <div class="form-row"><label>سررسید چک (اگر چک است)</label><input id="cloud-staff-pay-due" placeholder="۱۴۰۵/۱۰/۰۵"></div>
+        <div class="form-row"><label>شماره چک / مرجع</label><input id="cloud-staff-pay-ref"></div>
+        <div class="form-row"><label>توضیحات</label><input id="cloud-staff-pay-note"></div>
+        <div class="flex"><button class="btn btn-primary flex-1" onclick="saveCloudStaffPayment()">ثبت پرداخت</button><button class="btn btn-outline" onclick="closeModal()">انصراف</button></div>\`);
+    }
+    async function saveCloudStaffPayment(){
+      const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
+      const method=document.getElementById('cloud-staff-pay-method').value;
+      try{
+        const input={targetType:'staff',targetId:document.getElementById('cloud-staff-pay-person').value,amount:document.getElementById('cloud-staff-pay-amount').value,method,paidAt:staffDateIso(document.getElementById('cloud-staff-pay-date').value),referenceNumber:document.getElementById('cloud-staff-pay-ref').value.trim(),notes:document.getElementById('cloud-staff-pay-note').value.trim()};
+        if(method==='cheque')input.checkDueDate=globalThis.HesabManCore.jalaliToGregorian(document.getElementById('cloud-staff-pay-due').value).iso;
+        await core.recordIndependentPayment(context,input);
+        if(navigator.onLine){try{await core.syncNow(context);}catch(error){console.warn('Staff payment queued for retry:',error);}}
+        closeModal();await renderCloudStaff();toast('سند پرداخت ثبت شد؛ چک در انتظار وصول، پرداخت قطعی نیست.');
+      }catch(error){toast('ثبت پرداخت انجام نشد: '+error.message);}
+    }
+    function openCloudStaffPersonalExpenseModal(staffId=''){
+      if(!['owner','admin','manager'].includes(globalThis.HesabManContext?.role))return toast('ثبت هزینه شخصی فقط برای مدیر یا مالک مجاز است.');
+      if(!cloudStaffRows.length)return toast('ابتدا یک کارمند ثبت کنید.');
+      showModal(\`<h3>ثبت هزینه شخصی کارمند (اطلاعاتی)</h3>
+        <div class="form-row"><label>کارمند</label><select id="cloud-staff-personal-person">\${staffSelectOptions(staffId)}</select></div>
+        <div class="form-row"><label>عنوان</label><input id="cloud-staff-personal-title"></div>
+        <div class="form-row"><label>مبلغ (تومان)</label><input id="cloud-staff-personal-amount" type="number" min="1"></div>
+        <div class="form-row"><label>تاریخ شمسی</label><input id="cloud-staff-personal-date" value="\${jalaliToday()}"></div>
+        <div class="form-row"><label>توضیحات</label><input id="cloud-staff-personal-note"></div>
+        <div class="flex"><button class="btn btn-primary flex-1" onclick="saveCloudStaffPersonalExpense()">ثبت هزینه شخصی</button><button class="btn btn-outline" onclick="closeModal()">انصراف</button></div>\`);
+    }
+    async function saveCloudStaffPersonalExpense(){
+      const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
+      const staffId=document.getElementById('cloud-staff-personal-person').value;
+      const person=cloudStaffRows.find(s=>s.id===staffId);
+      try{
+        await core.recordStaffPersonalExpense(context,{staffId,staffNameSnapshot:person?.name||'',title:document.getElementById('cloud-staff-personal-title').value.trim(),amount:document.getElementById('cloud-staff-personal-amount').value,occurredAt:staffDateIso(document.getElementById('cloud-staff-personal-date').value),notes:document.getElementById('cloud-staff-personal-note').value.trim()});
+        if(navigator.onLine){try{await core.syncNow(context);}catch(error){console.warn('Staff personal expense queued for retry:',error);}}
+        closeModal();await renderCloudStaff();toast('هزینه شخصی ثبت شد؛ این مورد در حسابداری مغازه یا حقوق اثر ندارد.');
+      }catch(error){toast('ثبت هزینه شخصی انجام نشد: '+error.message);}
+    }
+    async function archiveCloudStaff(staffId){
+      if(!confirm('کارمند بایگانی شود؟ سوابق حقوق و پرداخت حذف نمی‌شوند.'))return;
+      const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
+      try{await core.archiveStaff(context,staffId);if(navigator.onLine){try{await core.syncNow(context);}catch(error){console.warn('Staff archive queued for retry:',error);}}await renderCloudStaff();toast('کارمند بایگانی شد.');}
+      catch(error){toast('بایگانی کارمند انجام نشد: '+error.message);}
     }
 
     function openStaffModal(id, defaultType='earning') {
