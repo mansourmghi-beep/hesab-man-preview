@@ -64,3 +64,9 @@ test('mobile and desktop service workers have separate staging cache namespaces'
   assert.doesNotThrow(() => new vm.Script(mobileSw));
   assert.doesNotThrow(() => new vm.Script(desktopSw));
 });
+
+
+test('desktop shell registers its own offline service worker', async () => {
+  const desktop = await read(desktopPath);
+  assert.match(desktop, /navigator\.serviceWorker\.register\('sw\.js'\)/);
+});
