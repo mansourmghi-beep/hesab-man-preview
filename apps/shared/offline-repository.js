@@ -218,6 +218,45 @@ export async function getLocalEntity({ storeId, entityTable, entityId, includeDe
   return Object.freeze(record);
 }
 
+/**
+ * Update device-only metadata without creating a server command.
+ * Used for local posting/projection flags that must never be sent as
+ * accounting mutations to the remote database.
+ */
+export async function updateLocalEntityMetadata({ storeId, entityTable, entityId, patch } = {}, { db } = {}) {
+  const database = db || await openSyncDatabase();
+  const key = entityKey(
+    requiredString(storeId, 'store_id'),
+    requiredString(entityTable, 'entity_table'),
+    requiredString(entityId, 'entity_id')
+  );
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+    throw new TypeError('local_metadata_patch_must_be_object');
+  }
+  return new Promise((resolve, reject) => {
+    const tx = database.transaction(['local_entities'], 'readwrite');
+    const store = tx.objectStore('local_entities');
+    let result = null;
+    let failure = null;
+    tx.oncomplete = () => failure ? reject(failure) : resolve(result ? Object.freeze(result) : null);
+    tx.onabort = () => reject(failure || tx.error || new Error('local_metadata_transaction_aborted'));
+    tx.onerror = () => reject(failure || tx.error || new Error('local_metadata_transaction_failed'));
+    const request = store.get(key);
+    request.onerror = () => { failure = request.error || new Error('local_metadata_read_failed'); try { tx.abort(); } catch {} };
+    request.onsuccess = () => {
+      const record = request.result;
+      if (!record) {
+        failure = new Error('local_entity_not_found');
+        try { tx.abort(); } catch {}
+        return;
+      }
+      record.localMetadata = { ...(record.localMetadata || {}), ...safeClone(patch) };
+      result = record;
+      store.put(record);
+    };
+  });
+}
+
 export async function listLocalEntities({ storeId, entityTable, includeDeleted = false } = {}, { db } = {}) {
   const database = db || await openSyncDatabase();
   const tx = database.transaction(['local_entities'], 'readonly');
