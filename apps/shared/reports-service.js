@@ -256,12 +256,22 @@ export function buildLocalStaffPositionReport({ staff = [], transactions = [], p
 
 export function buildLocalCashflowBreakdownReport(events, startDate, endDate) {
   const result = calculateCashFlow({ events, startDate, endDate });
-  return Object.freeze(result.byType.map(row => Object.freeze({
-    type: row.type,
-    inflows_toman: row.inflows,
-    outflows_toman: row.outflows,
-    event_count: row.count,
-    report_source: 'local_device'
+  const byType = new Map(result.byType.map(row => [row.type, {
+    type: row.type, inflows_toman: row.inflows, outflows_toman: row.outflows,
+    event_count: row.count, pending_cheques_toman: 0
+  }]));
+  for (const event of events) {
+    if (event.status !== 'pending' || event.method !== 'cheque' ||
+        ['sale_receipt', 'purchase_return_receipt', 'other_income'].includes(event.type)) continue;
+    const row = byType.get(event.type) || {
+      type: event.type, inflows_toman: 0, outflows_toman: 0,
+      event_count: 0, pending_cheques_toman: 0
+    };
+    row.pending_cheques_toman += Number(event.amount || 0);
+    byType.set(event.type, row);
+  }
+  return Object.freeze([...byType.values()].map(row => Object.freeze({
+    ...row, report_source: 'local_device'
   })));
 }
 
