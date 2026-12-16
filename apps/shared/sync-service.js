@@ -42,21 +42,17 @@ export function toServerSyncChange(command) {
   const entityTable = String(command?.entityType || '');
   if (!SERVER_TABLES.has(entityTable)) throw new TypeError('unsupported_sync_entity_table');
 
-  const operationMap = { create: 'insert', update: 'update', cancel: 'delete' };
-  const operation = operationMap[command.operation];
-  if (!operation) {
-    if (command.operation === 'reverse') {
-      throw new TypeError('financial_reversal_requires_dedicated_reversal_workflow');
-    }
+  const operation = command.operation;
+  if (!['insert', 'update', 'delete'].includes(operation)) {
     throw new TypeError('unsupported_sync_operation');
   }
   if (COMMAND_TABLES.has(entityTable) && (operation !== 'insert' || command.baseRevision !== 0)) {
     throw new TypeError('server_command_entities_are_insert_only');
   }
-  if (command.operation === 'create' && command.baseRevision !== 0) {
+  if (operation === 'insert' && command.baseRevision !== 0) {
     throw new RangeError('new_sync_entity_must_start_at_revision_zero');
   }
-  if (['update', 'cancel'].includes(command.operation) && command.baseRevision < 1) {
+  if (['update', 'delete'].includes(operation) && command.baseRevision < 1) {
     throw new RangeError('existing_sync_entity_requires_base_revision');
   }
 
