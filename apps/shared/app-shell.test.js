@@ -293,3 +293,15 @@ test('desktop staff screen separates payroll obligations, actual payments and pe
   assert.match(controller, /pending_cheques_toman/);
   assert.match(controller, /هزینه شخصی/);
 });
+
+
+test('mobile staff screen uses shared payroll and separate actual payment commands', async () => {
+  const mobile = await read(mobilePath);
+  assert.match(mobile, /core\.listStaff\(context\)/);
+  assert.match(mobile, /core\.loadStaffPositionReport\(context\)/);
+  assert.match(mobile, /core\.recordStaffTransaction\(context/);
+  assert.match(mobile, /core\.recordIndependentPayment\(context/);
+  assert.match(mobile, /core\.recordStaffPersonalExpense\(context/);
+  assert.match(mobile, /سوابق قدیمی محلی/);
+  assert.match(mobile, /هزینه شخصی ثبت شد؛ این مورد در حسابداری مغازه یا حقوق اثر ندارد/);
+});
