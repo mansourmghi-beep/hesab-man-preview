@@ -1,5 +1,5 @@
-const CACHE = 'hesab-man-mobile-staging-v21-v2';
-const SUPABASE_SDK = 'https://esm.sh/@supabase/supabase-js@2.120.1?bundle';
+const CACHE = 'hesab-man-mobile-staging-v21-v3';
+const SUPABASE_SDK = 'https://esm.sh/@supabase/supabase-js@2.120.0?bundle';
 const ASSETS = [
   './',
   './index.html',
