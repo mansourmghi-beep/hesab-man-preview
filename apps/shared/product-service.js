@@ -44,6 +44,37 @@ function stockValue(value, field = 'stock_quantity') {
   return rounded;
 }
 
+export function findMatchingLegacyProduct(products, cloudProduct) {
+  if (!Array.isArray(products) || !cloudProduct?.id) return null;
+  const byCloudId = products.find(product => String(product.cloudId || '') === String(cloudProduct.id));
+  if (byCloudId) return byCloudId;
+  if (cloudProduct.legacyId !== undefined && cloudProduct.legacyId !== null) {
+    return products.find(product => String(product.id) === String(cloudProduct.legacyId)) || null;
+  }
+  return null;
+}
+
+export function toLegacyProductRecord(cloudProduct, localId, existing = null) {
+  if (!cloudProduct || !cloudProduct.id) throw new TypeError('cloud_product_required');
+  const id = existing?.id ?? localId;
+  if (id === undefined || id === null) throw new TypeError('local_product_id_required');
+  return Object.freeze({
+    ...(existing || {}),
+    id,
+    cloudId: cloudProduct.id,
+    name: String(cloudProduct.name || ''),
+    category: String(cloudProduct.categoryName || existing?.category || ''),
+    buyPrice: Number(cloudProduct.purchase_price_toman || 0),
+    salePrice: Number(cloudProduct.sale_price_toman || 0),
+    stock: Number(cloudProduct.stock || 0),
+    description: String(cloudProduct.description || ''),
+    sku: cloudProduct.sku ?? existing?.sku ?? null,
+    barcode: cloudProduct.barcode ?? existing?.barcode ?? null,
+    photoPath: cloudProduct.photo_path ?? existing?.photoPath ?? null,
+    isActive: cloudProduct.is_active !== false
+  });
+}
+
 export function normalizeProductFields(input = {}) {
   const name = requiredText(input.name, 'product_name');
   const unitName = optionalText(input.unit_name ?? input.unitName) || 'عدد';
