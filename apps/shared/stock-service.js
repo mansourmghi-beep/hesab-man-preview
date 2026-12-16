@@ -94,6 +94,26 @@ export async function createStockCommand(context, productId, input, { db, comman
   }, { db });
 }
 
+export function mapPendingStockCommand(record) {
+  if (!record?.pendingSync || !['pending', 'sending'].includes(record.syncState)) return null;
+  const payload = record.payload || {};
+  const action = payload.action;
+  if (!['opening', 'adjustment_in', 'adjustment_out'].includes(action)) {
+    throw new TypeError('invalid_pending_stock_command_action');
+  }
+  const movement = {
+    type: action,
+    quantity: parseStockQuantity(payload.quantity)
+  };
+  if (INCOMING.has(action)) {
+    if (payload.unit_cost_toman === null || payload.unit_cost_toman === undefined) {
+      throw new TypeError('pending_stock_command_cost_missing');
+    }
+    movement.costAmount = Math.round(movement.quantity * parseToman(payload.unit_cost_toman));
+  }
+  return Object.freeze(movement);
+}
+
 function movementForInventory(record) {
   const row = record.payload;
   const type = row.movement_type;
@@ -118,7 +138,13 @@ export async function getProductInventory(context, productId, { db } = {}) {
     .filter(record => record.payload.product_id === id)
     .sort((a, b) => a.serverRevision - b.serverRevision)
     .map(movementForInventory);
-  return calculateInventoryState({ movements });
+  const pendingCommands = await listLocalEntities({ storeId, entityTable: 'stock_commands' }, { db });
+  const provisional = pendingCommands
+    .filter(record => record.payload.product_id === id)
+    .sort((a, b) => String(a.localUpdatedAt).localeCompare(String(b.localUpdatedAt)))
+    .map(mapPendingStockCommand)
+    .filter(Boolean);
+  return calculateInventoryState({ movements: [...movements, ...provisional] });
 }
 
 export async function listInventory(context, { db } = {}) {
