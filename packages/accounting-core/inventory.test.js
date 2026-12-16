@@ -77,17 +77,17 @@ test('sale return restores the original sale cost snapshot', () => {
   assert.equal(result.inventoryValue, 2_900_000);
 });
 
-test('purchase return reduces stock at the current weighted-average cost', () => {
+test('purchase return reduces stock at the original acquisition cost snapshot', () => {
   const result = calculateInventoryState({
     movements: [
       { type: 'purchase', quantity: 10, costAmount: 1_000_000 },
       { type: 'purchase', quantity: 10, costAmount: 2_000_000 },
-      { type: 'purchase_return', quantity: 2 }
+      { type: 'purchase_return', quantity: 2, costAmount: 400_000 }
     ]
   });
   assert.equal(result.quantity, 18);
-  assert.equal(result.inventoryValue, 2_700_000);
-  assert.equal(result.history[2].costAmount, 300_000);
+  assert.equal(result.inventoryValue, 2_600_000);
+  assert.equal(result.history[2].costAmount, 400_000);
 });
 
 test('stock adjustments in require an explicit valuation amount', () => {
@@ -176,4 +176,15 @@ test('preserves integer-Toman inventory value when issuing partial quantities', 
   assert.equal(result.inventoryValue, 67);
   assert.equal(result.quantity, 2);
   assert.equal(Number.isSafeInteger(result.inventoryValue), true);
+});
+
+
+test('purchase return requires a cost snapshot and cannot remove more value than inventory holds', () => {
+  const opening = [{ type: 'purchase', quantity: 2, costAmount: 200 }];
+  assert.throws(() => calculateInventoryState({
+    movements: [...opening, { type: 'purchase_return', quantity: 1 }]
+  }), /movement_cost_amount/);
+  assert.throws(() => calculateInventoryState({
+    movements: [...opening, { type: 'purchase_return', quantity: 1, costAmount: 250 }]
+  }), /exceeds_inventory_value/);
 });
