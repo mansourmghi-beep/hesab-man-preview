@@ -721,17 +721,18 @@
   <div class="page" id="page-backup">
     <div class="card">
       <div class="section-title" style="margin-top:0">پشتیبان‌گیری</div>
-      <p class="text-muted mb-2">تمام اطلاعات (کالا، فاکتور، طرف‌حساب، چک، اسناد پرداختی و یادداشت‌ها) در یک فایل ذخیره می‌شود.</p>
+      <p class="text-muted mb-2">تمام اطلاعات این دستگاه، سوابق مالی و عملیات همگام‌نشده در یک فایل JSON ذخیره می‌شود؛ بدون نیاز به اینترنت.</p>
       <button class="btn btn-primary btn-block" onclick="exportBackup()">دانلود بک‌آپ</button>
     </div>
     <div class="card">
       <div class="section-title" style="margin-top:0">بازیابی از بک‌آپ</div>
-      <p class="text-muted mb-2">فایل بک‌آپ قبلی را انتخاب کنید. اطلاعات فعلی جایگزین می‌شود.</p>
-      <input type="file" id="backupFile" accept=".json" onchange="importBackup(event)" />
+      <p class="text-muted mb-2">فایل JSON را انتخاب کنید. ابتدا بررسی می‌شود؛ اطلاعات موجود جایگزین یا حذف نمی‌شود و در صورت تعارض، بازیابی متوقف خواهد شد.</p>
+      <input type="file" id="backupFile" accept=".json,application/json" onchange="importBackup(event)" />
+      <div id="backupRestorePreview" class="text-muted mt-2" aria-live="polite"></div>
     </div>
     <div class="card">
       <div class="section-title" style="margin-top:0">هشدار</div>
-      <p class="text-muted">داده‌ها فقط روی همین گوشی ذخیره می‌شوند. حتماً به‌طور منظم بک‌آپ بگیرید.</p>
+      <p class="text-muted">فایل پشتیبان بین موبایل و ویندوز قابل استفاده است. تنظیمات هویتی هر دستگاه هنگام بازیابی حفظ می‌شود. فایل‌های JSON قدیمی موبایل هم برای بازیابی پشتیبانی می‌شوند.</p>
     </div>
   </div>
 
@@ -3176,58 +3177,55 @@
       showPage('dashboard');
     }
 
-    // ========== Backup ==========
+    // ========== Shared offline backup ==========
     async function exportBackup() {
-      const data = {
-        version: 1,
-        exportedAt: new Date().toISOString(),
-        products,
-        parties,
-        invoices,
-        checks,
-        staffNotes,
-        staffPersonalExpenses,
-        storeExpenses,
-        paymentDocuments
-      };
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `hesab-man-backup-${new Date().toISOString().slice(0, 10)}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-      toast('بک‌آپ دانلود شد');
+      try {
+        const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
+        if(!core||!context?.storeId)throw new Error('حساب هنوز آماده نیست');
+        const json=await core.createLocalBackup({context});
+        const blob=new Blob([json],{type:'application/json;charset=utf-8'});
+        const url=URL.createObjectURL(blob);
+        const a=document.createElement('a');
+        a.href=url;
+        a.download=`hesab-man-backup-${new Date().toISOString().slice(0,10)}.json`;
+        document.body.appendChild(a);a.click();a.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),1000);
+        toast('فایل پشتیبان کامل ساخته شد');
+      } catch(err) {
+        console.error('Backup export failed:',err);
+        toast('ساخت پشتیبان انجام نشد: '+(err.message||'خطای نامشخص'));
+      }
     }
 
     async function importBackup(e) {
-      const file = e.target.files[0];
-      if (!file) return;
+      const file=e.target.files?.[0];
+      if(!file)return;
+      const previewNode=document.getElementById('backupRestorePreview');
       try {
-        const text = await file.text();
-        const data = JSON.parse(text);
-        if (!data.products) throw new Error('فایل نامعتبر');
-        // clear and re-import
-        for (const storeName of ['products', 'parties', 'invoices', 'checks', 'staffNotes', 'staffPersonalExpenses', 'storeExpenses', 'paymentDocuments']) {
-          const all = await getAll(storeName);
-          for (const item of all) await remove(storeName, item.id);
+        const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
+        if(!core||!context?.storeId)throw new Error('حساب هنوز آماده نیست');
+        const text=await file.text();
+        previewNode.textContent='در حال بررسی فایل پشتیبان...';
+        const plan=await core.previewLocalBackup(text,{context});
+        if(plan.conflicts.length) {
+          previewNode.textContent='بازیابی متوقف شد؛ '+plan.conflicts.length+' تعارض وجود دارد. هیچ داده‌ای تغییر نکرده است.';
+          toast('تعارض در اطلاعات؛ فایل اعمال نشد');
+          return;
         }
-        for (const p of (data.products || [])) await add('products', p);
-        for (const p of (data.parties || [])) await add('parties', p);
-        for (const i of (data.invoices || [])) await add('invoices', i);
-        for (const c of (data.checks || [])) await add('checks', c);
-        for (const s of (data.staffNotes || [])) await add('staffNotes', s);
-        for (const x of (data.staffPersonalExpenses || [])) await add('staffPersonalExpenses', x);
-        for (const x of (data.storeExpenses || [])) await add('storeExpenses', x);
-        for (const d of (data.paymentDocuments || [])) await add('paymentDocuments', d);
+        previewNode.textContent='آماده افزودن '+plan.additions+' رکورد؛ '+plan.identical+' رکورد یکسان. اطلاعات فعلی حفظ می‌شود.';
+        if(!confirm('فایل معتبر است. اطلاعات جدید به‌صورت امن اضافه شود؟ هیچ داده فعلی حذف یا جایگزین نمی‌شود.'))return;
+        const result=await core.restoreLocalBackup(text,{context});
         await loadAll();
-        toast('بازیابی با موفقیت انجام شد');
+        previewNode.textContent='بازیابی انجام شد؛ '+result.added+' رکورد اضافه شد.';
+        toast('بازیابی امن با موفقیت انجام شد');
         showPage('dashboard');
-      } catch (err) {
-        toast('خطا در خواندن فایل');
-        console.error(err);
+      } catch(err) {
+        console.error('Backup restore failed:',err);
+        previewNode.textContent='بازیابی انجام نشد؛ اطلاعات فعلی حفظ شدند.';
+        toast('خطا در بازیابی: '+(err.code||err.message||'فایل نامعتبر'));
+      } finally {
+        e.target.value='';
       }
-      e.target.value = '';
     }
 
     // ========== Init ==========
