@@ -61,6 +61,7 @@ test('sync keeps a stale device edit pending as a conflict and stores both serve
     async rpc(name, args) {
       calls.push({ name, args });
       if (name === 'receive_sync_batch') return { data: { received: 1, conflicts: 1 }, error: null };
+      if (name === 'process_sync_inbox_batch') return { data: { processed: 0 }, error: null };
       if (name === 'pull_device_sync_page') return { data: { changes: [], next_revision: 11, has_more: false }, error: null };
       if (name === 'ack_device_sync') return { data: 11, error: null };
       throw new Error('unexpected_rpc_' + name);
