@@ -1,0 +1,186 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const storeId = 'a2b3c4d5-1111-4222-8333-123456789abc';
+
+function startStaticServer() {
+  const server = http.createServer((request, response) => {
+    const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+    const filename = path.resolve(repoRoot, '.' + pathname);
+    if (!filename.startsWith(repoRoot + path.sep) || !fs.existsSync(filename) || !fs.statSync(filename).isFile()) {
+      response.writeHead(404).end('not found');
+      return;
+    }
+    const ext = path.extname(filename);
+    const type = ext === '.js' ? 'text/javascript; charset=utf-8'
+      : ext === '.json' ? 'application/json; charset=utf-8'
+      : ext === '.html' ? 'text/html; charset=utf-8' : 'application/octet-stream';
+    response.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' });
+    fs.createReadStream(filename).pipe(response);
+  });
+  return new Promise(resolve => server.listen(0, '127.0.0.1', () => {
+    resolve({ server, origin: 'http://127.0.0.1:' + server.address().port });
+  }));
+}
+
+async function setupDevice(browser, origin) {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.goto(origin + '/apps/shared/backup-service.js');
+  await page.evaluate(async () => {
+    const { openSyncDatabase } = await import('/apps/shared/sync-queue.js');
+    const db = await openSyncDatabase();
+    db.close();
+  });
+  return { context, page };
+}
+
+async function seed(page, { invoices = [], commands = [], cursor } = {}) {
+  await page.evaluate(async ({ invoices, commands, cursor }) => {
+    const { openSyncDatabase } = await import('/apps/shared/sync-queue.js');
+    const db = await openSyncDatabase();
+    const names = ['invoices', 'sync_commands', 'sync_cursors'];
+    const tx = db.transaction(names, 'readwrite');
+    for (const row of invoices) tx.objectStore('invoices').put(row);
+    for (const row of commands) tx.objectStore('sync_commands').put(row);
+    if (cursor) tx.objectStore('sync_cursors').put(cursor);
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('seed_aborted'));
+    });
+    db.close();
+  }, { invoices, commands, cursor });
+}
+
+async function inspect(page) {
+  return page.evaluate(async () => {
+    const { openSyncDatabase, getOrCreateDeviceIdentity } = await import('/apps/shared/sync-queue.js');
+    const db = await openSyncDatabase();
+    const identity = await getOrCreateDeviceIdentity({ db });
+    const tx = db.transaction(['invoices', 'sync_commands', 'sync_cursors'], 'readonly');
+    const read = name => new Promise((resolve, reject) => {
+      const request = tx.objectStore(name).getAll();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const [invoices, commands, cursors] = await Promise.all([
+      read('invoices'), read('sync_commands'), read('sync_cursors')
+    ]);
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('inspect_aborted'));
+    });
+    db.close();
+    return { deviceId: identity.deviceId, invoices, commands, cursors };
+  });
+}
+
+test('two isolated browser devices transfer a JSON backup and safely merge local rows', async t => {
+  const { server, origin } = await startStaticServer();
+  const browser = await chromium.launch({ headless: true });
+  const a = await setupDevice(browser, origin);
+  const b = await setupDevice(browser, origin);
+  t.after(async () => {
+    await a.context.close();
+    await b.context.close();
+    await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  });
+
+  await seed(a.page, {
+    invoices: [{ id: 'invoice-from-phone', total: 250000 }],
+    commands: [{ commandId: 'offline-payment-1', storeId, status: 'pending', invoiceId: 'invoice-from-phone' }],
+    cursor: { storeId, cursor: 15 }
+  });
+  await seed(b.page, {
+    invoices: [{ id: 'invoice-already-on-laptop', total: 90000 }],
+    cursor: { storeId, cursor: 10 }
+  });
+
+  const backupText = await a.page.evaluate(async storeId => {
+    const { createLocalBackup } = await import('/apps/shared/backup-service.js');
+    const { openSyncDatabase } = await import('/apps/shared/sync-queue.js');
+    const db = await openSyncDatabase();
+    const value = await createLocalBackup({ context: { storeId }, db });
+    db.close();
+    return value;
+  }, storeId);
+
+  const sourceDeviceId = JSON.parse(backupText).sourceDeviceId;
+  const before = await inspect(b.page);
+  const restored = await b.page.evaluate(async ({ backupText, storeId }) => {
+    const { restoreLocalBackup } = await import('/apps/shared/backup-service.js');
+    const { openSyncDatabase } = await import('/apps/shared/sync-queue.js');
+    const db = await openSyncDatabase();
+    const result = await restoreLocalBackup(backupText, { context: { storeId }, db });
+    db.close();
+    return result;
+  }, { backupText, storeId });
+  const after = await inspect(b.page);
+
+  assert.notEqual(sourceDeviceId, before.deviceId, 'devices must retain distinct identities');
+  assert.equal(after.deviceId, before.deviceId, 'restore must not import source device identity');
+  assert.deepEqual(after.invoices.map(row => row.id).sort(), [
+    'invoice-already-on-laptop', 'invoice-from-phone'
+  ]);
+  assert.equal(after.commands.length, 1, 'unsynced payment command must travel in backup');
+  assert.equal(after.commands[0].commandId, 'offline-payment-1');
+  assert.equal(after.cursors.find(row => row.storeId === storeId).cursor, 15, 'cursor must advance, not roll back');
+  assert.equal(restored.added, 2);
+  assert.equal(restored.cursorUpdates, 1);
+});
+
+test('a same-key conflict aborts the complete browser restore without partial writes', async t => {
+  const { server, origin } = await startStaticServer();
+  const browser = await chromium.launch({ headless: true });
+  const a = await setupDevice(browser, origin);
+  const b = await setupDevice(browser, origin);
+  t.after(async () => {
+    await a.context.close();
+    await b.context.close();
+    await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  });
+
+  await seed(a.page, {
+    invoices: [
+      { id: 'conflicting-invoice', total: 100 },
+      { id: 'must-not-be-partially-added', total: 200 }
+    ]
+  });
+  await seed(b.page, { invoices: [{ id: 'conflicting-invoice', total: 999 }] });
+  const backupText = await a.page.evaluate(async storeId => {
+    const { createLocalBackup } = await import('/apps/shared/backup-service.js');
+    const { openSyncDatabase } = await import('/apps/shared/sync-queue.js');
+    const db = await openSyncDatabase();
+    const value = await createLocalBackup({ context: { storeId }, db });
+    db.close();
+    return value;
+  }, storeId);
+
+  const errorCode = await b.page.evaluate(async ({ backupText, storeId }) => {
+    const { restoreLocalBackup } = await import('/apps/shared/backup-service.js');
+    const { openSyncDatabase } = await import('/apps/shared/sync-queue.js');
+    const db = await openSyncDatabase();
+    let code = null;
+    try {
+      await restoreLocalBackup(backupText, { context: { storeId }, db });
+    } catch (error) {
+      code = error.code;
+    }
+    db.close();
+    return code;
+  }, { backupText, storeId });
+  const after = await inspect(b.page);
+
+  assert.equal(errorCode, 'backup_merge_conflicts');
+  assert.deepEqual(after.invoices, [{ id: 'conflicting-invoice', total: 999 }]);
+});
