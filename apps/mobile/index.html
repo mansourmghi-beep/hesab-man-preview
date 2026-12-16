@@ -2971,15 +2971,18 @@
         try{
           const core=globalThis.HesabManCore,context=globalThis.HesabManContext,paidDate=new Date(date);
           paidDate.setHours(12,0,0,0);
-          await core.recordInvoicePayment(context,{invoiceId:String(inv.cloudId),invoiceKind:'sale',method:method==='card2card'?'card':method,amount,paidAt:paidDate.toISOString(),referenceNumber:info});
+          const queuedPayment=await core.recordInvoicePayment(context,{invoiceId:String(inv.cloudId),invoiceKind:'sale',method:method==='card2card'?'card':method,amount,paidAt:paidDate.toISOString(),referenceNumber:info});
           let synced=false;
           if(navigator.onLine){try{await core.syncNow(context);synced=true;}catch(error){console.warn('Invoice receipt remains queued:',error);}}
           await syncInvoicesFromCloud();
           await loadAll();
-          const refreshedInvoice=invoices.find(item=>Number(item.id)===Number(id));
-          const stillQueued=Number(refreshedInvoice?.localPaymentBalance?.queuedPaymentCount||0)>0;
+          const paymentRows=await core.listLocalEntities({storeId:context.storeId,entityTable:'payments'});
+          const commandRows=await core.listLocalEntities({storeId:context.storeId,entityTable:'payment_commands'});
+          const canonicalPayment=paymentRows.find(row=>String(row.payload?.id||row.entityId)===String(queuedPayment.paymentId)&&!row.deleted);
+          const paymentCommand=commandRows.find(row=>String(row.payload?.id||row.entityId)===String(queuedPayment.paymentId));
+          const failedCommand=['failed','rejected','conflict'].includes(paymentCommand?.syncState);
           viewInvoice(id);
-          toast(synced&&!stillQueued?'دریافت همگام‌سازی و تأیید شد':'دریافت در صف ثبت باقی ماند');
+          toast(failedCommand?'سرور دریافت را نپذیرفت؛ وضعیت پرداخت نیاز به بررسی دارد':(synced&&canonicalPayment?'دریافت همگام‌سازی و تأیید شد':'دریافت در صف ثبت باقی ماند'));
         }catch(error){console.error('Could not queue invoice receipt:',error);toast('ثبت دریافت انجام نشد؛ دوباره تلاش کنید');}
         return;
       }
