@@ -1087,7 +1087,7 @@
       const totalStock = products.reduce((s, p) => s + (p.stock || 0), 0);
       document.getElementById('stat-stock').textContent = totalStock.toLocaleString('fa-IR');
       const today = new Date().toDateString();
-      const salesToday = invoices.filter(i => i.type === 'sale' && new Date(i.date).toDateString() === today)
+      const salesToday = invoices.filter(i => i.type === 'sale' && saleIsSettled(i) && new Date(i.date).toDateString() === today)
         .reduce((s, i) => s + (i.total || 0), 0);
       const purchasesToday = invoices.filter(i => i.type === 'purchase' && new Date(i.date).toDateString() === today).length;
       document.getElementById('stat-sales').textContent = salesToday.toLocaleString('fa-IR');
@@ -1334,10 +1334,26 @@
     }
 
     async function saveSaleInvoice() {
-      const subtotal = saleCart.reduce((s, c) => s + c.qty * c.price, 0);
-      const discountAmount = Math.max(0, Number(document.getElementById('sale-discount')?.value || 0));
-      if (!Number.isFinite(discountAmount) || discountAmount > subtotal) return toast('مبلغ تخفیف نمی‌تواند بیشتر از جمع فاکتور باشد');
-      const total = subtotal - discountAmount;
+      const requestedDiscount = Number(document.getElementById('sale-discount')?.value || 0);
+      const core = globalThis.HesabManCore;
+      if (!core?.prepareLegacyInvoice) return toast('هسته محاسباتی هنوز بارگذاری نشده؛ چند لحظه بعد دوباره تلاش کنید');
+      let calculation;
+      try {
+        calculation = core.prepareLegacyInvoice({
+          type: 'sale',
+          items: saleCart.map(c => ({
+            productId: c.productId, name: c.name, price: c.price,
+            costPrice: c.costPrice ?? 0, qty: c.qty
+          })),
+          invoiceDiscount: requestedDiscount
+        });
+      } catch (error) {
+        console.error('Sale invoice calculation failed', error);
+        return toast('اطلاعات کالاها یا تخفیف فاکتور معتبر نیست');
+      }
+      const subtotal = calculation.subtotal;
+      const discountAmount = calculation.discountAmount;
+      const total = calculation.total;
       const dateStr = parseJalaliDate(document.getElementById('sale-date')?.value) || null;
       const payMethod = document.getElementById('sale-pay-method')?.value || 'cash';
       if(!dateStr) return toast('تاریخ شمسی معتبر وارد کنید (مثلاً ۱۴۰۵/۰۸/۲۱)');
@@ -1348,12 +1364,11 @@
         type: 'sale',
         date: dateStr || Date.now(),
         invoiceNumber: document.getElementById('sale-invoice-number')?.value.trim() || '',
-        items: saleCart.map(c => ({ productId: c.productId, name: c.name, price: c.price, costPrice: c.costPrice || 0, qty: c.qty })),
-        subtotal,
-        discountAmount,
+        items: calculation.items,
         subtotal,
         discountAmount,
         total,
+        costTotal: calculation.costTotal,
         paidAmount: Math.max(0,paid),
         payMethod,
         payInfo: payMethod==='credit' ? (document.getElementById('sale-credit-receipt-info')?.value || '') : (document.getElementById('sale-pay-info')?.value || ''),
@@ -1539,10 +1554,26 @@
 
     async function savePurchaseInvoice() {
       const partyId = document.getElementById('purchase-party')?.value;
-      const subtotal = purchaseCart.reduce((s, c) => s + c.qty * c.price, 0);
-      const discountAmount = Math.max(0, Number(document.getElementById('purchase-discount')?.value || 0));
-      if (!Number.isFinite(discountAmount) || discountAmount > subtotal) return toast('مبلغ تخفیف نمی‌تواند بیشتر از جمع فاکتور باشد');
-      const total = subtotal - discountAmount;
+      const requestedDiscount = Number(document.getElementById('purchase-discount')?.value || 0);
+      const core = globalThis.HesabManCore;
+      if (!core?.prepareLegacyInvoice) return toast('هسته محاسباتی هنوز بارگذاری نشده؛ چند لحظه بعد دوباره تلاش کنید');
+      let calculation;
+      try {
+        calculation = core.prepareLegacyInvoice({
+          type: 'purchase',
+          items: purchaseCart.map(c => ({
+            productId: c.productId, name: c.name, price: c.price,
+            costPrice: c.costPrice ?? c.price, qty: c.qty
+          })),
+          invoiceDiscount: requestedDiscount
+        });
+      } catch (error) {
+        console.error('Purchase invoice calculation failed', error);
+        return toast('اطلاعات کالاها یا تخفیف فاکتور معتبر نیست');
+      }
+      const subtotal = calculation.subtotal;
+      const discountAmount = calculation.discountAmount;
+      const total = calculation.total;
       const dateStr = parseJalaliDate(document.getElementById('purchase-date')?.value) || null;
       const payMethod = document.getElementById('purchase-pay-method')?.value || 'cash';
       if(!dateStr) return toast('تاریخ شمسی معتبر وارد کنید (مثلاً ۱۴۰۵/۰۸/۲۱)');
@@ -1561,8 +1592,11 @@
         date: dateStr || Date.now(),
         invoiceNumber: document.getElementById('purchase-invoice-number')?.value.trim() || '',
         partyId: partyId ? Number(partyId) : null,
-        items: purchaseCart.map(c => ({ productId: c.productId, name: c.name, price: c.price, costPrice: c.costPrice || c.price, qty: c.qty })),
+        items: calculation.items,
+        subtotal,
+        discountAmount,
         total,
+        costTotal: calculation.costTotal,
         paidAmount: payMethod==='credit' ? 0 : payMethod==='mixed' ? Math.max(0,Number(document.getElementById('purchase-mixed-cash')?.value||0))+Math.max(0,Number(document.getElementById('purchase-mixed-check')?.value||0)) : Math.max(0,Number(document.getElementById('purchase-paid-amount')?.value||0)),
         payMethod,
         payInfo: document.getElementById('purchase-pay-info')?.value || '',
@@ -1941,7 +1975,11 @@
     function invoiceKindLabel(type) { return ({sale:'فروش',purchase:'خرید',saleReturn:'برگشت از فروش',purchaseReturn:'برگشت از خرید'})[type] || type; }
     function invoiceProfit(inv) {
       if (inv.type !== 'sale') return 0;
-      const itemProfit=(inv.items||[]).reduce((sum,it) => sum + (Number(it.price||0)-Number(it.costPrice ?? products.find(p=>p.id===it.productId)?.buyPrice ?? 0))*Number(it.qty||0),0);
+      const items=inv.items||[];
+      if(items.length&&items.every(it=>Number.isSafeInteger(Number(it.finalAmount))&&Number.isSafeInteger(Number(it.costAmountSnapshot)))) {
+        return items.reduce((sum,it)=>sum+Number(it.finalAmount)-Number(it.costAmountSnapshot),0);
+      }
+      const itemProfit=items.reduce((sum,it) => sum + (Number(it.price||0)-Number(it.costPrice ?? products.find(p=>p.id===it.productId)?.buyPrice ?? 0))*Number(it.qty||0),0);
       return itemProfit - Number(inv.discountAmount||0);
     }
     function saleIsSettled(i) { return i.type !== 'sale' || Number(i.paidAmount||0) >= Number(i.total||0) - 0.0001; }
