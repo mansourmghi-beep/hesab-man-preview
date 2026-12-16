@@ -382,3 +382,15 @@ test('desktop invoice forms provide separate register and print actions with pur
   assert.match(controller, /desktopPurchasePricesUnlocked/);
   assert.match(controller, /value="cheque"/);
 });
+
+
+test('desktop return screens use original invoice snapshots and separate refund events', async () => {
+  const controllerPath = fileURLToPath(new URL('../desktop/app.js', import.meta.url));
+  const controller = await read(controllerPath);
+  assert.match(controller, /async function renderDesktopReturnPage/);
+  assert.match(controller, /async function loadDesktopReturnOriginal/);
+  assert.match(controller, /core\(\)\.calculateReturn/);
+  assert.match(controller, /original_invoice_id/);
+  assert.match(controller, /ثبت و چاپ فاکتور/);
+  assert.match(controller, /بازپرداخت یا دریافت وجه، سند جداگانه است/);
+});
