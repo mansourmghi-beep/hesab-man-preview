@@ -113,7 +113,7 @@ export async function archiveProduct(context, productId, { db, commandId } = {})
   const payload = productPayload(storeId, id, {
     ...current.payload,
     is_active: false
-  }, { deleted_at: new Date().toISOString() });
+  });
   return saveLocalEntity({
     context,
     entityTable: 'products',
