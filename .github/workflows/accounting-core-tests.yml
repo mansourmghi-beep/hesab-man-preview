@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - hesab-man-21-staging
+      - hesab-man-21-offline-foundation
   pull_request:
     branches:
       - hesab-man-21-staging
@@ -26,6 +27,7 @@ jobs:
         run: |
           npm test
           node --test ../../apps/shared/*.test.js
+          node --check ../../apps/shared/sync-queue.js
           node --check ../../apps/shared/supabase-auth.js
           node --check ../../apps/shared/supabase-client.js
           node --check ../../apps/shared/supabase-auth-bridge.js
