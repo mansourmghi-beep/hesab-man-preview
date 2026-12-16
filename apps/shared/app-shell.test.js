@@ -25,6 +25,13 @@ test('mobile invoice save handlers call the shared invoice adapter', async () =>
   assert.match(mobile, /core\.prepareLegacyInvoice\(\{\s*type:\s*'sale'/);
   assert.match(mobile, /core\.prepareLegacyInvoice\(\{\s*type:\s*'purchase'/);
   assert.match(mobile, /costTotal:\s*calculation\.costTotal/);
+  assert.match(mobile, /core\.prepareLegacyReturn\(\{/);
+  assert.match(mobile, /previousReturns:\s*invoices\.filter/);
+});
+
+test('mobile sale settlement uses shared payment ledger calculation', async () => {
+  const mobile = await read(mobilePath);
+  assert.match(mobile, /core\.calculateLegacyPaymentStatus\(/);
 });
 
 test('mobile dashboard excludes unsettled sales from today total', async () => {
