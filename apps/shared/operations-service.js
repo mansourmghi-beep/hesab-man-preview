@@ -24,6 +24,18 @@ function store(context) {
 function id(value, field) {
   return text(value, field);
 }
+function strictIsoDate(value, field) {
+  const dateText = text(value, field, { max: 10 });
+  const match = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(dateText);
+  if (!match) throw new TypeError(field + '_invalid');
+  const year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (year < 1 || date.getUTCFullYear() !== year ||
+      date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
+    throw new TypeError(field + '_invalid');
+  }
+  return dateText;
+}
 function payload(storeId, entityId, fields) {
   return Object.freeze({ id: entityId, store_id: storeId, ...fields });
 }
@@ -165,10 +177,10 @@ export function prepareIndependentPayment(context, input = {}, { commandId = cre
   };
   if (method === 'cheque') {
     payment.check_idempotency_key = checkIdempotencyKey;
-    payment.check_due_date = text(input.check_due_date ?? input.checkDueDate, 'check_due_date', { max: 10 });
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(payment.check_due_date) || !Number.isFinite(Date.parse(payment.check_due_date))) {
-      throw new TypeError('check_due_date_invalid');
-    }
+    payment.check_due_date = strictIsoDate(
+      input.check_due_date ?? input.checkDueDate,
+      'check_due_date'
+    );
     payment.check_serial_number = text(input.check_serial_number ?? input.checkSerialNumber, 'check_serial', { optional: true, max: 100 });
     payment.check_bank_name = text(input.check_bank_name ?? input.checkBankName, 'check_bank', { optional: true, max: 150 });
     payment.check_branch_name = text(input.check_branch_name ?? input.checkBranchName, 'check_branch', { optional: true, max: 150 });
