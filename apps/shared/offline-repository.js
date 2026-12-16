@@ -181,8 +181,11 @@ export async function applyRemoteChanges(changes, context, { db } = {}) {
             conflicts += 1;
             continue;
           }
-          entities.put(record);
-          currentByKey.set(record.key, record);
+          const mergedRecord = current?.localMetadata
+            ? Object.freeze({ ...record, localMetadata: current.localMetadata })
+            : record;
+          entities.put(mergedRecord);
+          currentByKey.set(record.key, mergedRecord);
           applied += 1;
         }
       } catch (error) {
@@ -409,7 +412,8 @@ export async function saveLocalEntity(input, { db } = {}) {
               commandId: stableCommandId,
               entityId: stableEntityId,
               currentRecord: currentRequest.result || null,
-              inputCommand: command
+              inputCommand: command,
+              localMetadata: input.localMetadata
             });
             entities.put(plan.entity);
             commands.add({ ...plan.command, status: 'pending', attempts: 0 });
