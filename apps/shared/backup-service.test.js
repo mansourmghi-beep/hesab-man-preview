@@ -79,17 +79,20 @@ test('keeps target device identity local and never imports source device setting
 
 test('sync cursor merge only moves forward and never rolls the target back', () => {
   const value = backup({
-    sync_cursors: { keyPath: 'storeId', records: [
-      { storeId, cursor: 15 },
-      { storeId: 'another-store', cursor: 3 }
-    ] }
+    sync_cursors: { keyPath: 'storeId', records: [{ storeId, cursor: 15 }] }
   });
   const plan = buildBackupMergePlan(value, {
+    sync_cursors: { keyPath: 'storeId', records: [{ storeId, cursor: 10 }] }
+  });
+  assert.equal(plan.cursorUpdates, 1);
+  assert.equal(plan.writes[0].operation, 'put');
+  assert.equal(plan.writes[0].record.cursor, 15);
+
+  const newerTarget = buildBackupMergePlan(value, {
     sync_cursors: { keyPath: 'storeId', records: [{ storeId, cursor: 20 }] }
   });
-  assert.equal(plan.cursorUpdates, 0);
-  assert.equal(plan.additions, 1);
-  assert.equal(plan.writes[0].record.storeId, 'another-store');
+  assert.equal(newerTarget.cursorUpdates, 0);
+  assert.equal(newerTarget.writes.length, 0);
 });
 
 test('rejects unknown stores and key-path mismatches rather than dropping records', () => {
