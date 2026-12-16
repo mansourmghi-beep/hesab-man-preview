@@ -59,7 +59,21 @@ function prepareDesktopWorkspace() {
       '#desktopPrintArea{display:none}',
       '@media(max-width:950px){.desktop-invoice-grid{grid-template-columns:1fr}}',
       '@media print{body *{visibility:hidden!important}#desktopPrintArea,#desktopPrintArea *{visibility:visible!important}#desktopPrintArea{display:block!important;position:absolute;inset:0;width:100%;background:#fff;padding:24px;color:#111;font-family:Vazirmatn,sans-serif}}',
-      '@media(max-width:850px){.desktop-form{grid-template-columns:1fr}.desktop-report-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}'
+      '@media(max-width:850px){.desktop-form{grid-template-columns:1fr}.desktop-report-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}',
+      ':root{--ink:#172b3a;--muted:#718096;--line:#e6ebf0;--paper:#fff;--bg:#f4f7f8;--nav:#142f3c;--teal:#13877e;--teal2:#e8f5f2;--shadow:0 10px 28px rgba(22,48,62,.055)}',
+      'body{background:#f3f6f7;color:var(--ink)}.app{background:#f3f6f7}.main{padding:28px 34px 52px;background:linear-gradient(180deg,#f7f9fa 0%,#f2f5f6 100%)}',
+      '.topbar{position:sticky;top:-28px;z-index:4;padding:12px 0 16px;margin:0 0 18px;background:rgba(247,249,250,.94);backdrop-filter:blur(12px);border-bottom:1px solid #e8edf0}.crumb strong{font-size:20px;letter-spacing:-.3px}.desktop-connection{font-size:11px;color:#52766f;background:#e8f5f1;border:1px solid #d6ebe4;border-radius:20px;padding:7px 11px}.desktop-connection.offline{color:#986b32;background:#fff5e5;border-color:#f1dfbd}',
+      '.desktop-welcome{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:23px 26px;margin:0 0 22px;border-radius:18px;background:linear-gradient(115deg,#e7f3ef 0%,#f4f8f6 58%,#e9f1f3 100%);border:1px solid #dce9e5}.desktop-welcome h1{font-size:21px;margin:5px 0;color:#1c3942}.desktop-welcome p{margin:0;color:#71828a;font-size:12px}.desktop-eyebrow{font-size:9px;letter-spacing:1.6px;color:#32847b;font-weight:800}.desktop-welcome-mark{width:58px;height:58px;display:grid;place-items:center;border-radius:18px;background:linear-gradient(145deg,#2fa99b,#176d69);color:#fff;font-size:28px;font-weight:800;box-shadow:0 8px 18px #176d6928}',
+      '.sidebar{background:linear-gradient(180deg,#173b49 0%,#102d3a 100%);padding:24px 16px}.brand{padding-bottom:25px}.logo{box-shadow:0 7px 16px #0b222d55}.nav-label{padding-top:24px;font-size:10px;letter-spacing:.7px}.navitem{padding:12px 13px;border-radius:11px;font-size:12px;transition:background .16s,transform .16s}.navitem:hover{transform:translateX(-2px)}.navitem.active{background:#ffffff1d;box-shadow:inset -3px 0 #72d0bf}.subitem{padding-top:9px;padding-bottom:9px;border-radius:9px}.side-foot{margin-top:34px}',
+      '.stats{gap:14px}.stat{border-radius:15px;padding:18px 19px;box-shadow:0 5px 18px rgba(20,47,60,.035);transition:transform .16s,box-shadow .16s}.stat:hover{transform:translateY(-2px);box-shadow:var(--shadow)}.stat strong{font-size:22px;letter-spacing:-.4px}.section-head{margin:27px 0 14px}.section-head h3{font-size:15px;font-weight:800}',
+      '.desktop-toolbar{gap:12px;margin:16px 0 20px}.desktop-toolbar input,.desktop-field input,.desktop-field textarea,.desktop-invoice-panel input,.desktop-invoice-panel select{border-color:#dfe7eb;border-radius:10px;background:#fff;transition:border-color .15s,box-shadow .15s}.desktop-toolbar input:focus,.desktop-field input:focus,.desktop-field textarea:focus,.desktop-invoice-panel input:focus,.desktop-invoice-panel select:focus{outline:0;border-color:#72b9ad;box-shadow:0 0 0 3px #13877e16}',
+      '.btn{border-radius:10px;padding:10px 16px;transition:transform .15s,box-shadow .15s,background .15s}.btn:hover{transform:translateY(-1px);box-shadow:0 5px 12px #183f4b12}.btn.primary{background:linear-gradient(135deg,#168f83,#11776f);border-color:#11776f}.btn.soft{background:#e8f5f2;border-color:#d7ebe6}',
+      '.products{gap:15px}.product{border-radius:15px;padding:14px;border-color:#e5ebef;box-shadow:0 4px 16px rgba(20,47,60,.035)}.product:hover{border-color:#a6d4ca}.product .photo{height:100px;border-radius:11px;background:linear-gradient(145deg,#f1f6f6,#e9f0f1)}',
+      '.panel,.desktop-invoice-panel{border-radius:16px;border-color:#e5ebef;box-shadow:0 5px 20px rgba(20,47,60,.035)}.table{font-size:12px}.table th{background:#f4f7f8;color:#687b85}.table th,.table td{padding:13px 12px}.table tbody tr:hover{background:#f8fbfa}.desktop-invoice-panel{padding:20px}.desktop-invoice-grid{gap:16px}.desktop-empty{border-radius:14px;background:#f9fbfb}',
+      '.desktop-field{gap:7px}.desktop-field label{font-size:11px;color:#657782}.desktop-field input,.desktop-field textarea{padding:11px 13px}.desktop-invoice-summary{padding:10px 2px}.desktop-invoice-summary:last-of-type{font-weight:800}',
+      '.overlay{backdrop-filter:blur(5px);background:rgba(13,35,46,.48)}.dialog{border-radius:19px;padding:24px;box-shadow:0 24px 70px rgba(10,31,42,.22)}.action{border-radius:12px;padding:14px}.action:hover{background:#f3faf8}',
+      '.desktop-loading{padding:28px}.desktop-muted{color:#71818b;font-size:11px}',
+      '@media(max-width:1000px){.main{padding:22px}.desktop-welcome{padding:20px}}@media(max-width:720px){.main{padding:15px}.topbar{top:-15px}.desktop-welcome{padding:17px}.desktop-welcome h1{font-size:17px}.desktop-connection{display:none}}'
     ].join('');
     document.head.appendChild(style);
   }
@@ -89,6 +103,7 @@ async function renderDesktopLivePage(name) {
   }
   if (name === 'نمای کلی' || name === 'موجودی انبار' || name === 'گردش کالا') {
     host.innerHTML = [
+      name === 'نمای کلی' ? '<section class="desktop-welcome"><div><span class="desktop-eyebrow">GALLERY PERSIAN · WORKSPACE</span><h1>فضای کاری گالری پرشین</h1><p>مدیریت یکپارچه فروشگاه، موجودی و امور مالی</p></div><div class="desktop-welcome-mark">گ</div></section>' : '',
       '<div class="desktop-toolbar"><input id="desktopLiveSearch" placeholder="جستجوی نام، دسته، کد یا بارکد کالا...">',
       '<button class="btn primary" type="button" id="desktopAddProduct">＋ افزودن کالای جدید</button></div>',
       '<div class="stats">',
@@ -1052,7 +1067,17 @@ document.addEventListener('visibilitychange',function(){
   }
 });
 
+function updateDesktopConnectionStatus() {
+  const node=document.getElementById('desktopConnectionStatus');
+  if(!node)return;
+  const online=navigator.onLine;
+  node.textContent=online?'اتصال آنلاین':'حالت آفلاین · ذخیره روی دستگاه';
+  node.classList.toggle('offline',!online);
+}
 function initializeDesktopLiveApp() {
+  updateDesktopConnectionStatus();
+  window.addEventListener('online',updateDesktopConnectionStatus);
+  window.addEventListener('offline',updateDesktopConnectionStatus);
   const originalSetPage = window.setPage;
   window.setPage = desktopSetPage;
   const actionButtons = document.querySelectorAll('#overlay .action');
