@@ -101,6 +101,12 @@ async function renderDesktopLivePage(name) {
     host.innerHTML = '<section class="panel"><h3>در حال آماده‌سازی حسابداری...</h3><p class="desktop-muted">پس از ورود، اطلاعات از فضای امن محلی و حساب مشترک بارگذاری می‌شود.</p></section>';
     return;
   }
+  if (name === 'افزودن کالای جدید') {
+    desktopLivePage = 'موجودی انبار';
+    await renderDesktopLivePage('موجودی انبار');
+    openDesktopLiveProductEditor();
+    return;
+  }
   if (name === 'نمای کلی' || name === 'موجودی انبار' || name === 'گردش کالا') {
     host.innerHTML = [
       name === 'نمای کلی' ? '<section class="desktop-welcome"><div><span class="desktop-eyebrow">GALLERY PERSIAN · WORKSPACE</span><h1>فضای کاری گالری پرشین</h1><p>مدیریت یکپارچه فروشگاه، موجودی و امور مالی</p></div><div class="desktop-welcome-mark">گ</div></section>' : '',
