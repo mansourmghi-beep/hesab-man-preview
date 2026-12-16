@@ -87,16 +87,16 @@ export function applyStockMovement(state, movement) {
     if (qty > currentQty + 1e-9) {
       throw new RangeError('insufficient_stock_for_' + movement.type);
     }
-    if (movement.type === 'purchase_return') {
-      // Reverse the acquisition cost from the original purchase snapshot.
-      // Do not silently substitute today's weighted average.
-      if (movement.costAmount === undefined || movement.costAmount === null) {
-        throw new TypeError('purchase_return_cost_snapshot_required');
-      }
-      movementCost = safeValue(movement.costAmount, 'purchase_return_cost_amount');
+    if (movement.costAmount !== undefined && movement.costAmount !== null) {
+      // A server-posted movement may carry its exact total cost snapshot.
+      // Prefer it to recomputing from a rounded per-unit cost.
+      movementCost = safeValue(movement.costAmount, 'movement_cost_amount');
       if (movementCost > currentValue) {
-        throw new RangeError('purchase_return_cost_exceeds_inventory_value');
+        throw new RangeError('movement_cost_exceeds_inventory_value');
       }
+    } else if (movement.type === 'purchase_return') {
+      // Purchase returns must reverse the original acquisition cost.
+      throw new TypeError('purchase_return_cost_snapshot_required');
     } else {
       movementCost = issueCost(qty, currentQty, currentValue);
     }
