@@ -45,6 +45,7 @@ const api = Object.freeze({
   ...OperationsService,
   ...ReportsService,
   ...InvoiceService,
+  ...ChecksService,
   ...LegacyInvoiceMirror,
   getSupabaseClient,
   syncNow,
