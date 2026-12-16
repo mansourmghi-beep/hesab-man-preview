@@ -11,7 +11,10 @@ import {
   loadSalesGrossProfitReport,
   loadSalesProfitByProductReport,
   loadSalesProfitByCategoryReport,
-  loadStaffPositionReport
+  loadStaffPositionReport,
+  buildLocalSalesGrossProfitReport,
+  buildLocalInventoryStockReport,
+  buildLocalInventoryCategoryReport
 } from './reports-service.js';
 
 const context = { storeId: 'a2b3c4d5-1111-4222-8333-123456789abc' };
@@ -106,4 +109,50 @@ test('loads staff payroll report through its manager-protected RPC', async () =>
   assert.equal(supabase.calls[0].name, 'staff_position_report');
   assert.deepEqual(supabase.calls[0].args, { p_store_id: context.storeId });
   assert.equal(rows[0].payable_balance_toman, '1000');
+});
+
+
+test('builds an offline sales profit report from settled local invoices only', () => {
+  const invoices = [
+    { id: 'S1', invoice_kind: 'sale', status: 'settled', issued_at: '2026-03-25T10:00:00Z', total_toman: 2000 },
+    { id: 'S2', invoice_kind: 'sale', status: 'draft', issued_at: '2026-03-26T10:00:00Z', total_toman: 9000 },
+    { id: 'R1', invoice_kind: 'sale_return', status: 'posted', issued_at: '2026-03-27T10:00:00Z', original_invoice_id: 'S1', total_toman: 500 }
+  ];
+  const items = [
+    { invoice_id: 'S1', cost_amount_toman: 1200 },
+    { invoice_id: 'R1', cost_amount_toman: 300 }
+  ];
+  const rows = buildLocalSalesGrossProfitReport({ invoices, items, startDate: from, endDate: to });
+  assert.equal(rows[0].sales_total_toman, 2000);
+  assert.equal(rows[0].sales_returns_total_toman, 500);
+  assert.equal(rows[0].net_sales_toman, 1500);
+  assert.equal(rows[0].gross_profit_toman, 600);
+  assert.equal(rows[0].offline, true);
+  assert.equal(rows[0].report_source, 'local_device');
+});
+
+test('does not present local gross profit when a settled sale has missing cost snapshots', () => {
+  const rows = buildLocalSalesGrossProfitReport({
+    invoices: [{ id: 'S1', invoice_kind: 'sale', status: 'settled', issued_at: '2026-03-25T10:00:00Z', total_toman: 2000 }],
+    items: [{ invoice_id: 'S1', cost_amount_toman: null }],
+    startDate: from,
+    endDate: to
+  });
+  assert.equal(rows[0].missing_cost_sale_lines, 1);
+  assert.equal(rows[0].gross_profit_toman, null);
+});
+
+test('builds local inventory and category report projections', () => {
+  const products = [
+    { id: 'P1', name: 'کالا ۱', sku: 'A', stock: 3, inventoryValue: 600, averageCost: 200, categoryName: 'دسته الف' },
+    { id: 'P2', name: 'کالا ۲', stock: 2, inventoryValue: 500, averageCost: 250, categoryName: 'دسته الف' },
+    { id: 'P3', name: 'کالا ۳', stock: 1, inventoryValue: 100, averageCost: 100, categoryName: null }
+  ];
+  const stock = buildLocalInventoryStockReport(products);
+  assert.equal(stock.length, 3);
+  assert.equal(stock[0].quantity, 3);
+  const categories = buildLocalInventoryCategoryReport(products);
+  assert.equal(categories.length, 2);
+  assert.equal(categories.find(row => row.category_name === 'دسته الف').product_count, 2);
+  assert.equal(categories.find(row => row.category_name === 'دسته الف').inventory_value_toman, 1100);
 });
