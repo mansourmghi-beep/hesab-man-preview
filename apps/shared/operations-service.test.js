@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   normalizeSupplier, normalizeStoreExpense, normalizeStaff,
-  prepareIndependentPayment
+  prepareIndependentPayment, prepareStaffTransaction
 } from './operations-service.js';
 
 const context = { storeId: 'a2b3c4d5-1111-4222-8333-123456789abc' };
@@ -75,4 +75,26 @@ test('rejects impossible cheque dates rather than rolling them into another mont
     targetType:'staff', targetId:target, amount:100, method:'cheque',
     checkDueDate:'2026-02-31'
   }, {commandId}), /check_due_date_invalid/);
+});
+
+test('prepares offline append-only payroll obligations with stable command identity', () => {
+  const command = prepareStaffTransaction(context, {
+    staffId:target, entryType:'salary', amount:'۱۸٬۰۰۰٬۰۰۰',
+    occurredAt:'2026-12-01T10:00:00.000Z', note:'حقوق آذر'
+  }, {commandId});
+  assert.equal(command.entityTable,'staff_transaction_commands');
+  assert.equal(command.entityId,commandId);
+  assert.equal(command.payload.id,commandId);
+  assert.equal(command.payload.entry_type,'salary');
+  assert.equal(command.payload.amount_toman,18_000_000);
+  assert.equal(command.payload.staff_id,target);
+});
+
+test('rejects invalid payroll types and zero-value entries', () => {
+  assert.throws(() => prepareStaffTransaction(context,{
+    staffId:target,entryType:'payment',amount:100
+  }),/invalid_staff_transaction_type/);
+  assert.throws(() => prepareStaffTransaction(context,{
+    staffId:target,entryType:'salary',amount:0
+  }),/positive/);
 });
