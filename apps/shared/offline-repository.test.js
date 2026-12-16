@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { prepareRemoteChanges } from './offline-repository.js';
+import { prepareRemoteChanges, prepareLocalEntityMutation } from './offline-repository.js';
 
 const context = { storeId: 'a2b3c4d5-1111-4222-8333-123456789abc' };
 
@@ -72,4 +72,92 @@ test('rejects cross-store, malformed identity, unsupported entity and invalid re
   assert.throws(() => prepareRemoteChanges([
     { revision: 0, entity_table: 'products', entity_id: id, operation: 'insert', payload: { id, store_id: context.storeId } }
   ], context), /invalid_remote_revision/);
+});
+
+
+const mutationContext = {
+  userId: 'c2b3c4d5-1111-4222-8333-123456789abc',
+  storeId: 'a2b3c4d5-1111-4222-8333-123456789abc',
+  deviceId: 'b2b3c4d5-1111-4222-8333-123456789abc'
+};
+const localEntityId = 'd2b3c4d5-1111-4222-8333-123456789abc';
+const localCommandId = '4a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10';
+
+test('prepares an atomic local product insert and matching sync command', () => {
+  const result = prepareLocalEntityMutation({
+    context: mutationContext,
+    entityTable: 'products',
+    entityId: localEntityId,
+    operation: 'insert',
+    baseRevision: 0,
+    commandId: localCommandId,
+    payload: { id: localEntityId, store_id: mutationContext.storeId, name: 'کالا', unit_name: 'عدد' }
+  });
+  assert.equal(result.command.entityId, localEntityId);
+  assert.equal(result.command.operation, 'insert');
+  assert.equal(result.entity.entityRevision, 1);
+  assert.equal(result.entity.pendingSync, true);
+  assert.equal(result.entity.syncState, 'pending');
+});
+
+test('prepares update only against the exact local entity revision', () => {
+  const currentRecord = {
+    key: [mutationContext.storeId, 'products', localEntityId].join('|'),
+    storeId: mutationContext.storeId,
+    entityTable: 'products',
+    entityId: localEntityId,
+    entityRevision: 3,
+    serverRevision: 15,
+    deleted: false,
+    pendingSync: false,
+    syncState: 'synced',
+    payload: { id: localEntityId, store_id: mutationContext.storeId, name: 'نام قبلی' }
+  };
+  const result = prepareLocalEntityMutation({
+    context: mutationContext, entityTable: 'products', entityId: localEntityId,
+    operation: 'update', baseRevision: 3, commandId: localCommandId,
+    currentRecord,
+    payload: { id: localEntityId, store_id: mutationContext.storeId, name: 'نام جدید' }
+  });
+  assert.equal(result.command.baseRevision, 3);
+  assert.equal(result.entity.entityRevision, 4);
+  assert.equal(result.entity.serverRevision, 15);
+  assert.throws(() => prepareLocalEntityMutation({
+    context: mutationContext, entityTable: 'products', entityId: localEntityId,
+    operation: 'update', baseRevision: 2, commandId: localCommandId, currentRecord,
+    payload: { id: localEntityId, store_id: mutationContext.storeId, name: 'تغییر' }
+  }), /local_entity_revision_mismatch/);
+});
+
+test('blocks local updates while an unresolved conflict exists', () => {
+  const currentRecord = {
+    entityRevision: 2, serverRevision: 10, deleted: false,
+    pendingSync: true, syncState: 'conflict'
+  };
+  assert.throws(() => prepareLocalEntityMutation({
+    context: mutationContext, entityTable: 'products', entityId: localEntityId,
+    operation: 'update', baseRevision: 2, commandId: localCommandId, currentRecord,
+    payload: { id: localEntityId, store_id: mutationContext.storeId, name: 'تغییر' }
+  }), /unresolved_conflict/);
+});
+
+test('stock commands bind entity ID to the idempotency key', () => {
+  const result = prepareLocalEntityMutation({
+    context: mutationContext, entityTable: 'stock_commands',
+    operation: 'insert', baseRevision: 0, commandId: localCommandId,
+    payload: {
+      id: localCommandId, store_id: mutationContext.storeId,
+      action: 'adjust_in', product_id: localEntityId, quantity: 2
+    }
+  });
+  assert.equal(result.command.entityId, localCommandId);
+  assert.equal(result.command.commandId, localCommandId);
+});
+
+test('rejects local payloads that belong to another store', () => {
+  assert.throws(() => prepareLocalEntityMutation({
+    context: mutationContext, entityTable: 'products', entityId: localEntityId,
+    operation: 'insert', baseRevision: 0, commandId: localCommandId,
+    payload: { id: localEntityId, store_id: 'other', name: 'کالا' }
+  }), /local_payload_identity_mismatch/);
 });
