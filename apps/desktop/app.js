@@ -339,7 +339,10 @@ function openDesktopLiveForm(title,fields,onSave) {
   }
   document.getElementById('desktopLiveFormTitle').textContent=title;
   document.getElementById('desktopLiveFormBody').innerHTML=fields.map(function(field){
-    return '<div class="desktop-field" style="margin:10px 0"><label>'+esc(field[0])+'</label><input id="desktopLiveForm_'+esc(field[1])+'" value="'+esc(field[2])+'"></div>';
+    const control=Array.isArray(field[3])
+      ? '<select id="desktopLiveForm_'+esc(field[1])+'">'+field[3].map(function(option){return '<option value="'+esc(option[0])+'" '+(option[0]===field[2]?'selected':'')+'>'+esc(option[1])+'</option>';}).join('')+'</select>'
+      : '<input id="desktopLiveForm_'+esc(field[1])+'" value="'+esc(field[2])+'">';
+    return '<div class="desktop-field" style="margin:10px 0"><label>'+esc(field[0])+'</label>'+control+'</div>';
   }).join('')+'<div class="desktop-actions"><button class="btn primary" id="desktopLiveFormSave">ذخیره</button><button class="btn" id="desktopLiveFormCancel">انصراف</button></div>';
   document.getElementById('desktopLiveFormSave').onclick=async function(){
     const values={};fields.forEach(function(field){values[field[1]]=document.getElementById('desktopLiveForm_'+field[1]).value.trim();});
@@ -377,7 +380,7 @@ function openDesktopExpensePayment(id,rows) {
   const expense=rows.find(function(r){return r.id===id;});if(!expense)return;
   const fields=[
     ['مبلغ تسویه کامل (تومان)','amount',expense.amount_toman],
-    ['روش پرداخت (cash/card/transfer/cheque)','method','cash'],
+    ['روش پرداخت','method','cash',[['cash','نقدی'],['card','کارت'],['transfer','حواله'],['cheque','چک']]],
     ['تاریخ پرداخت شمسی','date',new Date().toLocaleDateString('fa-IR').replace(/-/g,'/') ],
     ['سررسید چک (در صورت انتخاب cheque)','due','']
   ];
