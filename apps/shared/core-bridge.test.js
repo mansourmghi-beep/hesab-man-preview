@@ -53,7 +53,21 @@ test('bridge exposes required financial modules through one entry point', () => 
     'mapPendingStockCommand',
     'createStockCommand',
     'getProductInventory',
-    'listInventory'
+    'listInventory',
+    'normalizeSupplier',
+    'saveSupplier',
+    'archiveSupplier',
+    'listSuppliers',
+    'normalizeStoreExpense',
+    'saveStoreExpense',
+    'archiveStoreExpense',
+    'listStoreExpenses',
+    'normalizeStaff',
+    'saveStaff',
+    'archiveStaff',
+    'listStaff',
+    'prepareIndependentPayment',
+    'recordIndependentPayment'
   ]) {
     assert.equal(typeof api[name], 'function', name + '_must_be_exported');
   }
