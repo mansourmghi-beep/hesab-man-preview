@@ -415,13 +415,14 @@ async function renderDesktopStaff() {
       const list=staff.filter(function(s){return !q||[s.name,s.phone,s.role_title].some(function(v){return String(v||'').toLocaleLowerCase('fa').includes(q);});});
       document.getElementById('desktopStaffRows').innerHTML=list.length?list.map(function(s){
         const r=reportById.get(s.id)||{};
-        const actions='<button class="btn" data-staff-edit="'+esc(s.id)+'">ویرایش</button> <button class="btn" data-staff-payroll="'+esc(s.id)+'">ثبت حقوق</button> <button class="btn" data-staff-payment="'+esc(s.id)+'">ثبت پرداخت</button> <button class="btn" data-staff-personal="'+esc(s.id)+'">هزینه شخصی</button>';
+        const actions='<button class="btn" data-staff-edit="'+esc(s.id)+'">ویرایش</button> <button class="btn" data-staff-payroll="'+esc(s.id)+'">ثبت حقوق</button> <button class="btn" data-staff-payment="'+esc(s.id)+'">ثبت پرداخت</button> <button class="btn" data-staff-personal="'+esc(s.id)+'">هزینه شخصی</button> <button class="btn" data-staff-archive="'+esc(s.id)+'">بایگانی</button>';
         return '<tr><td>'+esc(s.name)+(s.is_active?'':' · غیرفعال')+'</td><td>'+esc(s.role_title||'—')+'</td><td>'+money(r.net_obligations_toman)+'</td><td>'+money(r.cleared_payments_toman)+'</td><td>'+money(r.payable_balance_toman)+'</td><td>'+money(r.pending_cheques_toman)+'</td><td>'+money(r.personal_expenses_toman)+'</td><td>'+actions+'</td></tr>';
       }).join(''):'<tr><td colspan="8">کارمندی ثبت نشده است.</td></tr>';
       document.querySelectorAll('[data-staff-edit]').forEach(function(b){b.onclick=function(){openDesktopStaffEditor(b.getAttribute('data-staff-edit'),staff);};});
       document.querySelectorAll('[data-staff-payroll]').forEach(function(b){b.onclick=function(){openDesktopStaffTransaction(b.getAttribute('data-staff-payroll'),staff);};});
       document.querySelectorAll('[data-staff-payment]').forEach(function(b){b.onclick=function(){openDesktopStaffPayment(b.getAttribute('data-staff-payment'),staff);};});
       document.querySelectorAll('[data-staff-personal]').forEach(function(b){b.onclick=function(){openDesktopStaffPersonalExpense(b.getAttribute('data-staff-personal'),staff);};});
+      document.querySelectorAll('[data-staff-archive]').forEach(function(b){b.onclick=function(){archiveDesktopStaff(b.getAttribute('data-staff-archive'));};});
     };
     document.getElementById('desktopStaffSearch').addEventListener('input',draw);
     document.getElementById('desktopAddStaff').onclick=function(){openDesktopStaffEditor(null,staff);};
@@ -541,7 +542,9 @@ function initializeDesktopLiveApp() {
     window.openDesktopShell = function(userContext) {
       originalOpen(userContext);
       if (userContext && userContext.offline && typeof window.setDesktopAuthMessage === 'function') window.setDesktopAuthMessage('در حالت آفلاین هستید؛ تغییرات در صف محلی ذخیره می‌شوند و پس از اتصال همگام خواهند شد.');
-      renderDesktopLivePage(desktopLivePage);
+      if (userContext && navigator.onLine && core()) {
+        core().syncNow(userContext).then(function(){renderDesktopLivePage(desktopLivePage);}).catch(function(error){console.warn('Initial desktop sync deferred; local queue preserved',error);renderDesktopLivePage(desktopLivePage);});
+      } else renderDesktopLivePage(desktopLivePage);
     };
   }
   const originalClose = window.closeProduct;
