@@ -50,7 +50,7 @@ test('sync keeps a stale device edit pending as a conflict and stores both serve
   };
   const inboxId = 'inbox-conflict-1';
   const conflictId = 'conflict-1';
-  const inboxRows = [{ id: inboxId, idempotency_key: commandId, status: 'conflict', result: null }];
+  const inboxRows = [{ id: inboxId, store_id: storeId, device_id: deviceId, idempotency_key: commandId, status: 'conflict', result: null }];
   const conflictRows = [{
     id: conflictId, inbox_id: inboxId, entity_table: 'products', entity_id: productId,
     base_revision: 4, server_revision: 5, client_payload: localPayload,
