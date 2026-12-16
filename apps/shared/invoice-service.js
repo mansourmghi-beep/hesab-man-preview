@@ -173,10 +173,39 @@ export async function recordInvoicePayment(context,input,options={}) {
   return Object.freeze({paymentId:prepared.paymentId,status:'queued',result});
 }
 
+export function summarizeQueuedInvoicePayments(invoice, paymentCommandRecords = []) {
+  const invoiceId = String(invoice?.id || '');
+  let queuedClearedToman = 0;
+  let queuedChequeToman = 0;
+  let queuedPaymentCount = 0;
+  for (const record of paymentCommandRecords) {
+    const payment = record?.payload;
+    if (!record?.pendingSync || record.deleted || record.syncState === 'failed' ||
+        String(payment?.invoice_id || '') !== invoiceId) continue;
+    const amount = Number(payment.amount_toman);
+    if (!Number.isSafeInteger(amount) || amount <= 0) continue;
+    queuedPaymentCount += 1;
+    if (payment.method === 'cheque' || payment.is_cleared === false) {
+      queuedChequeToman += amount;
+    } else {
+      queuedClearedToman += amount;
+    }
+  }
+  return Object.freeze({ queuedClearedToman, queuedChequeToman, queuedPaymentCount });
+}
+
 export async function listLocalInvoices(context,{db,includeDeleted=false}={}) {
   const ctx=requiredContext(context);
-  const rows=await listLocalEntities({storeId:ctx.storeId,entityTable:'invoices',includeDeleted},{db});
-  return Object.freeze(rows.map(row=>Object.freeze({...row.payload,entityRevision:row.entityRevision,syncState:row.syncState,pendingSync:row.pendingSync,deleted:row.deleted,localMetadata:row.localMetadata||{},locallyPosted:Boolean(row.localMetadata?.locallyPosted)})));
+  const [rows,paymentCommands]=await Promise.all([
+    listLocalEntities({storeId:ctx.storeId,entityTable:'invoices',includeDeleted},{db}),
+    listLocalEntities({storeId:ctx.storeId,entityTable:'payment_commands'},{db})
+  ]);
+  return Object.freeze(rows.map(row=>Object.freeze({
+    ...row.payload,entityRevision:row.entityRevision,syncState:row.syncState,
+    pendingSync:row.pendingSync,deleted:row.deleted,localMetadata:row.localMetadata||{},
+    locallyPosted:Boolean(row.localMetadata?.locallyPosted),
+    localPaymentSummary:summarizeQueuedInvoicePayments(row.payload,paymentCommands)
+  })));
 }
 
 export async function postInvoiceDraft(context,invoiceId,options={}) {
