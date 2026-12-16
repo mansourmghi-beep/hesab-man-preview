@@ -4,6 +4,7 @@ import {
   prepareInvoiceDraft,
   prepareInvoicePaymentCommand,
   summarizeQueuedInvoicePayments,
+  summarizeInvoicePaymentBalance,
   postInvoiceDraft
 } from './invoice-service.js';
 
@@ -184,4 +185,90 @@ test('summarizes queued invoice receipts separately from pending cheques', () =>
   assert.deepEqual(summarizeQueuedInvoicePayments(invoice,records),{
     queuedClearedToman:120000,queuedChequeToman:30000,queuedPaymentCount:2
   });
+});
+
+
+test('projects confirmed and queued invoice payments without treating pending cheques as cleared', () => {
+  const invoice={id:'inv-1',total_toman:200000};
+  const result=summarizeInvoicePaymentBalance(invoice,{
+    paymentRecords:[
+      {payload:{id:'pay-card',method:'card',is_cleared:true}},
+      {payload:{id:'pay-cheque',method:'cheque',is_cleared:false}}
+    ],
+    allocationRecords:[
+      {payload:{id:'alloc-card',invoice_id:'inv-1',payment_id:'pay-card',amount_toman:100000}},
+      {payload:{id:'alloc-cheque',invoice_id:'inv-1',payment_id:'pay-cheque',amount_toman:25000}}
+    ],
+    paymentCommandRecords:[
+      {entityId:'queued-cash',pendingSync:true,syncState:'pending',payload:{id:'queued-cash',invoice_id:'inv-1',amount_toman:30000,method:'cash',is_cleared:true}},
+      {entityId:'queued-cheque',pendingSync:true,syncState:'sending',payload:{id:'queued-cheque',invoice_id:'inv-1',amount_toman:10000,method:'cheque',is_cleared:false}}
+    ]
+  });
+  assert.equal(result.confirmedClearedToman,100000);
+  assert.equal(result.queuedClearedToman,30000);
+  assert.equal(result.projectedClearedToman,130000);
+  assert.equal(result.pendingChequeToman,25000);
+  assert.equal(result.queuedChequeToman,10000);
+  assert.equal(result.confirmedRemainingToman,100000);
+  assert.equal(result.projectedRemainingToman,70000);
+});
+
+test('a full queued cash payment shows zero projected balance but leaves confirmed balance unchanged', () => {
+  const result=summarizeInvoicePaymentBalance({id:'inv-2',total_toman:50000},{
+    paymentCommandRecords:[{entityId:'pay-2',pendingSync:true,syncState:'pending',payload:{id:'pay-2',invoice_id:'inv-2',amount_toman:50000,method:'card',is_cleared:true}}]
+  });
+  assert.equal(result.confirmedRemainingToman,50000);
+  assert.equal(result.projectedRemainingToman,0);
+  assert.equal(result.confirmedClearedToman,0);
+});
+
+test('a cleared cheque only reduces the confirmed balance after its check is marked cleared', () => {
+  const result=summarizeInvoicePaymentBalance({id:'inv-3',total_toman:80000},{
+    paymentRecords:[{payload:{id:'pay-3',method:'cheque',is_cleared:false}}],
+    allocationRecords:[{payload:{id:'alloc-3',invoice_id:'inv-3',payment_id:'pay-3',amount_toman:80000}}],
+    checkRecords:[{payload:{id:'check-3',payment_id:'pay-3',status:'cleared'}}]
+  });
+  assert.equal(result.confirmedClearedToman,80000);
+  assert.equal(result.pendingChequeToman,0);
+  assert.equal(result.confirmedRemainingToman,0);
+});
+
+test('reversed canonical payments do not reduce the invoice balance', () => {
+  const result=summarizeInvoicePaymentBalance({id:'inv-4',total_toman:60000},{
+    paymentRecords:[
+      {payload:{id:'pay-4',method:'cash',is_cleared:true}},
+      {payload:{id:'rev-4',method:'cash',is_cleared:true,reversal_of_payment_id:'pay-4'}}
+    ],
+    allocationRecords:[{payload:{id:'alloc-4',invoice_id:'inv-4',payment_id:'pay-4',amount_toman:60000}}]
+  });
+  assert.equal(result.confirmedClearedToman,0);
+  assert.equal(result.confirmedRemainingToman,60000);
+});
+
+test('canonical payments take precedence over their queued command and duplicate allocations are counted once', () => {
+  const payment={id:'pay-5',method:'cash',is_cleared:true};
+  const allocation={id:'alloc-5',invoice_id:'inv-5',payment_id:'pay-5',amount_toman:40000};
+  const result=summarizeInvoicePaymentBalance({id:'inv-5',total_toman:40000},{
+    paymentRecords:[{payload:payment}],
+    allocationRecords:[{payload:allocation},{payload:allocation}],
+    paymentCommandRecords:[{entityId:'pay-5',pendingSync:true,syncState:'sending',payload:{...payment,invoice_id:'inv-5',amount_toman:40000}}]
+  });
+  assert.equal(result.confirmedClearedToman,40000);
+  assert.equal(result.queuedClearedToman,0);
+  assert.equal(result.confirmedRemainingToman,0);
+});
+
+test('acknowledged commands cover the sync acknowledgement window while deleted, failed and invalid commands are ignored', () => {
+  const result=summarizeInvoicePaymentBalance({id:'inv-6',total_toman:10000},{
+    paymentCommandRecords:[
+      {entityId:'synced',pendingSync:false,syncState:'synced',payload:{id:'synced',invoice_id:'inv-6',amount_toman:1000,method:'cash',is_cleared:true}},
+      {entityId:'deleted',pendingSync:true,deleted:true,syncState:'pending',payload:{id:'deleted',invoice_id:'inv-6',amount_toman:2000,method:'cash',is_cleared:true}},
+      {entityId:'failed',pendingSync:true,syncState:'failed',payload:{id:'failed',invoice_id:'inv-6',amount_toman:3000,method:'cash',is_cleared:true}},
+      {entityId:'bad',pendingSync:true,syncState:'pending',payload:{id:'bad',invoice_id:'inv-6',amount_toman:'not-money',method:'cash',is_cleared:true}},
+      {entityId:'zero',pendingSync:true,syncState:'pending',payload:{id:'zero',invoice_id:'inv-6',amount_toman:0,method:'cash',is_cleared:true}}
+    ]
+  });
+  assert.equal(result.confirmedClearedToman,1000);
+  assert.equal(result.queuedClearedToman,0);
+  assert.equal(result.confirmedRemainingToman,9000);
 });
