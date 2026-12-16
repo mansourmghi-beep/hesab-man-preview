@@ -29,4 +29,5 @@ jobs:
           node --check ../../apps/shared/supabase-auth.js
           node --check ../../apps/shared/supabase-client.js
           node --check ../../apps/shared/supabase-auth-bridge.js
-          node --check ../../apps/shared/sync-service.js
+          node --check ../../apps/shared/supabase-sync.js
+          node --check ../../apps/shared/offline-repository.js
