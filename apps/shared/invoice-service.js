@@ -194,17 +194,132 @@ export function summarizeQueuedInvoicePayments(invoice, paymentCommandRecords = 
   return Object.freeze({ queuedClearedToman, queuedChequeToman, queuedPaymentCount });
 }
 
+function paymentRecordPayload(record) {
+  return record?.payload && typeof record.payload === 'object' ? record.payload : record;
+}
+
+function safePaymentAmount(value) {
+  const amount=Number(value);
+  return Number.isSafeInteger(amount)&&amount>0?amount:0;
+}
+
+/**
+ * Builds a strictly local projection without changing the invoice's server status.
+ * Canonical payment allocations are authoritative; queued commands are shown
+ * separately and only cleared cash/card/transfer commands reduce the projected
+ * balance. Pending cheques never reduce the balance until a cleared check arrives.
+ */
+export function summarizeInvoicePaymentBalance(invoice, {
+  paymentCommandRecords=[],
+  paymentRecords=[],
+  allocationRecords=[],
+  checkRecords=[]
+}={}) {
+  const invoiceId=String(invoice?.id||'');
+  const total=Number(invoice?.total_toman);
+  const totalValid=Number.isSafeInteger(total)&&total>=0;
+  const payments=new Map();
+  const reversedPaymentIds=new Set();
+  const clearedCheckPaymentIds=new Set();
+
+  for(const record of paymentRecords) {
+    if(record?.deleted||record?.payload?.deleted_at)continue;
+    const payment=paymentRecordPayload(record);
+    const id=String(payment?.id||record?.entityId||'');
+    if(!id)continue;
+    payments.set(id,payment);
+    if(payment.reversal_of_payment_id)reversedPaymentIds.add(String(payment.reversal_of_payment_id));
+  }
+  for(const record of checkRecords) {
+    if(record?.deleted||record?.payload?.deleted_at)continue;
+    const check=paymentRecordPayload(record);
+    if(check?.status==='cleared'&&check.payment_id)clearedCheckPaymentIds.add(String(check.payment_id));
+  }
+
+  let confirmedClearedToman=0;
+  let pendingChequeToman=0;
+  const seenAllocations=new Set();
+  for(const record of allocationRecords) {
+    if(record?.deleted||record?.payload?.deleted_at)continue;
+    const allocation=paymentRecordPayload(record);
+    if(String(allocation?.invoice_id||'')!==invoiceId)continue;
+    const paymentId=String(allocation?.payment_id||'');
+    const payment=payments.get(paymentId);
+    if(!payment||reversedPaymentIds.has(paymentId))continue;
+    const amount=safePaymentAmount(allocation.amount_toman);
+    if(!amount)continue;
+    const allocationKey=String(allocation.id||record?.entityId||paymentId+'|'+invoiceId+'|'+amount);
+    if(seenAllocations.has(allocationKey))continue;
+    seenAllocations.add(allocationKey);
+    if(payment.is_cleared===true||clearedCheckPaymentIds.has(paymentId))confirmedClearedToman+=amount;
+    else if(payment.method==='cheque')pendingChequeToman+=amount;
+  }
+
+  let queuedClearedToman=0;
+  let queuedChequeToman=0;
+  let confirmedCommandFallbackToman=0;
+  let queuedPaymentCount=0;
+  let confirmedPaymentCount=0;
+  const seenCommands=new Set();
+  for(const record of paymentCommandRecords) {
+    const payment=paymentRecordPayload(record);
+    if(!payment||String(payment.invoice_id||'')!==invoiceId||record?.deleted||payment.deleted_at)continue;
+    const paymentId=String(payment.id||record.entityId||'');
+    if(!paymentId||seenCommands.has(paymentId)||payments.has(paymentId))continue;
+    seenCommands.add(paymentId);
+    const amount=safePaymentAmount(payment.amount_toman);
+    if(!amount)continue;
+    const failed=['failed','rejected','conflict'].includes(record.syncState);
+    if(failed)continue;
+    const isCheque=payment.method==='cheque'||payment.is_cleared===false;
+    if(record.pendingSync) {
+      if(!['pending','sending',undefined,null].includes(record.syncState))continue;
+      queuedPaymentCount+=1;
+      if(isCheque)queuedChequeToman+=amount;
+      else if(payment.is_cleared!==false)queuedClearedToman+=amount;
+    } else {
+      // Acknowledged payment commands are server-applied. This fallback covers
+      // the short interval before the canonical payment/allocation changes arrive.
+      confirmedPaymentCount+=1;
+      if(isCheque)pendingChequeToman+=amount;
+      else if(payment.is_cleared!==false)confirmedCommandFallbackToman+=amount;
+    }
+  }
+
+  confirmedClearedToman+=confirmedCommandFallbackToman;
+  const projectedClearedToman=confirmedClearedToman+queuedClearedToman;
+  return Object.freeze({
+    totalToman:totalValid?total:null,
+    confirmedClearedToman,
+    queuedClearedToman,
+    projectedClearedToman,
+    pendingChequeToman,
+    queuedChequeToman,
+    confirmedRemainingToman:totalValid?Math.max(0,total-confirmedClearedToman):null,
+    projectedRemainingToman:totalValid?Math.max(0,total-projectedClearedToman):null,
+    queuedPaymentCount,
+    confirmedPaymentCount
+  });
+}
+
 export async function listLocalInvoices(context,{db,includeDeleted=false}={}) {
   const ctx=requiredContext(context);
-  const [rows,paymentCommands]=await Promise.all([
+  const [rows,paymentCommands,payments,allocations,checks]=await Promise.all([
     listLocalEntities({storeId:ctx.storeId,entityTable:'invoices',includeDeleted},{db}),
-    listLocalEntities({storeId:ctx.storeId,entityTable:'payment_commands'},{db})
+    listLocalEntities({storeId:ctx.storeId,entityTable:'payment_commands'},{db}),
+    listLocalEntities({storeId:ctx.storeId,entityTable:'payments'},{db}),
+    listLocalEntities({storeId:ctx.storeId,entityTable:'payment_allocations'},{db}),
+    listLocalEntities({storeId:ctx.storeId,entityTable:'checks'},{db})
   ]);
   return Object.freeze(rows.map(row=>Object.freeze({
     ...row.payload,entityRevision:row.entityRevision,syncState:row.syncState,
     pendingSync:row.pendingSync,deleted:row.deleted,localMetadata:row.localMetadata||{},
     locallyPosted:Boolean(row.localMetadata?.locallyPosted),
-    localPaymentSummary:summarizeQueuedInvoicePayments(row.payload,paymentCommands)
+    localPaymentSummary:summarizeQueuedInvoicePayments(row.payload,paymentCommands),
+    localPaymentBalance:summarizeInvoicePaymentBalance(row.payload,{
+      paymentCommandRecords:paymentCommands,paymentRecords:payments,
+      allocationRecords:allocations,checkRecords:checks
+    })
   })));
 }
 
