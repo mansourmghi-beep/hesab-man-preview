@@ -367,3 +367,18 @@ test('shared invoice service keeps header discounts separate from line discounts
   assert.match(service, /purchase_return/);
   assert.match(service, /original_invoice_id/);
 });
+
+
+test('desktop invoice forms provide separate register and print actions with purchase PIN protection', async () => {
+  const controllerPath = fileURLToPath(new URL('../desktop/app.js', import.meta.url));
+  const controller = await read(controllerPath);
+  assert.match(controller, /async function renderDesktopInvoicePage/);
+  assert.match(controller, /async function saveDesktopInvoice/);
+  assert.match(controller, /function printDesktopInvoice/);
+  assert.match(controller, /ثبت فاکتور/);
+  assert.match(controller, /ثبت و چاپ فاکتور/);
+  assert.match(controller, /hesab-man-privacy-pin-v2-hash/);
+  assert.match(controller, /PBKDF2/);
+  assert.match(controller, /desktopPurchasePricesUnlocked/);
+  assert.match(controller, /value="cheque"/);
+});
