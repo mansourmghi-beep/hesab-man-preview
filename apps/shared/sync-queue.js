@@ -7,7 +7,7 @@
  */
 
 export const SYNC_DB_NAME = 'HesabManCoreStagingDB';
-export const SYNC_DB_VERSION = 1;
+export const SYNC_DB_VERSION = 2;
 
 const OPERATIONS = new Set(['create', 'update', 'cancel', 'reverse']);
 const COMMAND_STATES = new Set(['pending', 'sending', 'acknowledged', 'conflict', 'failed']);
