@@ -6,7 +6,21 @@ const ASSETS = [
   '../../apple-touch-icon.png',
   '../../icon.svg',
   '../../icon-192.png',
-  '../../icon-512.png'
+  '../../icon-512.png',
+  '../shared/core-bridge.js',
+  '../shared/legacy-adapter.js',
+  '../../packages/accounting-core/index.js',
+  '../../packages/accounting-core/money.js',
+  '../../packages/accounting-core/dates.js',
+  '../../packages/accounting-core/discounts.js',
+  '../../packages/accounting-core/invoices.js',
+  '../../packages/accounting-core/payments.js',
+  '../../packages/accounting-core/inventory.js',
+  '../../packages/accounting-core/returns.js',
+  '../../packages/accounting-core/suppliers.js',
+  '../../packages/accounting-core/expenses.js',
+  '../../packages/accounting-core/staff.js',
+  '../../packages/accounting-core/reports.js'
 ];
 
 self.addEventListener('install', (event) => {
