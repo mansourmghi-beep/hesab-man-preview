@@ -108,7 +108,7 @@ test('legacy adapter rejects cheque on retail sale', () => {
 
 test('legacy settlement excludes reversed receipts and normalizes returned checks', () => {
   const result=calculateLegacyPaymentStatus({
-    invoice:{id:21,type:'sale',total:10000,paidAmount:0},
+    invoice:{id:21,type:'purchase',total:10000,paidAmount:0},
     paymentDocuments:[
       {id:21,invoiceId:21,method:'cash',amount:4000,status:'reversed'},
       {id:22,invoiceId:21,method:'card',amount:3000,status:'paid'},
