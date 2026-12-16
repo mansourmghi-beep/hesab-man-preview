@@ -1979,22 +1979,22 @@
         const reportById=new Map(report.map(row=>[row.staff_id,row]));
         host.innerHTML=cloudStaffRows.length?cloudStaffRows.map(staff=>{
           const r=reportById.get(staff.id)||{};
-          return \`<div class="card mb-2"><div class="flex" style="justify-content:space-between;align-items:center"><b>\${escapeCategoryHtml(staff.name)}</b><span class="badge \${staff.is_active?'badge-green':'badge-yellow'}">\${staff.is_active?'فعال':'غیرفعال'}</span></div>
-            <div class="text-muted text-sm">\${escapeCategoryHtml(staff.role_title||'بدون سمت')} · \${escapeCategoryHtml(staff.phone||'بدون تلفن')}</div>
+          return `<div class="card mb-2"><div class="flex" style="justify-content:space-between;align-items:center"><b>${escapeCategoryHtml(staff.name)}</b><span class="badge ${staff.is_active?'badge-green':'badge-yellow'}">${staff.is_active?'فعال':'غیرفعال'}</span></div>
+            <div class="text-muted text-sm">${escapeCategoryHtml(staff.role_title||'بدون سمت')} · ${escapeCategoryHtml(staff.phone||'بدون تلفن')}</div>
             <div class="stats mt-2">
-              <div class="stat-card"><div class="num">\${formatMoney(r.net_obligations_toman||0)}</div><div class="label">تعهد خالص حقوق</div></div>
-              <div class="stat-card"><div class="num">\${formatMoney(r.cleared_payments_toman||0)}</div><div class="label">پرداخت قطعی</div></div>
-              <div class="stat-card"><div class="num">\${formatMoney(r.payable_balance_toman||0)}</div><div class="label">مانده طلب</div></div>
-              <div class="stat-card"><div class="num">\${formatMoney(r.pending_cheques_toman||0)}</div><div class="label">چک در انتظار وصول</div></div>
-              <div class="stat-card"><div class="num">\${formatMoney(r.personal_expenses_toman||0)}</div><div class="label">هزینه شخصی (اطلاعاتی)</div></div>
+              <div class="stat-card"><div class="num">${formatMoney(r.net_obligations_toman||0)}</div><div class="label">تعهد خالص حقوق</div></div>
+              <div class="stat-card"><div class="num">${formatMoney(r.cleared_payments_toman||0)}</div><div class="label">پرداخت قطعی</div></div>
+              <div class="stat-card"><div class="num">${formatMoney(r.payable_balance_toman||0)}</div><div class="label">مانده طلب</div></div>
+              <div class="stat-card"><div class="num">${formatMoney(r.pending_cheques_toman||0)}</div><div class="label">چک در انتظار وصول</div></div>
+              <div class="stat-card"><div class="num">${formatMoney(r.personal_expenses_toman||0)}</div><div class="label">هزینه شخصی (اطلاعاتی)</div></div>
             </div>
             <div class="flex mt-2" style="flex-wrap:wrap">
-              <button class="btn btn-primary btn-sm" onclick="openCloudStaffTransactionModal('\${staff.id}')">ثبت حقوق</button>
-              <button class="btn btn-outline btn-sm" onclick="openCloudStaffPaymentModal('\${staff.id}')">ثبت پرداخت</button>
-              <button class="btn btn-outline btn-sm" onclick="openCloudStaffPersonalExpenseModal('\${staff.id}')">هزینه شخصی</button>
-              <button class="btn btn-outline btn-sm" onclick="openCloudStaffEditor('\${staff.id}')">ویرایش</button>
-              <button class="btn btn-outline btn-sm" onclick="archiveCloudStaff('\${staff.id}')">بایگانی</button>
-            </div></div>\`;
+              <button class="btn btn-primary btn-sm" onclick="openCloudStaffTransactionModal('${staff.id}')">ثبت حقوق</button>
+              <button class="btn btn-outline btn-sm" onclick="openCloudStaffPaymentModal('${staff.id}')">ثبت پرداخت</button>
+              <button class="btn btn-outline btn-sm" onclick="openCloudStaffPersonalExpenseModal('${staff.id}')">هزینه شخصی</button>
+              <button class="btn btn-outline btn-sm" onclick="openCloudStaffEditor('${staff.id}')">ویرایش</button>
+              <button class="btn btn-outline btn-sm" onclick="archiveCloudStaff('${staff.id}')">بایگانی</button>
+            </div></div>`;
         }).join(''):'<div class="empty-state">هنوز کارمندی ثبت نشده است.</div>';
         host.insertAdjacentHTML('beforeend','<details class="card mt-3"><summary>سوابق قدیمی محلی (قبل از اتصال آنلاین)</summary><div id="legacyStaffList" class="mt-2"></div></details>');
         renderLegacyStaffNotes();
@@ -2006,15 +2006,15 @@
       return new Date(parsed.iso+'T12:00:00.000Z').toISOString();
     }
     function staffSelectOptions(selectedId=''){
-      return cloudStaffRows.map(s=>\`<option value="\${s.id}" \${String(s.id)===String(selectedId)?'selected':''}>\${escapeCategoryHtml(s.name)}</option>\`).join('');
+      return cloudStaffRows.map(s=>`<option value="${s.id}" ${String(s.id)===String(selectedId)?'selected':''}>${escapeCategoryHtml(s.name)}</option>`).join('');
     }
     function openCloudStaffEditor(id=null){
       const old=id?cloudStaffRows.find(s=>s.id===id):null;
-      showModal(\`<h3>\${old?'ویرایش مشخصات کارمند':'افزودن کارمند'}</h3>
-        <div class="form-row"><label>نام و نام خانوادگی</label><input id="cloud-staff-name" value="\${escapeCategoryHtml(old?.name||'')}"></div>
-        <div class="form-row"><label>شماره تماس</label><input id="cloud-staff-phone" value="\${escapeCategoryHtml(old?.phone||'')}"></div>
-        <div class="form-row"><label>سمت</label><input id="cloud-staff-role" value="\${escapeCategoryHtml(old?.role_title||'')}"></div>
-        <div class="flex"><button class="btn btn-primary flex-1" onclick="saveCloudStaff('\${id||''}')">ذخیره</button><button class="btn btn-outline" onclick="closeModal()">انصراف</button></div>\`);
+      showModal(`<h3>${old?'ویرایش مشخصات کارمند':'افزودن کارمند'}</h3>
+        <div class="form-row"><label>نام و نام خانوادگی</label><input id="cloud-staff-name" value="${escapeCategoryHtml(old?.name||'')}"></div>
+        <div class="form-row"><label>شماره تماس</label><input id="cloud-staff-phone" value="${escapeCategoryHtml(old?.phone||'')}"></div>
+        <div class="form-row"><label>سمت</label><input id="cloud-staff-role" value="${escapeCategoryHtml(old?.role_title||'')}"></div>
+        <div class="flex"><button class="btn btn-primary flex-1" onclick="saveCloudStaff('${id||''}')">ذخیره</button><button class="btn btn-outline" onclick="closeModal()">انصراف</button></div>`);
     }
     async function saveCloudStaff(id=''){
       const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
@@ -2027,13 +2027,13 @@
     function openCloudStaffTransactionModal(staffId=''){
       if(!['owner','admin','manager'].includes(globalThis.HesabManContext?.role))return toast('ثبت حقوق فقط برای مدیر یا مالک مجاز است.');
       if(!cloudStaffRows.length)return toast('ابتدا یک کارمند ثبت کنید.');
-      showModal(\`<h3>ثبت تعهد حقوق و مزایا</h3>
-        <div class="form-row"><label>کارمند</label><select id="cloud-staff-tx-person">\${staffSelectOptions(staffId)}</select></div>
+      showModal(`<h3>ثبت تعهد حقوق و مزایا</h3>
+        <div class="form-row"><label>کارمند</label><select id="cloud-staff-tx-person">${staffSelectOptions(staffId)}</select></div>
         <div class="form-row"><label>نوع</label><select id="cloud-staff-tx-type"><option value="salary">حقوق</option><option value="commission">پورسانت</option><option value="bonus">پاداش</option><option value="benefit">مزایا</option><option value="deduction">کسورات</option></select></div>
         <div class="form-row"><label>مبلغ (تومان)</label><input id="cloud-staff-tx-amount" type="number" min="1"></div>
-        <div class="form-row"><label>تاریخ شمسی</label><input id="cloud-staff-tx-date" value="\${jalaliToday()}" placeholder="۱۴۰۵/۰۹/۲۵"></div>
+        <div class="form-row"><label>تاریخ شمسی</label><input id="cloud-staff-tx-date" value="${jalaliToday()}" placeholder="۱۴۰۵/۰۹/۲۵"></div>
         <div class="form-row"><label>توضیحات</label><input id="cloud-staff-tx-note"></div>
-        <div class="flex"><button class="btn btn-primary flex-1" onclick="saveCloudStaffTransaction()">ثبت تعهد</button><button class="btn btn-outline" onclick="closeModal()">انصراف</button></div>\`);
+        <div class="flex"><button class="btn btn-primary flex-1" onclick="saveCloudStaffTransaction()">ثبت تعهد</button><button class="btn btn-outline" onclick="closeModal()">انصراف</button></div>`);
     }
     async function saveCloudStaffTransaction(){
       const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
@@ -2045,15 +2045,15 @@
     }
     function openCloudStaffPaymentModal(staffId=''){
       if(!cloudStaffRows.length)return toast('ابتدا یک کارمند ثبت کنید.');
-      showModal(\`<h3>ثبت پرداخت واقعی به کارمند</h3>
-        <div class="form-row"><label>کارمند</label><select id="cloud-staff-pay-person">\${staffSelectOptions(staffId)}</select></div>
+      showModal(`<h3>ثبت پرداخت واقعی به کارمند</h3>
+        <div class="form-row"><label>کارمند</label><select id="cloud-staff-pay-person">${staffSelectOptions(staffId)}</select></div>
         <div class="form-row"><label>مبلغ پرداختی (تومان)</label><input id="cloud-staff-pay-amount" type="number" min="1"></div>
         <div class="form-row"><label>روش پرداخت</label><select id="cloud-staff-pay-method"><option value="cash">نقدی</option><option value="card">کارت</option><option value="transfer">حواله</option><option value="cheque">چک</option><option value="other">سایر</option></select></div>
-        <div class="form-row"><label>تاریخ پرداخت شمسی</label><input id="cloud-staff-pay-date" value="\${jalaliToday()}"></div>
+        <div class="form-row"><label>تاریخ پرداخت شمسی</label><input id="cloud-staff-pay-date" value="${jalaliToday()}"></div>
         <div class="form-row"><label>سررسید چک (اگر چک است)</label><input id="cloud-staff-pay-due" placeholder="۱۴۰۵/۱۰/۰۵"></div>
         <div class="form-row"><label>شماره چک / مرجع</label><input id="cloud-staff-pay-ref"></div>
         <div class="form-row"><label>توضیحات</label><input id="cloud-staff-pay-note"></div>
-        <div class="flex"><button class="btn btn-primary flex-1" onclick="saveCloudStaffPayment()">ثبت پرداخت</button><button class="btn btn-outline" onclick="closeModal()">انصراف</button></div>\`);
+        <div class="flex"><button class="btn btn-primary flex-1" onclick="saveCloudStaffPayment()">ثبت پرداخت</button><button class="btn btn-outline" onclick="closeModal()">انصراف</button></div>`);
     }
     async function saveCloudStaffPayment(){
       const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
@@ -2069,13 +2069,13 @@
     function openCloudStaffPersonalExpenseModal(staffId=''){
       if(!['owner','admin','manager'].includes(globalThis.HesabManContext?.role))return toast('ثبت هزینه شخصی فقط برای مدیر یا مالک مجاز است.');
       if(!cloudStaffRows.length)return toast('ابتدا یک کارمند ثبت کنید.');
-      showModal(\`<h3>ثبت هزینه شخصی کارمند (اطلاعاتی)</h3>
-        <div class="form-row"><label>کارمند</label><select id="cloud-staff-personal-person">\${staffSelectOptions(staffId)}</select></div>
+      showModal(`<h3>ثبت هزینه شخصی کارمند (اطلاعاتی)</h3>
+        <div class="form-row"><label>کارمند</label><select id="cloud-staff-personal-person">${staffSelectOptions(staffId)}</select></div>
         <div class="form-row"><label>عنوان</label><input id="cloud-staff-personal-title"></div>
         <div class="form-row"><label>مبلغ (تومان)</label><input id="cloud-staff-personal-amount" type="number" min="1"></div>
-        <div class="form-row"><label>تاریخ شمسی</label><input id="cloud-staff-personal-date" value="\${jalaliToday()}"></div>
+        <div class="form-row"><label>تاریخ شمسی</label><input id="cloud-staff-personal-date" value="${jalaliToday()}"></div>
         <div class="form-row"><label>توضیحات</label><input id="cloud-staff-personal-note"></div>
-        <div class="flex"><button class="btn btn-primary flex-1" onclick="saveCloudStaffPersonalExpense()">ثبت هزینه شخصی</button><button class="btn btn-outline" onclick="closeModal()">انصراف</button></div>\`);
+        <div class="flex"><button class="btn btn-primary flex-1" onclick="saveCloudStaffPersonalExpense()">ثبت هزینه شخصی</button><button class="btn btn-outline" onclick="closeModal()">انصراف</button></div>`);
     }
     async function saveCloudStaffPersonalExpense(){
       const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
