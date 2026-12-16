@@ -27,7 +27,9 @@ test('bridge exposes required financial modules through one entry point', () => 
     'enqueueSyncCommand',
     'acknowledgeSyncCommand',
     'getOrCreateDeviceIdentity',
-    'touchDeviceIdentity'
+    'touchDeviceIdentity',
+    'saveSyncCursor',
+    'markSyncCommandFailed'
   ]) {
     assert.equal(typeof api[name], 'function', name + '_must_be_exported');
   }
