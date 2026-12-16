@@ -46,14 +46,16 @@ export function allocateProportionally(total, weights) {
   if (!Array.isArray(weights) || weights.length === 0) throw new TypeError('weights_required');
   const normalized = weights.map(parseToman);
   if (normalized.some(weight => weight < 0)) throw new RangeError('negative_weight_not_allowed');
-  const weightSum = normalized.reduce((sum, weight) => sum + weight, 0);
-  if (!Number.isSafeInteger(weightSum) || weightSum <= 0) throw new RangeError('positive_weight_sum_required');
-  let allocated = 0;
+  const weightSum = normalized.reduce((sum, weight) => sum + BigInt(weight), 0n);
+  if (weightSum <= 0n) throw new RangeError('positive_weight_sum_required');
+  let allocated = 0n;
+  const total = BigInt(amount);
   return normalized.map((weight, index) => {
-    if (index === normalized.length - 1) return amount - allocated;
-    const share = Math.trunc((amount * weight) / weightSum);
-    if (!Number.isSafeInteger(share)) throw new RangeError('allocation_out_of_safe_integer_range');
+    if (index === normalized.length - 1) return Number(total - allocated);
+    const share = (total * BigInt(weight)) / weightSum;
     allocated += share;
-    return share;
+    const result = Number(share);
+    if (!Number.isSafeInteger(result)) throw new RangeError('allocation_out_of_safe_integer_range');
+    return result;
   });
 }
