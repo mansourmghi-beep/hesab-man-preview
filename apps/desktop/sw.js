@@ -11,6 +11,7 @@ const ASSETS = [
   '../shared/supabase-auth.js',
   '../shared/supabase-auth-bridge.js',
   '../shared/sync-queue.js',
+  '../shared/supabase-sync.js',
   '../shared/sync-service.js',
   '../shared/sync-queue.js',
   '../../packages/accounting-core/index.js',
