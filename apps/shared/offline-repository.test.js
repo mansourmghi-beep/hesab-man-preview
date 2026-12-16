@@ -78,7 +78,8 @@ test('rejects cross-store, malformed identity, unsupported entity and invalid re
 const mutationContext = {
   userId: 'c2b3c4d5-1111-4222-8333-123456789abc',
   storeId: 'a2b3c4d5-1111-4222-8333-123456789abc',
-  deviceId: 'b2b3c4d5-1111-4222-8333-123456789abc'
+  deviceId: 'b2b3c4d5-1111-4222-8333-123456789abc',
+  role: 'owner'
 };
 const localEntityId = 'd2b3c4d5-1111-4222-8333-123456789abc';
 const localCommandId = '4a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10';
