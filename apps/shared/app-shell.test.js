@@ -188,3 +188,12 @@ test('mobile auth screen does not claim cloud data sync is already active', asyn
   assert.match(mobile, /همگام‌سازی اطلاعات در مرحله اتصال لایه داده فعال می‌شود/);
   assert.doesNotMatch(mobile, /اطلاعات فروشگاه مشترک باشد/);
 });
+
+
+test('offline caches include the canonical sync queue, engine and local mirror', async () => {
+  const [mobileSw, desktopSw] = await Promise.all([read(mobileSwPath), read(desktopSwPath)]);
+  for (const asset of ['sync-queue.js', 'supabase-sync.js', 'offline-repository.js']) {
+    assert.ok(mobileSw.includes(asset), 'mobile cache missing ' + asset);
+    assert.ok(desktopSw.includes(asset), 'desktop cache missing ' + asset);
+  }
+});
