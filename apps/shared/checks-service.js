@@ -46,7 +46,7 @@ export async function listChecks(context,{db,includeDeleted=false}={}) {
  */
 export async function transitionCheckStatus(context,{
   checkId,newStatus,clearedAt=null
-}={}, {supabase}={}) {
+}={}, {supabase,db}={}) {
   storeId(context);
   if(!MANAGER_ROLES.has(context?.role))throw new Error('manager_role_required');
   const id=requiredText(checkId,'check_id');
