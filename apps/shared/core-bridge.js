@@ -1,0 +1,20 @@
+/**
+ * Browser bridge for the shared accounting core.
+ *
+ * The business modules remain pure ES modules. This thin adapter exposes
+ * the same immutable API to the existing mobile page's classic inline
+ * handlers and to the independent desktop UI.
+ */
+import * as AccountingCore from '../../packages/accounting-core/index.js';
+
+const api = Object.freeze({ ...AccountingCore });
+globalThis.HesabManCore = api;
+
+if (typeof document !== 'undefined') {
+  document.dispatchEvent(new CustomEvent('hesabman:core-ready', {
+    detail: Object.freeze({ version: api.ACCOUNTING_CORE_VERSION })
+  }));
+}
+
+export { api as HesabManCore };
+export default api;
