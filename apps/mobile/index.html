@@ -2819,11 +2819,77 @@
       if(activeReportTab==='balance') renderStoreBalance('day');
     }
 
-    function renderPayments() {
-      const el=document.getElementById('paymentsList'), q=(document.getElementById('paymentSearch')?.value||'').trim().toLowerCase();
+    async function renderPayments() {
+      const el=document.getElementById('paymentsList');
+      if(!el)return;
+      const q=(document.getElementById('paymentSearch')?.value||'').trim().toLowerCase();
+      const core=globalThis.HesabManCore,ctx=globalThis.HesabManContext;
+      const manager=['owner','admin','manager'].includes(ctx?.role);
+      let paymentById=new Map(),reversedIds=new Set(),pendingIds=new Set(),checksByPayment=new Map();
+      if(core&&ctx){
+        try{
+          const [rows,commands,cloudChecks]=await Promise.all([
+            core.listLocalEntities({storeId:ctx.storeId,entityTable:'payments'}),
+            core.listPaymentReversalCommands({storeId:ctx.storeId,statuses:['pending','sending']}),
+            core.listChecks(ctx)
+          ]);
+          for(const row of rows){if(!row.deleted){const payment=row.payload;paymentById.set(String(payment.id),payment);if(payment.reversal_of_payment_id)reversedIds.add(String(payment.reversal_of_payment_id));}}
+          for(const command of commands)pendingIds.add(String(command.paymentId));
+          for(const check of cloudChecks)checksByPayment.set(String(check.payment_id),check);
+        }catch(error){console.warn('Payment reversal status unavailable',error);}
+      }
       let docs=[...paymentDocuments].sort((a,b)=>(b.date||0)-(a.date||0));
       if(q) docs=docs.filter(d=>String(d.invoiceId).includes(q)||(d.partyName||'').toLowerCase().includes(q)||paymentMethodLabel(d.method).toLowerCase().includes(q)||(d.checkNum||'').toLowerCase().includes(q));
-      el.innerHTML=docs.length?docs.map(d=>`<div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><b>${d.kind==='partyPayment'?(d.direction==='receive'?'دریافت مستقل':'پرداخت مستقل'):(d.invoiceType==='sale'?'دریافت':'پرداخت')}</b><b>${formatMoney(d.amount)}</b></div><div class="text-muted text-sm">${d.partyName||'بدون طرف‌حساب'} · ${paymentMethodLabel(d.method)} · ${d.jalaliDate||jalaliParts(d.date)}</div>${d.checkNum?`<div class="text-sm">شماره چک: ${d.checkNum} ${d.checkDue?'· سررسید: '+d.checkDue:''}</div>`:''}${d.info?`<div class="text-muted text-sm">${d.info}</div>`:''}${d.pendingSettlement?`<div class="text-sm" style="color:var(--warning)">دریافت ثبت‌شده · فاکتور هنوز تسویه نشده</div>`:''}${d.balance!==undefined?`<div class="text-sm">${d.balance>0?'بدهکار فاکتور':d.balance<0?'بستانکار':'تسویه'}: ${formatMoney(Math.abs(d.balance))}</div>`:''}${d.kind==='partyPayment'?'<div class="text-sm">سند مستقل از فاکتور</div>':`<button class="btn btn-outline btn-sm mt-2" onclick="editPayment(${d.id})">ویرایش سند</button>`}</div>`).join(''):'<div class="empty-state">سند پرداختی ثبت نشده است</div>';
+      el.innerHTML=docs.length?docs.map(d=>{
+        const cloudId=String(d.cloudId||'');
+        const cloudPayment=paymentById.get(cloudId);
+        const pending=pendingIds.has(cloudId)||Boolean(d.pendingReversalCommandId);
+        const reversed=reversedIds.has(cloudId)||Boolean(d.reversalCompleted);
+        const linkedCheck=checksByPayment.get(cloudId);
+        const eligible=manager&&cloudPayment&&cloudPayment.payment_kind!=='reversal'&&!pending&&!reversed&&
+          (cloudPayment.method==='cheque'?linkedCheck?.status==='cleared':cloudPayment.is_cleared===true);
+        const action=eligible?`<button class="btn btn-outline btn-sm mt-2" onclick="reverseMobilePayment(${d.id})">برگشت پرداخت</button>`:pending?'<div class="text-sm" style="color:var(--warning)">در صف ثبت برگشت</div>':reversed?'<div class="text-sm" style="color:var(--muted)">برگشت‌شده</div>':'';
+        const edit=d.kind==='partyPayment'||cloudId?'':`<button class="btn btn-outline btn-sm mt-2" onclick="editPayment(${d.id})">ویرایش سند</button>`;
+        return `<div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><b>${d.kind==='partyPayment'?(d.direction==='receive'?'دریافت مستقل':'پرداخت مستقل'):(d.invoiceType==='sale'?'دریافت':'پرداخت')}</b><b>${formatMoney(d.amount)}</b></div><div class="text-muted text-sm">${d.partyName||'بدون طرف‌حساب'} · ${paymentMethodLabel(d.method)} · ${d.jalaliDate||jalaliParts(d.date)}</div>${d.checkNum?`<div class="text-sm">شماره چک: ${d.checkNum} ${d.checkDue?'· سررسید: '+d.checkDue:''}</div>`:''}${d.info?`<div class="text-muted text-sm">${d.info}</div>`:''}${d.pendingSettlement?`<div class="text-sm" style="color:var(--warning)">دریافت ثبت‌شده · فاکتور هنوز تسویه نشده</div>`:''}${d.balance!==undefined?`<div class="text-sm">${d.balance>0?'بدهکار فاکتور':d.balance<0?'بستانکار':'تسویه'}: ${formatMoney(Math.abs(d.balance))}</div>`:''}${d.kind==='partyPayment'?'<div class="text-sm">سند مستقل از فاکتور</div>':''}${edit}${action}</div>`;
+      }).join(''):'<div class="empty-state">سند پرداختی ثبت نشده است</div>';
+    }
+
+    async function reverseMobilePayment(documentId) {
+      const doc=paymentDocuments.find(item=>Number(item.id)===Number(documentId));
+      if(!doc?.cloudId)return toast('سند همگام‌شده برای برگشت پیدا نشد.');
+      const reason=prompt('علت برگشت پرداخت را بنویسید (حداکثر ۵۰۰ حرف):');
+      if(reason===null)return;
+      if(!reason.trim())return toast('ثبت علت برگشت الزامی است.');
+      if(!confirm('پرداخت با یک سند معکوس ثبت می‌شود و سابقه اصلی حذف نخواهد شد. ادامه می‌دهید؟'))return;
+      const core=globalThis.HesabManCore,ctx=globalThis.HesabManContext;
+      if(!core||!ctx)return toast('سرویس حسابداری آماده نیست.');
+      try{
+        const queued=await core.reverseInvoicePayment(ctx,{paymentId:String(doc.cloudId),reason});
+        doc.pendingReversalCommandId=queued.commandId;
+        await put('paymentDocuments',doc);
+        await loadAll();
+        toast('درخواست برگشت روی همین دستگاه ذخیره شد؛ در حال تلاش برای همگام‌سازی.');
+        try{
+          const sync=await core.syncNow(ctx);
+          const result=(sync.paymentReversalResults||[]).find(item=>item.commandId===queued.commandId);
+          if(result?.status==='applied'){
+            doc.reversalCompleted=true;
+            doc.reversalPaymentId=result.result?.reversal_payment_id||null;
+            delete doc.pendingReversalCommandId;
+            await put('paymentDocuments',doc);
+            await syncInvoicesFromCloud();
+            await loadAll();
+            toast('برگشت پرداخت ثبت شد و مانده فاکتور دوباره محاسبه شد.');
+          }else{
+            toast('درخواست برگشت در صف ثبت باقی ماند؛ تا تأیید سرور، مانده قطعی تغییر نمی‌کند.');
+          }
+        }catch(syncError){
+          toast('درخواست برگشت ذخیره شد؛ پس از اتصال و همگام‌سازی ثبت نهایی انجام می‌شود.');
+        }
+        renderPayments();
+      }catch(error){
+        toast('برگشت پرداخت انجام نشد: '+error.message);
+      }
     }
     function editPayment(id) {
       const d=paymentDocuments.find(x=>x.id===id); if(!d)return;
