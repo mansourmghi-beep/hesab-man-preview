@@ -57,7 +57,7 @@ test('rejects non-JSON, undefined, non-finite and circular payload values', () =
 
 test('uses the unified accounting and sync database with a versioned schema',()=>{
   assert.equal(SYNC_DB_NAME, 'HesabManDB');
-  assert.equal(SYNC_DB_VERSION, 5);
+  assert.equal(SYNC_DB_VERSION, 6);
 });
 
 
