@@ -35,7 +35,12 @@ test('bridge exposes required financial modules through one entry point', () => 
     'applyRemoteChanges',
     'prepareRemoteChanges',
     'getLocalEntity',
-    'listLocalEntities'
+    'listLocalEntities',
+    'saveLocalEntity',
+    'markLocalEntitySynced',
+    'markLocalEntityConflict',
+    'markLocalEntityFailed',
+    'listLocalConflicts'
   ]) {
     assert.equal(typeof api[name], 'function', name + '_must_be_exported');
   }
