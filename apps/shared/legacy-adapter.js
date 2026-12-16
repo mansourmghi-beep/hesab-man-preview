@@ -5,6 +5,7 @@
  */
 import { calculateInvoice } from '../../packages/accounting-core/invoices.js';
 import { addToman, parseToman } from '../../packages/accounting-core/money.js';
+import { calculatePaymentStatus } from '../../packages/accounting-core/payments.js';
 
 function text(value, field) {
   const result = String(value ?? '').trim();
