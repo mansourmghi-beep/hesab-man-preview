@@ -94,6 +94,21 @@ test('rejects mismatched store, device, actor, payload identity and unsupported 
   assert.throws(() => toSupabaseSyncChange({ ...command, entityType: 'payments' }, context), /unsupported_sync_entity/);
 });
 
+test('maps product category mutations into the shared sync envelope', () => {
+  const categoryId='5d3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10';
+  const categoryCommand={
+    ...command,
+    commandId:'6d3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+    entityType:'product_categories',
+    entityId:categoryId,
+    payload:{id:categoryId,store_id:context.storeId,name:'لباس',sort_order:0,deleted_at:null}
+  };
+  const envelope=toSupabaseSyncChange(categoryCommand,context);
+  assert.equal(envelope.entity_table,'product_categories');
+  assert.equal(envelope.entity_id,categoryId);
+  assert.equal(envelope.payload.name,'لباس');
+});
+
 test('stock commands require their entity ID to equal the idempotency key', () => {
   const stockCommand = {
     ...command,
