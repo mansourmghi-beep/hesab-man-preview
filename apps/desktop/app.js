@@ -182,7 +182,7 @@ async function renderDesktopChecksPage() {
     const paymentMap=new Map(payments.map(function(payment){return [String(payment.id),payment];}));
     const manager=['owner','admin','manager'].includes(context().role);
     const statusLabels={pending:'در انتظار وصول',cleared:'وصول‌شده',bounced:'برگشت‌خورده',returned:'عودت‌شده',cancelled:'باطل‌شده'};
-    const rows=checks.sort(function(a,b){return String(a.due_date||'').localeCompare(String(b.due_date||''));}).map(function(check){
+    const rows=[...checks].sort(function(a,b){return String(a.due_date||'').localeCompare(String(b.due_date||''));}).map(function(check){
       const payment=paymentMap.get(String(check.payment_id));
       const allocationsForPayment=allocations.filter(function(item){return String(item.payment_id)===String(check.payment_id);});
       const invoice=invoiceMap.get(String(check.invoice_id||payment?.invoice_id||allocationsForPayment[0]?.invoice_id||''));
@@ -190,7 +190,7 @@ async function renderDesktopChecksPage() {
       const actions=check.status==='pending'&&manager
         ? '<div class="desktop-actions"><button class="btn soft" data-check-id="'+esc(check.id)+'" data-check-status="cleared">وصول شد</button><button class="btn" data-check-id="'+esc(check.id)+'" data-check-status="bounced">برگشت خورد</button><button class="btn" data-check-id="'+esc(check.id)+'" data-check-status="returned">عودت شد</button><button class="btn" data-check-id="'+esc(check.id)+'" data-check-status="cancelled">باطل شد</button></div>'
         : '—';
-      const due=check.due_date||'—';
+      const due=check.due_date&&Number.isFinite(Date.parse(check.due_date))?new Date(check.due_date+'T00:00:00Z').toLocaleDateString('fa-IR'):'—';
       const direction=check.check_direction==='received'?'دریافتی':'پرداختی';
       return '<tr><td>'+esc(direction)+'</td><td>'+esc(check.serial_number||'—')+'</td><td>'+esc(check.bank_name||'—')+'</td><td>'+esc(invoiceNumber)+'</td><td>'+money(check.amount_toman)+' تومان</td><td>'+esc(due)+'</td><td>'+esc(statusLabels[check.status]||check.status||'—')+'</td><td>'+actions+'</td></tr>';
     }).join('');
