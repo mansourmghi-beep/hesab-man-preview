@@ -394,3 +394,9 @@ test('desktop return screens use original invoice snapshots and separate refund 
   assert.match(controller, /ثبت و چاپ فاکتور/);
   assert.match(controller, /بازپرداخت یا دریافت وجه، سند جداگانه است/);
 });
+
+
+test('mobile background invoice posting refreshes legacy stock after server stock movements', async () => {
+  const mobile = await read(mobilePath);
+  assert.match(mobile, /if\(postedAny\)await syncProductsFromCloud\(\{skipNetworkSync:true\}\)/);
+});
