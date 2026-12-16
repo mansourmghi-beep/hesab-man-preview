@@ -403,6 +403,9 @@ async function syncDesktopIfOnline() {
 
 async function renderDesktopStaff() {
   const host=document.getElementById('desktopPageContent');
+  if(!['owner','admin','manager'].includes(context().role)){
+    host.innerHTML='<section class="panel">نمایش اطلاعات حقوق و دستمزد برای نقش فعلی مجاز نیست.</section>';return;
+  }
   try {
     const staff=await core().listStaff(context());
     let report=[];
