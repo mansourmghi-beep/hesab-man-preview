@@ -592,6 +592,7 @@ async function loadDesktopReturnOriginal(kind,invoiceId) {
       return ai-bi||String(a.created_at||'').localeCompare(String(b.created_at||''))||String(a.id).localeCompare(String(b.id));
     });
     if(!header||!items.length)throw new Error('original_invoice_items_not_available');
+    if(new Set(items.map(function(item){return item.product_id;})).size!==items.length)throw new Error('duplicate_product_lines_return_not_supported');
     if(items.some(function(item){return !Number.isSafeInteger(Number(item.line_total_toman))||!Number.isSafeInteger(Number(item.unit_price_toman));}))throw new Error('original_invoice_snapshots_incomplete');
     const discountShares=Number(header.discount_toman||0)>0?core().allocateProportionally(Number(header.discount_toman),items.map(function(item){return Number(item.line_total_toman);})):items.map(function(){return 0;});
     if(items.some(function(item){return item.cost_amount_toman==null;}))throw new Error('original_cost_snapshot_missing');
