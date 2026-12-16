@@ -105,15 +105,16 @@ export async function applyRemoteChanges(changes, context, { db } = {}) {
   return new Promise((resolve, reject) => {
     let tx;
     try {
-      tx = database.transaction(['local_entities'], 'readwrite');
+      tx = database.transaction(['local_entities', 'local_conflicts'], 'readwrite');
     } catch (error) {
       reject(error);
       return;
     }
-    const store = tx.objectStore('local_entities');
+    const entities = tx.objectStore('local_entities');
+    const conflictsStore = tx.objectStore('local_conflicts');
     let applied = 0;
     let ignored = 0;
-  let conflicts = 0;
+    let conflicts = 0;
     let settled = false;
 
     const fail = error => {
@@ -126,7 +127,7 @@ export async function applyRemoteChanges(changes, context, { db } = {}) {
     tx.oncomplete = () => {
       if (settled) return;
       settled = true;
-      resolve(Object.freeze({ applied, ignored }));
+      resolve(Object.freeze({ applied, ignored, conflicts }));
     };
     tx.onabort = () => {
       if (settled) return;
@@ -139,7 +140,7 @@ export async function applyRemoteChanges(changes, context, { db } = {}) {
       reject(tx.error || new Error('local_sync_transaction_failed'));
     };
 
-    const request = store.getAll();
+    const request = entities.getAll();
     request.onerror = () => fail(request.error || new Error('local_entity_list_failed'));
     request.onsuccess = () => {
       try {
@@ -150,7 +151,35 @@ export async function applyRemoteChanges(changes, context, { db } = {}) {
             ignored += 1;
             continue;
           }
-          store.put(record);
+          if (current?.pendingSync) {
+            if (current.syncState === 'conflict' &&
+                Number(current.remoteConflict?.serverRevision || 0) >= record.serverRevision) {
+              ignored += 1;
+              continue;
+            }
+            const conflict = Object.freeze({
+              conflictId: createSyncUuid(),
+              storeId: record.storeId,
+              entityTable: record.entityTable,
+              entityId: record.entityId,
+              baseRevision: current.serverRevision,
+              serverRevision: record.serverRevision,
+              localPayload: safeClone(current.payload),
+              remotePayload: safeClone(record.payload),
+              remoteOperation: record.operation,
+              createdAt: new Date().toISOString()
+            });
+            current.syncState = 'conflict';
+            current.pendingSync = true;
+            current.remoteConflict = conflict;
+            current.lastConflictAt = conflict.createdAt;
+            entities.put(current);
+            conflictsStore.add(conflict);
+            currentByKey.set(record.key, current);
+            conflicts += 1;
+            continue;
+          }
+          entities.put(record);
           currentByKey.set(record.key, record);
           applied += 1;
         }
@@ -297,180 +326,267 @@ export async function saveLocalEntity(input, { db } = {}) {
   const stableEntityId = entityTable === 'stock_commands' ? stableCommandId : entityId;
   const key = entityKey(storeId, entityTable, stableEntityId);
   const database = db || await openSyncDatabase();
-  const tx = database.transaction(['local_entities', 'sync_commands'], 'readwrite');
-  const done = new Promise((resolve, reject) => {
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error || new Error('local_save_transaction_failed'));
-    tx.onabort = () => reject(tx.error || new Error('local_save_transaction_aborted'));
-  });
-  const entities = tx.objectStore('local_entities');
-  const commands = tx.objectStore('sync_commands');
-  const request = store => new Promise((resolve, reject) => {
-    const req = store;
-    req.onsuccess = () => resolve(req.result || null);
-    req.onerror = () => reject(req.error || new Error('local_save_read_failed'));
-  });
 
-  try {
-    const currentRecord = await request(entities.get(key));
-    const plan = prepareLocalRecord({
-      ...input,
-      commandId: stableCommandId,
-      entityId: stableEntityId,
-      currentRecord
-    });
-    const existingCommand = await request(commands.get(plan.command.commandId));
-    if (existingCommand) {
-      if (commandIdentity(existingCommand) !== commandIdentity(plan.command)) {
-        throw new Error('idempotency_key_payload_mismatch');
-      }
-      await done;
-      return Object.freeze({ entity: currentRecord, command: existingCommand, duplicate: true });
+  return new Promise((resolve, reject) => {
+    let tx;
+    try {
+      tx = database.transaction(['local_entities', 'sync_commands'], 'readwrite');
+    } catch (error) {
+      reject(error);
+      return;
     }
-    entities.put(plan.entity);
-    commands.add({ ...plan.command, status: 'pending', attempts: 0 });
-    await done;
-    return Object.freeze({ ...plan, duplicate: false });
-  } catch (error) {
-    try { tx.abort(); } catch {}
-    try { await done; } catch {}
-    throw error;
-  }
+    const entities = tx.objectStore('local_entities');
+    const commands = tx.objectStore('sync_commands');
+    let result = null;
+    let settled = false;
+
+    const fail = error => {
+      if (settled) return;
+      settled = true;
+      try { tx.abort(); } catch {}
+      reject(error);
+    };
+
+    tx.oncomplete = () => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
+    tx.onabort = () => {
+      if (settled) return;
+      settled = true;
+      reject(tx.error || new Error('local_save_transaction_aborted'));
+    };
+    tx.onerror = () => {
+      if (settled) return;
+      settled = true;
+      reject(tx.error || new Error('local_save_transaction_failed'));
+    };
+
+    const currentRequest = entities.get(key);
+    currentRequest.onerror = () => fail(currentRequest.error || new Error('local_save_entity_read_failed'));
+    currentRequest.onsuccess = () => {
+      try {
+        const currentRecord = currentRequest.result || null;
+        const plan = prepareLocalRecord({
+          ...input,
+          commandId: stableCommandId,
+          entityId: stableEntityId,
+          currentRecord
+        });
+        const commandRequest = commands.get(plan.command.commandId);
+        commandRequest.onerror = () => fail(commandRequest.error || new Error('local_save_command_read_failed'));
+        commandRequest.onsuccess = () => {
+          try {
+            const existingCommand = commandRequest.result || null;
+            if (existingCommand) {
+              if (commandIdentity(existingCommand) !== commandIdentity(plan.command)) {
+                throw new Error('idempotency_key_payload_mismatch');
+              }
+              result = Object.freeze({
+                entity: currentRecord,
+                command: existingCommand,
+                duplicate: true
+              });
+              return;
+            }
+            entities.put(plan.entity);
+            commands.add({ ...plan.command, status: 'pending', attempts: 0 });
+            result = Object.freeze({ ...plan, duplicate: false });
+          } catch (error) {
+            fail(error);
+          }
+        };
+      } catch (error) {
+        fail(error);
+      }
+    };
+  });
 }
 
 export async function markLocalEntitySynced(commandId, { db } = {}) {
   const database = db || await openSyncDatabase();
-  const tx = database.transaction(['local_entities', 'sync_commands'], 'readwrite');
-  const done = new Promise((resolve, reject) => {
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error || new Error('local_sync_mark_transaction_failed'));
-    tx.onabort = () => reject(tx.error || new Error('local_sync_mark_transaction_aborted'));
+  return new Promise((resolve, reject) => {
+    const tx = database.transaction(['local_entities', 'sync_commands'], 'readwrite');
+    const commands = tx.objectStore('sync_commands');
+    const entities = tx.objectStore('local_entities');
+    let result = false;
+    let settled = false;
+    const fail = error => {
+      if (settled) return;
+      settled = true;
+      try { tx.abort(); } catch {}
+      reject(error);
+    };
+    tx.oncomplete = () => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
+    tx.onabort = () => {
+      if (settled) return;
+      settled = true;
+      reject(tx.error || new Error('local_sync_mark_transaction_aborted'));
+    };
+    tx.onerror = () => {
+      if (settled) return;
+      settled = true;
+      reject(tx.error || new Error('local_sync_mark_transaction_failed'));
+    };
+
+    const commandRequest = commands.get(commandId);
+    commandRequest.onerror = () => fail(commandRequest.error || new Error('local_sync_command_read_failed'));
+    commandRequest.onsuccess = () => {
+      const command = commandRequest.result;
+      if (!command) return fail(new Error('sync_command_not_found'));
+      const key = entityKey(command.storeId, command.entityType, command.entityId);
+      const entityRequest = entities.get(key);
+      entityRequest.onerror = () => fail(entityRequest.error || new Error('local_sync_entity_read_failed'));
+      entityRequest.onsuccess = () => {
+        const entity = entityRequest.result;
+        if (!entity) {
+          result = false;
+          return;
+        }
+        const allRequest = commands.getAll();
+        allRequest.onerror = () => fail(allRequest.error || new Error('local_sync_queue_read_failed'));
+        allRequest.onsuccess = () => {
+          const hasOtherPending = (allRequest.result || []).some(item =>
+            item.commandId !== commandId &&
+            item.storeId === command.storeId &&
+            item.entityType === command.entityType &&
+            item.entityId === command.entityId &&
+            ['pending', 'sending'].includes(item.status)
+          );
+          if (!hasOtherPending) {
+            entity.pendingSync = false;
+            entity.syncState = 'synced';
+            entity.serverRevision = Math.max(
+              Number(entity.serverRevision || 0),
+              Number(entity.entityRevision || 0)
+            );
+            entity.lastSyncedAt = new Date().toISOString();
+            entities.put(entity);
+            result = true;
+          }
+        };
+      };
+    };
   });
-  const commands = tx.objectStore('sync_commands');
-  const entities = tx.objectStore('local_entities');
-  const command = await new Promise((resolve, reject) => {
-    const request = commands.get(commandId);
-    request.onsuccess = () => resolve(request.result || null);
-    request.onerror = () => reject(request.error || new Error('local_sync_command_read_failed'));
-  });
-  if (!command) {
-    try { tx.abort(); } catch {}
-    try { await done; } catch {}
-    throw new Error('sync_command_not_found');
-  }
-  const key = entityKey(command.storeId, command.entityType, command.entityId);
-  const entity = await new Promise((resolve, reject) => {
-    const request = entities.get(key);
-    request.onsuccess = () => resolve(request.result || null);
-    request.onerror = () => reject(request.error || new Error('local_sync_entity_read_failed'));
-  });
-  if (!entity) {
-    await done;
-    return false;
-  }
-  const allCommands = await new Promise((resolve, reject) => {
-    const request = commands.getAll();
-    request.onsuccess = () => resolve(request.result || []);
-    request.onerror = () => reject(request.error || new Error('local_sync_queue_read_failed'));
-  });
-  const hasOtherPending = allCommands.some(item =>
-    item.commandId !== commandId &&
-    item.storeId === command.storeId &&
-    item.entityType === command.entityType &&
-    item.entityId === command.entityId &&
-    ['pending', 'sending'].includes(item.status)
-  );
-  if (!hasOtherPending) {
-    entity.pendingSync = false;
-    entity.syncState = 'synced';
-    entity.lastSyncedAt = new Date().toISOString();
-    entities.put(entity);
-  }
-  await done;
-  return !hasOtherPending;
 }
 
 export async function markLocalEntityConflict(commandId, conflict, { db } = {}) {
   const database = db || await openSyncDatabase();
-  const tx = database.transaction(['local_entities', 'sync_commands', 'local_conflicts'], 'readwrite');
-  const done = new Promise((resolve, reject) => {
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error || new Error('local_conflict_mark_transaction_failed'));
-    tx.onabort = () => reject(tx.error || new Error('local_conflict_mark_transaction_aborted'));
+  return new Promise((resolve, reject) => {
+    const tx = database.transaction(['local_entities', 'sync_commands', 'local_conflicts'], 'readwrite');
+    const commands = tx.objectStore('sync_commands');
+    const entities = tx.objectStore('local_entities');
+    const conflicts = tx.objectStore('local_conflicts');
+    let result = false;
+    let settled = false;
+    const fail = error => {
+      if (settled) return;
+      settled = true;
+      try { tx.abort(); } catch {}
+      reject(error);
+    };
+    tx.oncomplete = () => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
+    tx.onabort = () => {
+      if (settled) return;
+      settled = true;
+      reject(tx.error || new Error('local_conflict_mark_transaction_aborted'));
+    };
+    tx.onerror = () => {
+      if (settled) return;
+      settled = true;
+      reject(tx.error || new Error('local_conflict_mark_transaction_failed'));
+    };
+
+    const commandRequest = commands.get(commandId);
+    commandRequest.onerror = () => fail(commandRequest.error || new Error('local_conflict_command_read_failed'));
+    commandRequest.onsuccess = () => {
+      const command = commandRequest.result;
+      if (!command) return fail(new Error('sync_command_not_found'));
+      const key = entityKey(command.storeId, command.entityType, command.entityId);
+      const entityRequest = entities.get(key);
+      entityRequest.onerror = () => fail(entityRequest.error || new Error('local_conflict_entity_read_failed'));
+      entityRequest.onsuccess = () => {
+        const entity = entityRequest.result;
+        if (!entity) return;
+        const conflictRecord = Object.freeze({
+          conflictId: conflict?.conflictId || createSyncUuid(),
+          storeId: command.storeId,
+          entityTable: command.entityType,
+          entityId: command.entityId,
+          commandId,
+          ...safeClone(conflict || {}),
+          createdAt: conflict?.createdAt || new Date().toISOString()
+        });
+        entity.syncState = 'conflict';
+        entity.pendingSync = true;
+        entity.remoteConflict = conflictRecord;
+        entity.lastConflictAt = conflictRecord.createdAt;
+        entities.put(entity);
+        conflicts.put(conflictRecord);
+        result = true;
+      };
+    };
   });
-  const command = await new Promise((resolve, reject) => {
-    const request = tx.objectStore('sync_commands').get(commandId);
-    request.onsuccess = () => resolve(request.result || null);
-    request.onerror = () => reject(request.error || new Error('local_conflict_command_read_failed'));
-  });
-  if (!command) {
-    try { tx.abort(); } catch {}
-    try { await done; } catch {}
-    throw new Error('sync_command_not_found');
-  }
-  const key = entityKey(command.storeId, command.entityType, command.entityId);
-  const entities = tx.objectStore('local_entities');
-  const entity = await new Promise((resolve, reject) => {
-    const request = entities.get(key);
-    request.onsuccess = () => resolve(request.result || null);
-    request.onerror = () => reject(request.error || new Error('local_conflict_entity_read_failed'));
-  });
-  if (entity) {
-    const conflictId = conflict?.conflictId || createSyncUuid();
-    const createdAt = new Date().toISOString();
-    entity.syncState = 'conflict';
-    entity.pendingSync = true;
-    entity.remoteConflict = safeClone(conflict);
-    entity.lastConflictAt = createdAt;
-    entities.put(entity);
-    tx.objectStore('local_conflicts').put({
-      ...safeClone(conflict || {}),
-      conflictId,
-      storeId: command.storeId,
-      entityTable: command.entityType,
-      entityId: command.entityId,
-      commandId,
-      createdAt,
-      status: 'unresolved'
-    });
-  }
-  await done;
-  return Boolean(entity);
 }
 
 export async function markLocalEntityFailed(commandId, reason, { db } = {}) {
   const database = db || await openSyncDatabase();
-  const tx = database.transaction(['local_entities', 'sync_commands'], 'readwrite');
-  const done = new Promise((resolve, reject) => {
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error || new Error('local_failure_mark_transaction_failed'));
-    tx.onabort = () => reject(tx.error || new Error('local_failure_mark_transaction_aborted'));
+  return new Promise((resolve, reject) => {
+    const tx = database.transaction(['local_entities', 'sync_commands'], 'readwrite');
+    const commands = tx.objectStore('sync_commands');
+    const entities = tx.objectStore('local_entities');
+    let result = false;
+    let settled = false;
+    const fail = error => {
+      if (settled) return;
+      settled = true;
+      try { tx.abort(); } catch {}
+      reject(error);
+    };
+    tx.oncomplete = () => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
+    tx.onabort = () => {
+      if (settled) return;
+      settled = true;
+      reject(tx.error || new Error('local_failure_mark_transaction_aborted'));
+    };
+    tx.onerror = () => {
+      if (settled) return;
+      settled = true;
+      reject(tx.error || new Error('local_failure_mark_transaction_failed'));
+    };
+
+    const commandRequest = commands.get(commandId);
+    commandRequest.onerror = () => fail(commandRequest.error || new Error('local_failure_command_read_failed'));
+    commandRequest.onsuccess = () => {
+      const command = commandRequest.result;
+      if (!command) return fail(new Error('sync_command_not_found'));
+      const key = entityKey(command.storeId, command.entityType, command.entityId);
+      const entityRequest = entities.get(key);
+      entityRequest.onerror = () => fail(entityRequest.error || new Error('local_failure_entity_read_failed'));
+      entityRequest.onsuccess = () => {
+        const entity = entityRequest.result;
+        if (!entity) return;
+        entity.syncState = 'rejected';
+        entity.pendingSync = true;
+        entity.syncError = String(reason || 'server_rejected').slice(0, 500);
+        entities.put(entity);
+        result = true;
+      };
+    };
   });
-  const command = await new Promise((resolve, reject) => {
-    const request = tx.objectStore('sync_commands').get(commandId);
-    request.onsuccess = () => resolve(request.result || null);
-    request.onerror = () => reject(request.error || new Error('local_failure_command_read_failed'));
-  });
-  if (!command) {
-    try { tx.abort(); } catch {}
-    try { await done; } catch {}
-    throw new Error('sync_command_not_found');
-  }
-  const key = entityKey(command.storeId, command.entityType, command.entityId);
-  const entities = tx.objectStore('local_entities');
-  const entity = await new Promise((resolve, reject) => {
-    const request = entities.get(key);
-    request.onsuccess = () => resolve(request.result || null);
-    request.onerror = () => reject(request.error || new Error('local_failure_entity_read_failed'));
-  });
-  if (entity) {
-    entity.syncState = 'rejected';
-    entity.pendingSync = true;
-    entity.syncError = String(reason || 'server_rejected').slice(0, 500);
-    entities.put(entity);
-  }
-  await done;
-  return Boolean(entity);
 }
 
 export async function listLocalConflicts({ storeId } = {}, { db } = {}) {
