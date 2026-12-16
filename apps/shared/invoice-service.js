@@ -49,12 +49,19 @@ export function prepareInvoiceDraft(context, input, { createId = createSyncUuid 
   const calculation=input?.calculation;
   if(!calculation||calculation.type!==kind||!Array.isArray(calculation.lines)||calculation.lines.length===0)throw new TypeError('invoice_calculation_invalid');
   const isReturn=kind==='sale_return'||kind==='purchase_return';
-  const subtotal=isReturn?calculation.total:calculation.subtotal;
-  const totalDiscount=isReturn?0:calculation.totalDiscount;
-  if(!Number.isSafeInteger(subtotal)||!Number.isSafeInteger(totalDiscount)||!Number.isSafeInteger(calculation.total)||subtotal<0||totalDiscount<0||calculation.total<0)throw new RangeError('invoice_calculation_totals_invalid');
+  const originalInvoice=input.originalInvoice||null;
+  const sourceItems=Array.isArray(input.items)?input.items:(Array.isArray(originalInvoice?.items)?originalInvoice.items:[]);
+  const subtotal=isReturn?calculation.lines.reduce((sum,line)=>{
+    const source=sourceItems[Number(line.lineIndex)];
+    if(!source)throw new TypeError('return_original_line_missing');
+    const gross=Number(line.quantity)*Number(source.unit_price_toman);
+    if(!Number.isSafeInteger(gross))throw new RangeError('return_line_gross_invalid');
+    return sum+gross;
+  },0):calculation.subtotal;
+  const headerDiscount=isReturn?0:calculation.invoiceDiscount;
+  if(!Number.isSafeInteger(subtotal)||!Number.isSafeInteger(headerDiscount)||!Number.isSafeInteger(calculation.total)||subtotal<0||headerDiscount<0||calculation.total<0)throw new RangeError('invoice_calculation_totals_invalid');
   const invoiceId=requiredUuid(input.invoiceId||createId(),'invoice_id');
   const issuedAt=requiredIso(input.issuedAt,'invoice_issued_at');
-  const originalInvoice=input.originalInvoice||null;
   const originalInvoiceId=isReturn?requiredUuid(originalInvoice?.id||input.originalInvoiceId,'original_invoice_id'):null;
   const supplierId=(kind==='purchase'||kind==='purchase_return')?(input.supplierId||originalInvoice?.supplier_id||null):null;
   const header={
@@ -65,12 +72,11 @@ export function prepareInvoiceDraft(context, input, { createId = createSyncUuid 
     counterparty_name_snapshot:(input.counterpartyName||originalInvoice?.counterparty_name_snapshot)?String(input.counterpartyName||originalInvoice.counterparty_name_snapshot).trim():null,
     counterparty_phone_snapshot:(input.counterpartyPhone||originalInvoice?.counterparty_phone_snapshot)?String(input.counterpartyPhone||originalInvoice.counterparty_phone_snapshot).trim():null,
     issued_at:issuedAt,due_at:input.dueAt?requiredIso(input.dueAt,'invoice_due_at'):null,
-    subtotal_toman:subtotal,discount_toman:totalDiscount,
+    subtotal_toman:subtotal,discount_toman:headerDiscount,
     total_toman:calculation.total,notes:input.notes?String(input.notes):null
   };
   if((kind==='purchase'||kind==='purchase_return')&&!header.supplier_id)throw new TypeError('purchase_supplier_id_required');
   if(header.supplier_id)header.supplier_id=requiredUuid(header.supplier_id,'supplier_id');
-  const sourceItems=Array.isArray(input.items)?input.items:(Array.isArray(originalInvoice?.items)?originalInvoice.items:[]);
   if(!isReturn&&sourceItems.length&&sourceItems.length!==calculation.lines.length)throw new TypeError('invoice_item_metadata_count_mismatch');
   if(isReturn&&(!originalInvoice||!Array.isArray(originalInvoice.items)||!originalInvoice.items.length))throw new TypeError('return_original_invoice_items_required');
   const itemIds=[];
@@ -84,8 +90,8 @@ export function prepareInvoiceDraft(context, input, { createId = createSyncUuid 
     itemIds.push(itemId);
     const quantity=Number(line.quantity);
     const unitPrice=isReturn?Number(source.unit_price_toman):Number(line.unitPriceSnapshot);
-    const lineTotal=isReturn?Number(line.amount):Number(line.finalAmount);
-    const lineDiscount=isReturn?Math.round(quantity*unitPrice)-lineTotal:Number(line.lineDiscount||0)+Number(line.invoiceDiscountShare||0);
+    const lineTotal=isReturn?Number(line.amount):Number(line.netBeforeInvoiceDiscount ?? (line.grossAmount-Number(line.lineDiscount||0)));
+    const lineDiscount=isReturn?Math.round(quantity*unitPrice)-lineTotal:Number(line.lineDiscount||0);
     const unitCost=isReturn?source.unit_cost_toman:(kind==='sale'?line.costPriceSnapshot:null);
     const costAmount=isReturn?Number(line.costAmount):(kind==='sale'?line.costAmountSnapshot:Number(line.finalAmount));
     const productId=requiredUuid(String(line.productId||source.product_id||''),'invoice_product_id');
