@@ -59,6 +59,7 @@ export function prepareLegacyInvoice({ type, items, invoiceDiscount = 0 } = {}) 
             costAmountSnapshot: line.costAmountSnapshot
           }
         : {
+            costPrice: parseToman(source.costPrice ?? line.unitPriceSnapshot),
             costAmountSnapshot: line.costAmountSnapshot,
             costQuantitySnapshot: line.costQuantitySnapshot
           })
