@@ -188,3 +188,16 @@ test('purchase return requires a cost snapshot and cannot remove more value than
     movements: [...opening, { type: 'purchase_return', quantity: 1, costAmount: 250 }]
   }), /exceeds_inventory_value/);
 });
+
+
+test('uses exact server cost snapshots for sale and adjustment out movements', () => {
+  const result = calculateInventoryState({
+    movements: [
+      { type: 'purchase', quantity: 10, costAmount: 1_000_000 },
+      { type: 'sale', quantity: 5, costAmount: 450_000 }
+    ]
+  });
+  assert.equal(result.quantity, 5);
+  assert.equal(result.inventoryValue, 550_000);
+  assert.equal(result.history[1].costAmount, 450_000);
+});
