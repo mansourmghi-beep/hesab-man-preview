@@ -1314,12 +1314,24 @@
       `).join('');
     }
 
-    function addToSaleCart(pid) {
+    async function addToSaleCart(pid) {
       const p = products.find(x => x.id === pid);
       if (!p) return;
       const existing = saleCart.find(c => c.productId === pid);
-      if (existing) existing.qty += 1;
-      else saleCart.push({ productId: pid, name: p.name, price: p.salePrice || 0, costPrice: p.buyPrice || 0, qty: 1 });
+      let available=Number(p.stock||0),costPrice=Number(p.buyPrice||0);
+      const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
+      if(p.cloudId&&core&&context){
+        try{
+          const state=await core.getProductInventory(context,p.cloudId);
+          available=Number(state.quantity||0);
+          if(state.averageCost===null||state.averageCost===undefined||!Number.isSafeInteger(Number(state.averageCost)))return toast('بهای تمام‌شده تاریخی این کالا مشخص نیست؛ فروش متوقف شد.');
+          costPrice=Number(state.averageCost);
+        }catch(error){return toast('دریافت بهای تمام‌شده و موجودی کالا انجام نشد: '+error.message);}
+      }
+      const nextQuantity=Number(existing?.qty||0)+1;
+      if(nextQuantity>available)return toast('موجودی کافی نیست؛ موجودی قابل فروش: '+formatMoney(available));
+      if (existing) { existing.qty += 1; existing.costPrice=costPrice; }
+      else saleCart.push({ productId: pid, name: p.name, price: p.salePrice || 0, costPrice, qty: 1 });
       updateSaleCartBar();
       toast(p.name + ' اضافه شد');
     }
@@ -1417,11 +1429,24 @@
       const requestedDiscount = Number(document.getElementById('sale-discount')?.value || 0);
       const core = globalThis.HesabManCore;
       if (!core?.prepareLegacyInvoice) return toast('هسته محاسباتی هنوز بارگذاری نشده؛ چند لحظه بعد دوباره تلاش کنید');
+      const cartSnapshot = saleCart.map(item => ({...item}));
+      for(const item of cartSnapshot){
+        const product=products.find(p=>Number(p.id)===Number(item.productId));
+        if(!product)return toast('یکی از کالاهای فاکتور پیدا نشد');
+        if(product.cloudId){
+          try{
+            const state=await core.getProductInventory(globalThis.HesabManContext,product.cloudId);
+            if(Number(state.quantity)<Number(item.qty))return toast('موجودی '+product.name+' کافی نیست');
+            if(state.averageCost===null||state.averageCost===undefined||!Number.isSafeInteger(Number(state.averageCost)))return toast('بهای تمام‌شده تاریخی '+product.name+' مشخص نیست؛ فروش متوقف شد');
+            item.costPrice=Number(state.averageCost);
+          }catch(error){return toast('بررسی موجودی کالا انجام نشد: '+error.message);}
+        }else if(Number(product.stock||0)<Number(item.qty))return toast('موجودی '+product.name+' کافی نیست');
+      }
       let calculation;
       try {
         calculation = core.prepareLegacyInvoice({
           type: 'sale',
-          items: saleCart.map(c => ({
+          items: cartSnapshot.map(c => ({
             productId: c.productId, name: c.name, price: c.price,
             costPrice: c.costPrice ?? 0, qty: c.qty
           })),
@@ -1431,7 +1456,6 @@
         console.error('Sale invoice calculation failed', error);
         return toast('اطلاعات کالاها یا تخفیف فاکتور معتبر نیست');
       }
-      const cartSnapshot = saleCart.map(item => ({...item}));
       const subtotal = calculation.subtotal;
       const discountAmount = calculation.discountAmount;
       const total = calculation.total;
