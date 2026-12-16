@@ -252,7 +252,7 @@ function commandIdentity(command) {
   });
 }
 
-function prepareLocalRecord({ context, entityTable, entityId, operation, baseRevision, payload, commandId, currentRecord, inputCommand, inputCreatedAt }) {
+function prepareLocalRecord({ context, entityTable, entityId, operation, baseRevision, payload, commandId, currentRecord, inputCommand, inputCreatedAt, localMetadata }) {
   const storeId = requiredString(context?.storeId, 'context_store_id');
   const deviceId = requiredString(context?.deviceId, 'context_device_id');
   const actorId = requiredString(context?.userId, 'context_user_id');
@@ -312,6 +312,7 @@ function prepareLocalRecord({ context, entityTable, entityId, operation, baseRev
     pendingSync: true,
     syncState: 'pending',
     payload: safeClone(payload),
+    localMetadata: safeClone(localMetadata ?? currentRecord?.localMetadata ?? {}),
     localUpdatedAt: command.createdAt
   });
   return Object.freeze({ command, entity });
@@ -421,6 +422,133 @@ export async function saveLocalEntity(input, { db } = {}) {
         fail(error);
       }
     };
+  });
+}
+
+export async function saveLocalEntityBatch(inputs, { db } = {}) {
+  if (!Array.isArray(inputs) || inputs.length === 0) throw new TypeError('local_mutations_required');
+  const preparedInputs = inputs.map(input => {
+    const storeId = requiredString(input?.context?.storeId, 'context_store_id');
+    const entityTable = requiredString(input?.entityTable, 'entity_table');
+    const commandId = input.commandId || createSyncUuid();
+    const entityId = entityTable === 'stock_commands' ? commandId : requiredString(input?.entityId, 'entity_id');
+    const command = createSyncCommand({
+      commandId,
+      storeId,
+      deviceId: requiredString(input?.context?.deviceId, 'context_device_id'),
+      actorId: requiredString(input?.context?.userId, 'context_user_id'),
+      entityType: entityTable,
+      entityId,
+      operation: input.operation,
+      baseRevision: input.baseRevision,
+      createdAt: input.createdAt,
+      schemaVersion: input.schemaVersion ?? 1,
+      payload: input.payload
+    });
+    return { input, storeId, entityTable, entityId, commandId, command, key: entityKey(storeId, entityTable, entityId) };
+  });
+  const first = preparedInputs[0];
+  for (const item of preparedInputs) {
+    if (item.storeId !== first.storeId ||
+        item.input.context.deviceId !== first.input.context.deviceId ||
+        item.input.context.userId !== first.input.context.userId) {
+      throw new Error('local_batch_context_mismatch');
+    }
+  }
+
+  const database = db || await openSyncDatabase();
+  return new Promise((resolve, reject) => {
+    let tx;
+    try {
+      tx = database.transaction(['local_entities', 'sync_commands'], 'readwrite');
+    } catch (error) {
+      reject(error);
+      return;
+    }
+    const entities = tx.objectStore('local_entities');
+    const commands = tx.objectStore('sync_commands');
+    let settled = false;
+    let entityRows = null;
+    let commandRows = null;
+    let results = null;
+
+    const fail = error => {
+      if (settled) return;
+      settled = true;
+      try { tx.abort(); } catch {}
+      reject(error);
+    };
+    tx.oncomplete = () => {
+      if (settled) return;
+      settled = true;
+      resolve(Object.freeze(results || []));
+    };
+    tx.onabort = () => {
+      if (settled) return;
+      settled = true;
+      reject(tx.error || new Error('local_batch_transaction_aborted'));
+    };
+    tx.onerror = () => {
+      if (settled) return;
+      settled = true;
+      reject(tx.error || new Error('local_batch_transaction_failed'));
+    };
+
+    const entityRequest = entities.getAll();
+    const commandRequest = commands.getAll();
+    entityRequest.onerror = () => fail(entityRequest.error || new Error('local_batch_entity_read_failed'));
+    commandRequest.onerror = () => fail(commandRequest.error || new Error('local_batch_command_read_failed'));
+
+    const planBatch = () => {
+      if (!entityRows || !commandRows || settled) return;
+      try {
+        const entityMap = new Map(entityRows.map(record => [record.key, record]));
+        const commandMap = new Map(commandRows.map(record => [record.commandId, record]));
+        const newPlans = [];
+        results = [];
+
+        for (const item of preparedInputs) {
+          const existingCommand = commandMap.get(item.commandId);
+          const currentRecord = entityMap.get(item.key) || null;
+          if (existingCommand) {
+            if (commandIdentity(existingCommand) !== commandIdentity(item.command)) {
+              throw new Error('idempotency_key_payload_mismatch');
+            }
+            if (!currentRecord) throw new Error('idempotent_command_entity_missing');
+            results.push(Object.freeze({
+              entity: currentRecord,
+              command: existingCommand,
+              duplicate: true
+            }));
+            continue;
+          }
+
+          const plan = prepareLocalRecord({
+            ...item.input,
+            commandId: item.commandId,
+            entityId: item.entityId,
+            currentRecord,
+            inputCommand: item.command,
+            localMetadata: item.input.localMetadata
+          });
+          const queuedCommand = { ...plan.command, status: 'pending', attempts: 0 };
+          entityMap.set(item.key, plan.entity);
+          commandMap.set(item.commandId, queuedCommand);
+          newPlans.push({ ...plan, queuedCommand });
+          results.push(Object.freeze({ ...plan, duplicate: false }));
+        }
+
+        for (const plan of newPlans) {
+          entities.put(plan.entity);
+          commands.add(plan.queuedCommand);
+        }
+      } catch (error) {
+        fail(error);
+      }
+    };
+
+    entityRequest.onsuccess = () => { entityRows = entityRequest.result || []; planBatch(); };
+    commandRequest.onsuccess = () => { commandRows = commandRequest.result || []; planBatch(); };
   });
 }
 
