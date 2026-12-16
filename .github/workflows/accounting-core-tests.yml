@@ -25,4 +25,4 @@ jobs:
         working-directory: packages/accounting-core
         run: |
           npm test
-          node --test ../../apps/shared/core-bridge.test.js
+          node --test ../../apps/shared/*.test.js
