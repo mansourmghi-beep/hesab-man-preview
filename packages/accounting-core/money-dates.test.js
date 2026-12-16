@@ -7,7 +7,7 @@ import {
 } from './money.js';
 import {
   compareJalaliDates, dateInPeriod, formatJalaliDate,
-  isJalaliLeapYear, jalaliMonthLength, jalaliToGregorian, parseJalaliDate
+  gregorianToJalali, isJalaliLeapYear, jalaliMonthLength, jalaliToGregorian, parseJalaliDate
 } from './dates.js';
 
 test('normalizes Persian and Arabic-Indic digits', () => {
@@ -77,4 +77,12 @@ test('compares Jalali dates as calendar dates and checks inclusive periods', () 
   assert.equal(compareJalaliDates('1403/01/01', '1403/01/01'), 0);
   assert.equal(dateInPeriod('1403/01/02', '1403/01/01', '1403/01/02'), true);
   assert.equal(dateInPeriod('1403/01/03', '1403/01/01', '1403/01/02'), false);
+});
+
+
+test('converts Gregorian payment dates to strict Jalali dates and round-trips', () => {
+  assert.equal(gregorianToJalali('2026-12-25').iso,'1405/10/04');
+  assert.equal(gregorianToJalali('2026-03-21').iso,'1405/01/01');
+  assert.equal(jalaliToGregorian(gregorianToJalali('2026-12-25').iso).iso,'2026-12-25');
+  assert.throws(()=>gregorianToJalali('2026-02-30'),/invalid_gregorian_date/);
 });
