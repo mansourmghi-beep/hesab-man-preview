@@ -33,6 +33,7 @@ export function prepareLegacyInvoice({ type, items, invoiceDiscount = 0 } = {}) 
       productName,
       quantity,
       unitPrice,
+      lineDiscount: parseToman(item.lineDiscount ?? 0),
       ...(type === 'sale' ? { costPrice: parseToman(item.costPrice ?? 0) } : {})
     };
   });
