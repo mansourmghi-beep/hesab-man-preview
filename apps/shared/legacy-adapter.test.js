@@ -104,3 +104,27 @@ test('legacy adapter rejects cheque on retail sale', () => {
     paymentDocuments: [{ invoiceId: 14, method: 'check', amount: 1_000 }]
   }), /cheque_not_allowed_for_retail_sales/);
 });
+
+
+test('legacy settlement excludes reversed receipts and normalizes returned checks', () => {
+  const result=calculateLegacyPaymentStatus({
+    invoice:{id:21,type:'sale',total:10000,paidAmount:0},
+    paymentDocuments:[
+      {id:21,invoiceId:21,method:'cash',amount:4000,status:'reversed'},
+      {id:22,invoiceId:21,method:'card',amount:3000,status:'paid'},
+      {id:23,invoiceId:21,method:'check',amount:3000,status:'returned'}
+    ]
+  });
+  assert.equal(result.clearedAmount,3000);
+  assert.equal(result.bouncedAmount,3000);
+  assert.equal(result.isSettled,false);
+});
+
+test('legacy settlement safely maps unknown historical methods without changing cleared amount', () => {
+  const result=calculateLegacyPaymentStatus({
+    invoice:{id:22,type:'purchase',total:5000,paidAmount:5000},
+    paymentDocuments:[{id:24,invoiceId:22,method:'other',amount:5000,status:'paid'}]
+  });
+  assert.equal(result.clearedAmount,5000);
+  assert.equal(result.isSettled,true);
+});
