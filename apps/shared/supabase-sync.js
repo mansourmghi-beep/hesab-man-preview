@@ -27,6 +27,7 @@ const SUPPORTED_ENTITIES = new Set([
 ]);
 const MANAGER_ROLES = new Set(['owner', 'admin', 'manager']);
 const COMMAND_ROLES = new Set(['owner', 'admin', 'manager', 'cashier']);
+const READ_ROLES = new Set([...COMMAND_ROLES, 'viewer']);
 
 function required(value, field) {
   if (typeof value !== 'string' || !value.trim()) throw new TypeError(field + '_required');
@@ -75,7 +76,7 @@ function assertContext(context) {
   required(context?.storeId, 'context_store_id');
   required(context?.deviceId, 'context_device_id');
   required(context?.userId, 'context_user_id');
-  if (!COMMAND_ROLES.has(context.role)) throw new Error('store_role_cannot_sync_commands');
+  if (!READ_ROLES.has(context.role)) throw new Error('store_role_cannot_sync');
 }
 
 async function pushBatch({ supabase, context, commands, queue, queueOptions, processInbox }) {
@@ -241,10 +242,11 @@ export async function syncWithSupabase({
   if (!Number.isInteger(maxPullPages) || maxPullPages < 1 || maxPullPages > 50) throw new RangeError('invalid_max_pull_pages');
 
   const queueOptions = db ? { db } : {};
-  const pending = await queue.listSyncCommands({
+  const localCommands = await queue.listSyncCommands({
     storeId: context.storeId,
     statuses: ['pending', 'sending']
   }, queueOptions);
+  const pending = COMMAND_ROLES.has(context.role) ? localCommands : [];
 
   const pushes = [];
   for (let offset = 0; offset < pending.length; offset += batchSize) {
@@ -270,6 +272,7 @@ export async function syncWithSupabase({
 
   return Object.freeze({
     pushedCommands: pending.length,
+    skippedLocalCommands: localCommands.length - pending.length,
     pushBatches: Object.freeze(pushes),
     pull
   });
