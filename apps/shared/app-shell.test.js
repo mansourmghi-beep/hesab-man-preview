@@ -197,3 +197,24 @@ test('offline caches include the canonical sync queue, engine and local mirror',
     assert.ok(desktopSw.includes(asset), 'desktop cache missing ' + asset);
   }
 });
+
+
+test('desktop preview uses the same Supabase sign-in and sign-up gate', async () => {
+  const desktop = await read(desktopPath);
+  assert.match(desktop, /id="desktopAuthGate"/);
+  assert.match(desktop, /id="desktopShell" hidden/);
+  assert.match(desktop, /auth\.signInWithEmail/);
+  assert.match(desktop, /auth\.signUpWithEmail/);
+  assert.match(desktop, /lockDesktopAuth/);
+  assert.match(desktop, /همگام‌سازی اطلاعات حسابداری هنوز فعال نشده است/);
+});
+
+test('all inline desktop scripts remain syntactically valid', async () => {
+  const desktop = await read(desktopPath);
+  const scripts = [...desktop.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi)];
+  const inlineScripts = scripts.filter(match => !/\\bsrc=/i.test(match[1]) && match[2].trim());
+  assert.ok(inlineScripts.length >= 2);
+  for (const script of inlineScripts) {
+    assert.doesNotThrow(() => new vm.Script(script[2]));
+  }
+});
