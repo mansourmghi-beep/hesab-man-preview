@@ -136,6 +136,7 @@ async function renderDesktopLivePage(name) {
   if (name === 'فروشنده‌ها') { await renderDesktopStaff(); return; }
   if (name === 'اسناد پرداختی') { await renderDesktopPaymentsPage(); return; }
   if (name === 'چک‌ها') { await renderDesktopChecksPage(); return; }
+  if (name === 'گزارش خرید') { await renderDesktopPurchaseReport(); return; }
   if (name === 'گزارش فروش') {
     host.innerHTML = '<section class="panel"><h3>گزارش سود فروش</h3><p class="desktop-muted">فقط فاکتورهای فروش تسویه‌شده در سود قطعی محاسبه می‌شوند.</p><div class="desktop-toolbar"><input id="desktopLiveReportFrom" placeholder="از تاریخ شمسی · ۱۴۰۵/۰۱/۰۱"><input id="desktopLiveReportTo" placeholder="تا تاریخ شمسی · ۱۴۰۵/۱۲/۲۹"><button class="btn primary" id="desktopLiveReportRun">دریافت گزارش</button></div><div id="desktopLiveReportResult"></div></section>';
     document.getElementById('desktopLiveReportRun').addEventListener('click', loadDesktopLiveSalesReport);
@@ -1007,6 +1008,38 @@ function openDesktopStaffPersonalExpense(staffId,staff) {
       await syncDesktopIfOnline();await renderDesktopStaff();
     }catch(error){notice('ثبت هزینه شخصی انجام نشد: '+error.message);}
   });
+}
+
+
+async function renderDesktopPurchaseReport() {
+  const host=document.getElementById('desktopPageContent');
+  host.innerHTML='<section class="panel"><h3>گزارش خرید و برگشت از خرید</h3><p class="desktop-muted">گزارش بر اساس فاکتورهای موجود در دفتر این دستگاه است؛ وضعیت همگام‌سازی هر سند جداگانه نمایش داده می‌شود.</p><div class="desktop-toolbar"><input id="desktopPurchaseFrom" placeholder="از تاریخ شمسی · ۱۴۰۵/۰۱/۰۱"><input id="desktopPurchaseTo" placeholder="تا تاریخ شمسی · ۱۴۰۵/۱۲/۲۹"><button class="btn primary" id="desktopPurchaseRun">دریافت گزارش</button></div><div id="desktopPurchaseReportResult"></div></section>';
+  document.getElementById('desktopPurchaseRun').onclick=loadDesktopPurchaseReport;
+  await loadDesktopPurchaseReport();
+}
+async function loadDesktopPurchaseReport() {
+  const result=document.getElementById('desktopPurchaseReportResult');
+  if(!result)return;
+  try {
+    const fromValue=document.getElementById('desktopPurchaseFrom').value.trim();
+    const toValue=document.getElementById('desktopPurchaseTo').value.trim();
+    const from=fromValue?core().jalaliToGregorian(fromValue).iso:null;
+    const to=toValue?core().jalaliToGregorian(toValue).iso:null;
+    if(from&&to&&from>to)throw new Error('تاریخ شروع نباید بعد از تاریخ پایان باشد.');
+    const invoices=await core().listLocalInvoices(context());
+    const rows=invoices.filter(function(row){
+      if(row.deleted||!['purchase','purchase_return'].includes(row.invoice_kind))return false;
+      const date=String(row.issued_at||'').slice(0,10);
+      return (!from||date>=from)&&(!to||date<=to);
+    }).sort(function(a,b){return String(b.issued_at||'').localeCompare(String(a.issued_at||''));});
+    const purchases=rows.filter(row=>row.invoice_kind==='purchase'&&['posted','partially_paid','settled'].includes(row.status));
+    const returns=rows.filter(row=>row.invoice_kind==='purchase_return'&&['posted','partially_paid','settled'].includes(row.status));
+    const sum=list=>list.reduce((total,row)=>total+Number(row.total_toman||0),0);
+    const statusLabels={draft:'پیش‌نویس',posted:'ثبت‌شده',partially_paid:'دارای مانده',settled:'تسویه‌شده'};
+    result.innerHTML='<div class="desktop-report-grid"><div class="stat"><span class="label">تعداد فاکتور خرید</span><strong>'+money(purchases.length)+'</strong></div><div class="stat"><span class="label">جمع خرید</span><strong>'+money(sum(purchases))+' تومان</strong></div><div class="stat"><span class="label">برگشت از خرید</span><strong>'+money(sum(returns))+' تومان</strong></div><div class="stat"><span class="label">خرید خالص</span><strong>'+money(sum(purchases)-sum(returns))+' تومان</strong></div></div><div class="panel" style="margin-top:16px;overflow:auto"><table class="table"><thead><tr><th>نوع سند</th><th>شماره</th><th>تأمین‌کننده</th><th>تاریخ</th><th>مبلغ (تومان)</th><th>وضعیت</th><th>همگام‌سازی</th></tr></thead><tbody>'+ (rows.length?rows.map(function(row){return '<tr><td>'+(row.invoice_kind==='purchase'?'خرید':'برگشت خرید')+'</td><td>'+esc(row.internal_number||row.external_number||'—')+'</td><td>'+esc(row.counterparty_name_snapshot||'—')+'</td><td>'+esc(row.issued_at?new Date(row.issued_at).toLocaleDateString('fa-IR'):'—')+'</td><td>'+money(row.total_toman)+'</td><td>'+esc(statusLabels[row.status]||row.status||'—')+'</td><td>'+ (row.pendingSync?'در صف ارسال':'ذخیره‌شده')+'</td></tr>';}).join(''):'<tr><td colspan="7">در این بازه فاکتور خریدی وجود ندارد.</td></tr>')+'</tbody></table></div>';
+  } catch(error) {
+    result.textContent='گزارش خرید دریافت نشد: '+error.message;
+  }
 }
 
 async function loadDesktopLiveSalesReport() {
