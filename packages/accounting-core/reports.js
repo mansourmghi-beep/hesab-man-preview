@@ -6,7 +6,7 @@
  * the settlement result calculated by the payment core.
  */
 import { addToman, parseToman } from './money.js';
-import { dateInPeriod, parseJalaliDate } from './dates.js';
+import { compareJalaliDates, dateInPeriod, parseJalaliDate } from './dates.js';
 
 const CASHFLOW_TYPES = new Set([
   'sale_receipt', 'other_income',
@@ -42,10 +42,7 @@ export function calculateCashFlow({ events = [], startDate, endDate } = {}) {
   if (usePeriod) {
     parseJalaliDate(startDate);
     parseJalaliDate(endDate);
-    if (dateInPeriod(startDate, endDate, startDate) === false) {
-      throw new RangeError('invalid_cashflow_period');
-    }
-    if (dateInPeriod(endDate, startDate, endDate) === false) {
+    if (compareJalaliDates(startDate, endDate) > 0) {
       throw new RangeError('invalid_cashflow_period');
     }
   }
@@ -207,8 +204,7 @@ export function buildPeriodReport({
 } = {}) {
   parseJalaliDate(startDate);
   parseJalaliDate(endDate);
-  if (dateInPeriod(startDate, endDate, startDate) === false ||
-      dateInPeriod(endDate, startDate, endDate) === false) {
+  if (compareJalaliDates(startDate, endDate) > 0) {
     throw new RangeError('invalid_report_period');
   }
   const cashflow = calculateCashFlow({
