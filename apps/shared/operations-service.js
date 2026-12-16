@@ -26,7 +26,7 @@ function id(value, field) {
 }
 function strictIsoDate(value, field) {
   const dateText = text(value, field, { max: 10 });
-  const match = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(dateText);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateText);
   if (!match) throw new TypeError(field + '_invalid');
   const year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
   const date = new Date(Date.UTC(year, month - 1, day));
