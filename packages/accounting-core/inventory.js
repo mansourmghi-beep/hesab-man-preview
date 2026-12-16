@@ -87,7 +87,16 @@ export function applyStockMovement(state, movement) {
     if (qty > currentQty + 1e-9) {
       throw new RangeError('insufficient_stock_for_' + movement.type);
     }
-    movementCost = issueCost(qty, currentQty, currentValue);
+    if (movement.type === 'purchase_return') {
+      // Reverse the acquisition cost from the original purchase snapshot.
+      // Do not silently substitute today's weighted average.
+      movementCost = safeValue(movement.costAmount, 'purchase_return_cost_amount');
+      if (movementCost > currentValue) {
+        throw new RangeError('purchase_return_cost_exceeds_inventory_value');
+      }
+    } else {
+      movementCost = issueCost(qty, currentQty, currentValue);
+    }
     nextQty = checkedQuantity(currentQty - qty, 'resulting_stock');
     nextValue = currentValue - movementCost;
     if (nextQty === 0) nextValue = 0;
