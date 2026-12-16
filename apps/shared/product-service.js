@@ -242,7 +242,7 @@ export async function adjustProductStock(context, productId, {
 export async function upsertLegacyProduct(context, legacyProduct, { db } = {}) {
   const legacyId = requiredText(legacyProduct?.id, 'legacy_product_id');
   const storeId = requiredText(context?.storeId, 'context_store_id');
-  const id = await getOrCreateLegacyUuid(storeId, 'products', legacyId, { db });
+  const id = legacyProduct.cloudId || await getOrCreateLegacyUuid(storeId, 'products', legacyId, { db });
   const current = await getLocalEntity({
     storeId,
     entityTable: 'products',
@@ -250,7 +250,7 @@ export async function upsertLegacyProduct(context, legacyProduct, { db } = {}) {
     includeDeleted: true
   }, { db });
   const localMetadata = {
-    legacyId,
+    legacyId: legacyProduct.legacyId ?? (legacyProduct.cloudId ? null : legacyId),
     categoryName: optionalText(legacyProduct.category ?? legacyProduct.categoryName)
   };
 
@@ -267,7 +267,21 @@ export async function upsertLegacyProduct(context, legacyProduct, { db } = {}) {
   if (current.deleted) throw new Error('legacy_product_already_archived');
   const previousStock = await getProductStock(context, id, { db });
   const fields = normalizeProductFields(legacyProduct);
-  const updated = await updateProduct(context, id, fields, { db, localMetadata });
+  const fieldsChanged = JSON.stringify(fields) !== JSON.stringify({
+    name: current.payload.name,
+    category_id: current.payload.category_id ?? null,
+    sku: current.payload.sku ?? null,
+    barcode: current.payload.barcode ?? null,
+    description: current.payload.description ?? null,
+    unit_name: current.payload.unit_name,
+    purchase_price_toman: current.payload.purchase_price_toman,
+    sale_price_toman: current.payload.sale_price_toman,
+    photo_path: current.payload.photo_path ?? null,
+    is_active: current.payload.is_active !== false
+  });
+  const updated = fieldsChanged
+    ? await updateProduct(context, id, fields, { db, localMetadata })
+    : Object.freeze({ entity: current, duplicate: true });
   const targetStock = normalizeQuantity(legacyProduct.stock ?? previousStock, 'legacy_stock');
   const delta = Math.round((targetStock - previousStock) * 1000) / 1000;
   let stockCommand = null;
