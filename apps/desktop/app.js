@@ -326,6 +326,7 @@ async function saveDesktopLiveProduct(productId) {
   if (!productId && Number(initialStock) > 0 && !buyPrice) return notice('برای موجودی افتتاحیه، بهای خرید را وارد کنید تا ارزش انبار دقیق باشد.');
   const fields = {
     name: name,
+    categoryName: document.getElementById('desktopLiveCategory').value.trim() || null,
     sku: document.getElementById('desktopLiveSku').value.trim() || null,
     barcode: document.getElementById('desktopLiveBarcode').value.trim() || null,
     description: document.getElementById('desktopLiveDescription').value.trim() || null,
