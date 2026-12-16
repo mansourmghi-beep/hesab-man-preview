@@ -80,8 +80,16 @@ docker run --rm --network host "$PG_TOOLS_IMAGE" psql "$LOCAL_DATABASE_URL" -v O
   > "${RUNNER_TEMP:-/tmp}/device-b-process.log" 2>&1 &
 PID_B=$!
 
-wait "$PID_A"
-wait "$PID_B"
+STATUS_A=0
+STATUS_B=0
+wait "$PID_A" || STATUS_A=$?
+wait "$PID_B" || STATUS_B=$?
+cat "${RUNNER_TEMP:-/tmp}/device-a-process.log"
+cat "${RUNNER_TEMP:-/tmp}/device-b-process.log"
+if [[ "$STATUS_A" -ne 0 || "$STATUS_B" -ne 0 ]]; then
+  echo "At least one concurrent inbox processor failed." >&2
+  exit 1
+fi
 
 docker run --rm --network host -v "$GITHUB_WORKSPACE/supabase/tests/local_sync_conflict_assert.sql:/tmp/assert.sql:ro" "$PG_TOOLS_IMAGE" \
   psql "$LOCAL_DATABASE_URL" -v ON_ERROR_STOP=1 -f /tmp/assert.sql
