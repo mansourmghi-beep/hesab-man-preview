@@ -211,8 +211,8 @@ test('desktop preview uses the same Supabase sign-in and sign-up gate', async ()
 
 test('all inline desktop scripts remain syntactically valid', async () => {
   const desktop = await read(desktopPath);
-  const scripts = [...desktop.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi)];
-  const inlineScripts = scripts.filter(match => !/\\bsrc=/i.test(match[1]) && match[2].trim());
+  const scripts = [...desktop.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
+  const inlineScripts = scripts.filter(match => !/\bsrc=/i.test(match[1]) && match[2].trim());
   assert.ok(inlineScripts.length >= 2);
   for (const script of inlineScripts) {
     assert.doesNotThrow(() => new vm.Script(script[2]));
