@@ -106,12 +106,13 @@ export function calculateLegacyPaymentStatus({ invoice, paymentDocuments = [] } 
     const rawMethod = doc.method === 'card2card' ? 'card'
       : (doc.method === 'check' ? 'cheque' : doc.method);
     const rawStatus=doc.status;
+    const normalizedMethod=['cash','card','transfer','cheque'].includes(rawMethod)?rawMethod:'transfer';
     const status=rawStatus==='paid'||rawStatus==='cleared'?'cleared'
       :rawStatus==='returned'||rawStatus==='bounced'?'bounced'
       :rawStatus==='reversed'||rawStatus==='cancelled'?'cancelled'
       :rawStatus==='pending'?'pending'
       :(rawStatus??(rawMethod==='cheque'?'pending':'cleared'));
-    return { id: doc.id, method: rawMethod, amount: parseToman(doc.amount), status };
+    return { id: doc.id, method: normalizedMethod, amount: parseToman(doc.amount), status };
   });
   return calculatePaymentStatus({
     type,
