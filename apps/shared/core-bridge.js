@@ -14,6 +14,7 @@ import * as OfflineRepository from './offline-repository.js';
 import * as ProductService from './product-service.js';
 import * as StockService from './stock-service.js';
 import * as OperationsService from './operations-service.js';
+import * as ReportsService from './reports-service.js';
 import { getSupabaseClient } from './supabase-client.js';
 
 async function syncNow(context = globalThis.HesabManContext, options = {}) {
@@ -39,6 +40,7 @@ const api = Object.freeze({
   ...ProductService,
   ...StockService,
   ...OperationsService,
+  ...ReportsService,
   getSupabaseClient,
   syncNow,
   prepareLegacyInvoice,
