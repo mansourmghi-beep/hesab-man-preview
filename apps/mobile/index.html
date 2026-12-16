@@ -1742,22 +1742,78 @@
     async function saveParty(id) {
       const name = document.getElementById('party-name').value.trim();
       if (!name) return toast('نام را وارد کنید');
+      const old = id ? parties.find(p => Number(p.id) === Number(id)) : null;
       const data = {
+        ...(old || {}),
         name,
         type: document.getElementById('party-type').value,
         phone: document.getElementById('party-phone').value.trim(),
         note: document.getElementById('party-note').value.trim()
       };
-      if (id) { data.id = id; await put('parties', data); }
-      else await add('parties', data);
+      if (id) {
+        data.id = id;
+        await put('parties', data);
+      } else {
+        data.id = await add('parties', data);
+        await put('parties', data);
+      }
+
+      let cloudQueued = false;
+      if (data.type === 'supplier') {
+        const core = globalThis.HesabManCore;
+        const context = globalThis.HesabManContext;
+        if (core && context) {
+          try {
+            const result = await core.saveSupplier(context, {
+              name: data.name,
+              phone: data.phone,
+              address: data.address || '',
+              notes: data.note || ''
+            }, { id: data.cloudId || undefined });
+            data.cloudId = result.entity.entityId;
+            await put('parties', data);
+            cloudQueued = true;
+            if (navigator.onLine) {
+              try {
+                await core.syncNow(context);
+                await syncOperationsFromCloud({ skipNetworkSync: true });
+              } catch (error) {
+                console.warn('Supplier sync deferred; local command preserved:', error);
+              }
+            }
+          } catch (error) {
+            console.warn('Supplier cloud queue failed:', error);
+            toast('تأمین‌کننده روی این دستگاه ذخیره شد؛ همگام‌سازی نیاز به تلاش دوباره دارد.');
+          }
+        }
+      }
       await loadAll();
       closeModal();
       renderParties();
-      toast('ذخیره شد');
+      toast(data.type === 'supplier'
+        ? (cloudQueued ? 'تأمین‌کننده ذخیره و برای همگام‌سازی ثبت شد' : 'تأمین‌کننده روی این دستگاه ذخیره شد')
+        : 'ذخیره شد');
     }
 
     async function deleteParty(id) {
       if (!confirm('حذف شود؟')) return;
+      const party = parties.find(p => Number(p.id) === Number(id));
+      if (party?.type === 'supplier' && party.cloudId) {
+        const core = globalThis.HesabManCore;
+        const context = globalThis.HesabManContext;
+        if (!core || !context) return toast('اتصال امن برنامه آماده نیست؛ تأمین‌کننده حذف نشد.');
+        try {
+          await core.archiveSupplier(context, party.cloudId);
+          if (navigator.onLine) {
+            try { await core.syncNow(context); } catch (error) {
+              console.warn('Supplier archive queued for retry:', error);
+            }
+          }
+        } catch (error) {
+          console.warn('Supplier archive failed:', error);
+          return toast('بایگانی تأمین‌کننده انجام نشد: ' + error.message);
+        }
+      }
       await remove('parties', id);
       await loadAll();
       closeModal();
@@ -2320,19 +2376,65 @@
       list.innerHTML=items.length?items.map(x=>`<div class="list-item"><div><b>${escapeCategoryHtml(x.title||'هزینه')}</b><div class="text-muted text-sm">${escapeCategoryHtml(x.category||'—')} · ${x.jalaliDate||jalaliParts(x.date)} · ${paymentMethodLabel(x.method||'cash')}</div>${x.note?`<div class="text-muted text-sm">${escapeCategoryHtml(x.note)}</div>`:''}</div><div style="text-align:left"><b>${formatMoney(x.amount)}</b><div class="flex mt-1"><button class="btn btn-outline btn-sm" onclick="editStoreExpense(${x.id})">ویرایش</button><button class="btn btn-danger btn-sm" onclick="deleteStoreExpense(${x.id})">حذف</button></div></div></div>`).join(''):'<div class="empty-state">در این بازه هزینه‌ای ثبت نشده است</div>';
     }
     function openStoreExpenseModal(id=null){
-      const old=id?storeExpenses.find(x=>x.id===id):null;
-      showModal(`<h3>${old?'ویرایش هزینه':'ثبت هزینه مغازه'}</h3><label>عنوان هزینه</label><input id="se-title" placeholder="مثلاً اجاره، برق، خرید ملزومات" value="${escapeCategoryHtml(old?.title||'')}"><label>دسته‌بندی</label><input id="se-category" placeholder="اجاره، قبض، متفرقه..." value="${escapeCategoryHtml(old?.category||'')}"><label>مبلغ</label><input id="se-amount" type="number" min="1" value="${old?.amount||''}"><label>روش پرداخت</label><select id="se-method"><option value="cash">نقدی</option><option value="card">کارت</option><option value="card2card">کارت به کارت</option><option value="transfer">حواله</option></select><label>تاریخ شمسی</label><input id="se-date" value="${old?.jalaliDate||jalaliToday()}" placeholder="۱۴۰۵/۰۹/۱۰"><label>توضیحات (اختیاری)</label><input id="se-note" value="${escapeCategoryHtml(old?.note||'')}"><div class="flex mt-2"><button class="btn btn-primary flex-1" onclick="saveStoreExpense(${id||'null'})">ذخیره</button><button class="btn btn-outline" onclick="closeModal()">انصراف</button></div>`);
+      const old=id?storeExpenses.find(x=>Number(x.id)===Number(id)):null;
+      showModal(\`<h3>\${old?'ویرایش هزینه':'ثبت هزینه مغازه'}</h3><label>عنوان هزینه</label><input id="se-title" placeholder="مثلاً اجاره، برق، خرید ملزومات" value="\${escapeCategoryHtml(old?.title||'')}"><label>دسته‌بندی</label><input id="se-category" placeholder="اجاره، قبض، متفرقه..." value="\${escapeCategoryHtml(old?.category||'')}"><label>مبلغ</label><input id="se-amount" type="number" min="1" value="\${old?.amount||''}"><label>روش پرداخت (صرفاً یادداشت؛ سند پرداخت واقعی جدا ثبت می‌شود)</label><select id="se-method"><option value="cash">نقدی</option><option value="card">کارت</option><option value="card2card">کارت به کارت</option><option value="transfer">حواله</option></select><label>تاریخ شمسی</label><input id="se-date" value="\${old?.jalaliDate||jalaliToday()}" placeholder="۱۴۰۵/۰۹/۱۰"><label>توضیحات (اختیاری)</label><input id="se-note" value="\${escapeCategoryHtml(old?.note||'')}"><div class="flex mt-2"><button class="btn btn-primary flex-1" onclick="saveStoreExpense(\${id||'null'})">ذخیره</button><button class="btn btn-outline" onclick="closeModal()">انصراف</button></div>\`);
       if(old)document.getElementById('se-method').value=old.method||'cash';
     }
     function editStoreExpense(id){openStoreExpenseModal(id);}
     async function saveStoreExpense(id){
       const title=document.getElementById('se-title').value.trim(),category=document.getElementById('se-category').value.trim(),amount=Number(document.getElementById('se-amount').value),jalaliDate=document.getElementById('se-date').value.trim(),date=parseJalaliDate(jalaliDate);
-      if(!title)return toast('عنوان هزینه را وارد کنید');if(!Number.isFinite(amount)||amount<=0)return toast('مبلغ معتبر وارد کنید');if(!date)return toast('تاریخ شمسی معتبر وارد کنید');
-      const data={title,category,amount,method:document.getElementById('se-method').value,jalaliDate,date,note:document.getElementById('se-note').value.trim()};
-      if(id){const old=storeExpenses.find(x=>x.id===id);await put('storeExpenses',{...old,...data});}else await add('storeExpenses',data);
-      await loadAll();closeModal();renderStoreBalance(activeBalancePeriod);toast('هزینه ذخیره شد');
+      if(!title)return toast('عنوان هزینه را وارد کنید');
+      if(!Number.isFinite(amount)||amount<=0)return toast('مبلغ معتبر وارد کنید');
+      if(!date)return toast('تاریخ شمسی معتبر وارد کنید');
+      const old=id?storeExpenses.find(x=>Number(x.id)===Number(id)):null;
+      if(old?.payment_id)return toast('این هزینه سند پرداخت دارد؛ ویرایش مستقیم آن مجاز نیست.');
+      const data={...(old||{}),title,category,amount,method:document.getElementById('se-method').value,jalaliDate,date,note:document.getElementById('se-note').value.trim()};
+      if(id)await put('storeExpenses',data);else{data.id=await add('storeExpenses',data);await put('storeExpenses',data);}
+
+      let cloudQueued=false;
+      const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
+      if(core&&context){
+        try{
+          const gregorian=core.jalaliToGregorian(jalaliDate);
+          const incurredAt=new Date(gregorian.iso+'T12:00:00.000Z').toISOString();
+          const result=await core.saveStoreExpense(context,{
+            title:data.title,category:data.category,amountToman:data.amount,
+            incurredAt,notes:data.note||''
+          },{id:data.cloudId||undefined});
+          data.cloudId=result.entity.entityId;
+          await put('storeExpenses',data);
+          cloudQueued=true;
+          if(navigator.onLine){
+            try{
+              await core.syncNow(context);
+              await syncOperationsFromCloud({skipNetworkSync:true});
+            }catch(error){console.warn('Store expense sync deferred; local command preserved:',error);}
+          }
+        }catch(error){
+          console.warn('Store expense cloud queue failed:',error);
+          toast('هزینه روی این دستگاه ذخیره شد؛ همگام‌سازی نیاز به تلاش دوباره دارد.');
+        }
+      }
+      await loadAll();closeModal();renderStoreBalance(activeBalancePeriod);
+      toast(cloudQueued?'هزینه ثبت و برای همگام‌سازی صف شد؛ پرداخت واقعی جدا ثبت می‌شود.':'هزینه روی این دستگاه ذخیره شد؛ پرداخت واقعی جدا ثبت می‌شود.');
     }
-    async function deleteStoreExpense(id){if(!confirm('این هزینه حذف شود؟'))return;await remove('storeExpenses',id);await loadAll();renderStoreBalance(activeBalancePeriod);toast('هزینه حذف شد');}
+    async function deleteStoreExpense(id){
+      if(!confirm('این هزینه حذف شود؟'))return;
+      const old=storeExpenses.find(x=>Number(x.id)===Number(id));
+      if(old?.cloudId){
+        const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
+        if(!core||!context)return toast('اتصال امن برنامه آماده نیست؛ هزینه حذف نشد.');
+        try{
+          await core.archiveStoreExpense(context,old.cloudId);
+          if(navigator.onLine){try{await core.syncNow(context);}catch(error){console.warn('Expense archive queued for retry:',error);}}
+        }catch(error){
+          console.warn('Expense archive failed:',error);
+          return toast('حذف هزینه انجام نشد: '+error.message);
+        }
+      }
+      await remove('storeExpenses',id);
+      await loadAll();renderStoreBalance(activeBalancePeriod);toast('هزینه حذف شد');
+    }
 
     function renderReports() {
       const now = new Date(), dayStart = new Date(now.getFullYear(),now.getMonth(),now.getDate()).getTime();
@@ -2632,6 +2734,61 @@
       await loadAll();
     }
 
+    async function syncOperationsFromCloud({skipNetworkSync=false}={}) {
+      const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
+      if(!core||!context)return;
+      let syncCompleted=skipNetworkSync;
+      if(!skipNetworkSync&&navigator.onLine){
+        try{await core.syncNow(context);syncCompleted=true;}
+        catch(error){console.warn('Operations sync deferred; local queue preserved:',error);}
+      }
+      try{
+        const cloudSuppliers=await core.listSuppliers(context);
+        const supplierIds=new Set();
+        for(const supplier of cloudSuppliers){
+          supplierIds.add(String(supplier.id));
+          const existing=parties.find(p=>String(p.cloudId||'')===String(supplier.id));
+          const record={
+            ...(existing||{}),cloudId:supplier.id,name:supplier.name,type:'supplier',
+            phone:supplier.phone||'',address:supplier.address||'',note:supplier.notes||''
+          };
+          if(existing){record.id=existing.id;await put('parties',record);}
+          else{delete record.id;record.id=await add('parties',record);await put('parties',record);}
+        }
+        if(syncCompleted){
+          for(const local of parties.filter(p=>p.type==='supplier'&&p.cloudId&&!supplierIds.has(String(p.cloudId)))){
+            await remove('parties',local.id);
+          }
+        }
+
+        const cloudExpenses=await core.listStoreExpenses(context);
+        const expenseIds=new Set();
+        for(const expense of cloudExpenses){
+          expenseIds.add(String(expense.id));
+          const existing=storeExpenses.find(e=>String(e.cloudId||'')===String(expense.id));
+          const timestamp=Date.parse(expense.incurred_at);
+          const record={
+            ...(existing||{}),cloudId:expense.id,title:expense.title,
+            category:expense.category||'',amount:Number(expense.amount_toman||0),
+            date:Number.isFinite(timestamp)?timestamp:Date.now(),
+            jalaliDate:Number.isFinite(timestamp)?dateValueToJalali(timestamp):jalaliToday(),
+            method:existing?.method||'cash',note:expense.notes||'',
+            payment_id:expense.payment_id||null
+          };
+          if(existing){record.id=existing.id;await put('storeExpenses',record);}
+          else{delete record.id;record.id=await add('storeExpenses',record);await put('storeExpenses',record);}
+        }
+        if(syncCompleted){
+          for(const local of storeExpenses.filter(e=>e.cloudId&&!expenseIds.has(String(e.cloudId)))){
+            await remove('storeExpenses',local.id);
+          }
+        }
+        await loadAll();
+        renderParties();
+        if(document.getElementById('storeExpensesList'))renderStoreBalance(activeBalancePeriod);
+      }catch(error){console.warn('Could not mirror cloud operations into the legacy mobile view:',error);}
+    }
+
     async function startHesabManApp() {
       if (hesabManStarted) return;
       hesabManStarted = true;
@@ -2641,8 +2798,11 @@
         if ('serviceWorker' in navigator) {
           try { await navigator.serviceWorker.register('sw.js'); } catch (e) {}
         }
-        void syncProductsFromCloud();
-        window.addEventListener('online', () => syncProductsFromCloud());
+        void syncProductsFromCloud().then(() => syncOperationsFromCloud({skipNetworkSync:true}));
+        window.addEventListener('online', async () => {
+          await syncProductsFromCloud();
+          await syncOperationsFromCloud({skipNetworkSync:true});
+        });
       } catch (error) {
         hesabManStarted = false;
         document.getElementById('appShell').hidden = true;
