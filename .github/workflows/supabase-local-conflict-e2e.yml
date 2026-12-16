@@ -37,7 +37,7 @@ jobs:
         shell: bash
         run: |
           if [[ -z "$SUPABASE_DB_URL" ]]; then
-            echo "::error::Add HESAB_MAN_STAGING_DB_URL as a repository Actions secret. Use a read-only database credential."
+            echo "::error::Add HESAB_MAN_STAGING_DB_URL as a repository Actions secret. The workflow runs schema-only pg_dump and does not write to staging."
             exit 1
           fi
 
