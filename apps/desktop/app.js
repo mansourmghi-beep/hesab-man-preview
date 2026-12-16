@@ -8,6 +8,7 @@ let desktopLiveBusy = false;
 let desktopLivePage = 'نمای کلی';
 let desktopInvoiceCarts = { sale: [], purchase: [] };
 let desktopInvoiceSuppliers = [];
+let desktopPurchasePricesUnlocked = false;
 
 function core() { return globalThis.HesabManCore || null; }
 function context() { return globalThis.HesabManContext || null; }
@@ -63,6 +64,7 @@ function prepareDesktopWorkspace() {
 }
 
 function desktopSetPage(name, element) {
+  if(name!=='فاکتور خرید')desktopPurchasePricesUnlocked=false;
   desktopLivePage = name;
   const title = document.getElementById('pageTitle');
   if (title) title.textContent = name;
@@ -278,6 +280,45 @@ async function archiveDesktopLiveProduct(productId) {
 
 
 
+
+function bytesToHex(bytes){return Array.from(bytes).map(function(b){return b.toString(16).padStart(2,'0');}).join('');}
+function hexToBytes(hex){return new Uint8Array((hex.match(/.{2}/g)||[]).map(function(pair){return parseInt(pair,16);}));}
+async function deriveDesktopPrivacyPinHash(pin,saltHex){
+  const material=await crypto.subtle.importKey('raw',new TextEncoder().encode(pin),'PBKDF2',false,['deriveBits']);
+  const bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt:hexToBytes(saltHex),iterations:310000,hash:'SHA-256'},material,256);
+  return bytesToHex(new Uint8Array(bits));
+}
+async function toggleDesktopPurchasePriceAccess(){
+  if(desktopPurchasePricesUnlocked){desktopPurchasePricesUnlocked=false;await renderDesktopInvoicePage('purchase');return notice('قیمت‌های خرید قفل شدند.');}
+  const savedHash=localStorage.getItem('hesab-man-privacy-pin-v2-hash');
+  const savedSalt=localStorage.getItem('hesab-man-privacy-pin-v2-salt');
+  if(!savedHash||!savedSalt){
+    openDesktopLiveForm('ایجاد رمز محلی قیمت خرید',[
+      ['رمز چهاررقمی','pin','','','password'],
+      ['تکرار رمز','confirm','','','password']
+    ],async function(values){
+      if(!/^\d{4}$/.test(values.pin)||values.pin!==values.confirm)return notice('رمز باید چهار رقم یکسان و تأییدشده باشد.');
+      const salt=crypto.getRandomValues(new Uint8Array(16));
+      const saltHex=bytesToHex(salt);
+      const hash=await deriveDesktopPrivacyPinHash(values.pin,saltHex);
+      localStorage.setItem('hesab-man-privacy-pin-v2-salt',saltHex);
+      localStorage.setItem('hesab-man-privacy-pin-v2-hash',hash);
+      desktopPurchasePricesUnlocked=true;
+      await renderDesktopInvoicePage('purchase');
+      notice('رمز محلی تنظیم شد؛ قیمت خرید باز است.');
+    });
+  }else{
+    openDesktopLiveForm('ورود رمز قیمت خرید',[['رمز چهاررقمی','pin','','','password']],async function(values){
+      if(!/^\d{4}$/.test(values.pin))return notice('رمز باید چهار رقم باشد.');
+      const hash=await deriveDesktopPrivacyPinHash(values.pin,savedSalt);
+      if(hash!==savedHash)return notice('رمز اشتباه است.');
+      desktopPurchasePricesUnlocked=true;
+      await renderDesktopInvoicePage('purchase');
+      notice('قیمت خرید باز شد.');
+    });
+  }
+}
+
 async function renderDesktopInvoicePage(kind) {
   const host=document.getElementById('desktopPageContent');
   const cart=desktopInvoiceCarts[kind];
@@ -289,7 +330,7 @@ async function renderDesktopInvoicePage(kind) {
     desktopInvoiceSuppliers=purchase?await core().listSuppliers(context()):[];
     const supplierOptions=desktopInvoiceSuppliers.map(function(s){return '<option value="'+esc(s.id)+'">'+esc(s.name)+'</option>';}).join('');
     host.innerHTML=[
-      '<div class="desktop-toolbar"><span class="desktop-muted">'+(purchase?'ثبت خرید و افزایش موجودی':'ثبت فروش و کنترل موجودی')+'</span><button class="btn" id="desktopInvoiceBack">بازگشت به انبار</button></div>',
+      '<div class="desktop-toolbar"><span class="desktop-muted">'+(purchase?'ثبت خرید و افزایش موجودی':'ثبت فروش و کنترل موجودی')+'</span>'+(purchase?'<button class="btn" id="desktopPurchasePrivacy">'+(desktopPurchasePricesUnlocked?'قفل قیمت‌ها':'نمایش قیمت‌ها')+'</button>':'')+'<button class="btn" id="desktopInvoiceBack">بازگشت به انبار</button></div>',
       '<div class="desktop-invoice-grid">',
       '<section class="desktop-invoice-panel">',
       '<div class="desktop-form">',
@@ -321,6 +362,7 @@ async function renderDesktopInvoicePage(kind) {
       '</aside></div>'
     ].join('');
     document.getElementById('desktopInvoiceBack').onclick=function(){desktopSetPage('موجودی انبار');};
+    const privacyButton=document.getElementById('desktopPurchasePrivacy');if(privacyButton)privacyButton.onclick=toggleDesktopPurchasePriceAccess;
     document.getElementById('desktopInvoicePaymentMode').onchange=function(){renderDesktopInvoicePaymentFields();updateDesktopInvoiceTotals(kind);};
     ['desktopInvoicePaid','desktopInvoiceCash','desktopInvoiceCheque','desktopInvoiceDue'].forEach(function(id){const el=document.getElementById(id);if(el)el.addEventListener('input',function(){updateDesktopInvoiceTotals(kind);});});
     document.getElementById('desktopInvoiceDiscount').oninput=function(){renderDesktopInvoiceCart(kind);};
@@ -347,7 +389,7 @@ function renderDesktopInvoiceCart(kind) {
   if(!cart.length){host.innerHTML='<div class="desktop-empty">هنوز کالایی به فاکتور اضافه نشده است.</div>';updateDesktopInvoiceTotals(kind);return;}
   host.innerHTML='<table><thead><tr><th>کالا</th><th>تعداد</th><th>قیمت واحد (تومان)</th><th>مبلغ</th><th></th></tr></thead><tbody>'+cart.map(function(item,index){
     const gross=Number(item.qty||0)*Number(item.price||0);
-    return '<tr><td>'+esc(item.name)+'</td><td><input data-invoice-qty="'+index+'" inputmode="decimal" value="'+esc(item.qty)+'" style="width:76px"></td><td><input data-invoice-price="'+index+'" '+(kind==='purchase'?'type="password"':'inputmode="numeric"')+' value="'+esc(item.price)+'" style="width:120px"></td><td>'+money(gross)+'</td><td><button class="btn" data-invoice-remove="'+index+'">حذف</button></td></tr>';
+    return '<tr><td>'+esc(item.name)+'</td><td><input data-invoice-qty="'+index+'" inputmode="decimal" value="'+esc(item.qty)+'" style="width:76px"></td><td><input data-invoice-price="'+index+'" '+(kind==='purchase'&&!desktopPurchasePricesUnlocked?'type="password"':'inputmode="numeric"')+' value="'+esc(item.price)+'" style="width:120px"></td><td>'+(kind==='purchase'&&!desktopPurchasePricesUnlocked?'••••':money(gross))+'</td><td><button class="btn" data-invoice-remove="'+index+'">حذف</button></td></tr>';
   }).join('')+'</tbody></table>';
   host.querySelectorAll('[data-invoice-qty]').forEach(function(input){input.onchange=function(){cart[Number(input.dataset.invoiceQty)].qty=Number(input.value);renderDesktopInvoiceCart(kind);};});
   host.querySelectorAll('[data-invoice-price]').forEach(function(input){input.onchange=function(){cart[Number(input.dataset.invoicePrice)].price=Number(input.value);renderDesktopInvoiceCart(kind);};});
@@ -370,6 +412,7 @@ function updateDesktopInvoiceTotals(kind) {
   try { if(cart.length)calculation=getDesktopInvoiceCalculation(kind); } catch(error) { console.warn('Invoice totals need valid line values',error); }
   const set=function(id,value){const el=document.getElementById(id);if(el)el.textContent=value;};
   if(!calculation){set('desktopInvoiceSubtotal','—');set('desktopInvoiceDiscountTotal','—');set('desktopInvoiceTotal','—');set('desktopInvoiceCleared','—');set('desktopInvoicePendingCheque','—');return;}
+  if(kind==='purchase'&&!desktopPurchasePricesUnlocked){set('desktopInvoiceSubtotal','••••');set('desktopInvoiceDiscountTotal','••••');set('desktopInvoiceTotal','••••');set('desktopInvoiceCleared','••••');set('desktopInvoicePendingCheque','••••');return;}
   set('desktopInvoiceSubtotal',money(calculation.subtotal));
   set('desktopInvoiceDiscountTotal',money(calculation.totalDiscount));
   set('desktopInvoiceTotal',money(calculation.total));
@@ -413,6 +456,7 @@ async function saveDesktopInvoice(kind,shouldPrint) {
   const cart=desktopInvoiceCarts[kind];
   if(!cart.length)return notice('ابتدا کالا به فاکتور اضافه کنید.');
   const purchase=kind==='purchase';
+  if(purchase&&shouldPrint&&!desktopPurchasePricesUnlocked)return notice('برای چاپ فاکتور خرید ابتدا قیمت‌ها را با رمز محلی باز کنید.');
   const supplierId=purchase?document.getElementById('desktopInvoiceSupplier')?.value:null;
   const supplier=purchase?desktopInvoiceSuppliers.find(function(s){return s.id===supplierId;}):null;
   if(purchase&&!supplier)return notice('تأمین‌کننده را انتخاب کنید.');
@@ -466,6 +510,7 @@ async function saveDesktopInvoice(kind,shouldPrint) {
   }
 }
 function printDesktopInvoice(kind,calculation,items,meta) {
+  if(kind==='purchase'&&!desktopPurchasePricesUnlocked)return notice('برای چاپ فاکتور خرید ابتدا قیمت‌ها را باز کنید.');
   let area=document.getElementById('desktopPrintArea');
   if(!area){area=document.createElement('div');area.id='desktopPrintArea';document.body.appendChild(area);}
   const rows=calculation.lines.map(function(line,index){
@@ -554,7 +599,7 @@ function openDesktopLiveForm(title,fields,onSave) {
   document.getElementById('desktopLiveFormBody').innerHTML=fields.map(function(field){
     const control=Array.isArray(field[3])
       ? '<select id="desktopLiveForm_'+esc(field[1])+'">'+field[3].map(function(option){return '<option value="'+esc(option[0])+'" '+(option[0]===field[2]?'selected':'')+'>'+esc(option[1])+'</option>';}).join('')+'</select>'
-      : '<input id="desktopLiveForm_'+esc(field[1])+'" value="'+esc(field[2])+'">';
+      : '<input type="'+esc(field[4]||'text')+'" id="desktopLiveForm_'+esc(field[1])+'" value="'+esc(field[2])+'" '+(field[4]==='password'?'maxlength="4" inputmode="numeric" autocomplete="off"':'')+'>';
     return '<div class="desktop-field" style="margin:10px 0"><label>'+esc(field[0])+'</label>'+control+'</div>';
   }).join('')+'<div class="desktop-actions"><button class="btn primary" id="desktopLiveFormSave">ذخیره</button><button class="btn" id="desktopLiveFormCancel">انصراف</button></div>';
   document.getElementById('desktopLiveFormSave').onclick=async function(){
