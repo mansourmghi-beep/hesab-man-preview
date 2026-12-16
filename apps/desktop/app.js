@@ -337,7 +337,7 @@ async function renderDesktopInvoicePage(kind) {
       purchase?'<div class="desktop-field full"><label>تأمین‌کننده</label><select id="desktopInvoiceSupplier"><option value="">انتخاب تأمین‌کننده</option>'+supplierOptions+'</select></div>':'<div class="desktop-field"><label>نام مشتری (اختیاری؛ بدون حساب دائمی)</label><input id="desktopInvoiceCustomer" placeholder="مشتری گذری"></div>',
       '<div class="desktop-field"><label>شماره فاکتور (اختیاری)</label><input id="desktopInvoiceNumber" placeholder="شماره دستی"></div>',
       '<div class="desktop-field"><label>تاریخ شمسی</label><input id="desktopInvoiceDate" value="'+new Date().toLocaleDateString('fa-IR')+'"></div>',
-      '<div class="desktop-field"><label>تخفیف کل فاکتور (تومان)</label><input id="desktopInvoiceDiscount" inputmode="numeric" value="0"></div>',
+      '<div class="desktop-field"><label>تخفیف کل فاکتور (تومان)</label><input id="desktopInvoiceDiscount" '+(purchase&&!desktopPurchasePricesUnlocked?'type="password"':'inputmode="numeric"')+' value="0"></div>',
       '</div>',
       '<div class="section-head"><h3>اقلام فاکتور</h3><span>برای افزودن کالا از انبار، کارت کالا را انتخاب کنید</span></div>',
       '<div id="desktopInvoiceCartRows"></div>',
@@ -346,7 +346,7 @@ async function renderDesktopInvoicePage(kind) {
       '<aside class="desktop-invoice-panel">',
       '<h3>پرداخت و تسویه</h3>',
       '<div class="desktop-field"><label>روش پرداخت</label><select id="desktopInvoicePaymentMode">'+(purchase?'<option value="cash">نقدی</option><option value="card">کارت</option><option value="transfer">حواله</option><option value="cheque">چک</option><option value="mixed">ترکیبی: نقد + چک</option><option value="credit">نسیه / مانده</option>':'<option value="cash">نقدی</option><option value="card">کارت</option><option value="transfer">حواله</option><option value="credit">نسیه / مانده</option>')+'</select></div>',
-      '<div class="desktop-field"><label>مبلغ پرداختی (تومان؛ خالی = کل فاکتور)</label><input id="desktopInvoicePaid" inputmode="numeric" placeholder="0"></div>',
+      '<div class="desktop-field"><label>مبلغ پرداختی (تومان؛ خالی = کل فاکتور)</label><input id="desktopInvoicePaid" '+(purchase&&!desktopPurchasePricesUnlocked?'type="password"':'inputmode="numeric"')+' placeholder="0"></div>',
       '<div class="desktop-field"><label>روش دریافت اولیه در حالت نسیه</label><select id="desktopInvoiceInitialMethod"><option value="cash">نقدی</option><option value="card">کارت</option><option value="transfer">حواله</option></select></div>',
       '<div id="desktopInvoiceMixedFields" style="display:none"><div class="desktop-field"><label>مبلغ نقدی (تومان)</label><input id="desktopInvoiceCash" inputmode="numeric" value="0"></div><div class="desktop-field"><label>مبلغ چک (تومان)</label><input id="desktopInvoiceCheque" inputmode="numeric" value="0"></div></div>',
       '<div class="desktop-field" id="desktopInvoiceDueField" style="display:none"><label>سررسید چک (شمسی)</label><input id="desktopInvoiceDue" placeholder="۱۴۰۵/۱۰/۰۵"></div>',
@@ -817,6 +817,13 @@ async function syncPendingDesktopInvoices() {
     }
   } catch(error) { console.warn('Desktop pending invoice scan deferred:',error); }
 }
+
+document.addEventListener('visibilitychange',function(){
+  if(document.hidden&&desktopPurchasePricesUnlocked){
+    desktopPurchasePricesUnlocked=false;
+    if(desktopLivePage==='فاکتور خرید')renderDesktopInvoicePage('purchase');
+  }
+});
 
 function initializeDesktopLiveApp() {
   const originalSetPage = window.setPage;
