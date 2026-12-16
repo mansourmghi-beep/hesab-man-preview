@@ -20,6 +20,7 @@ const ASSETS = [
   '../shared/operations-service.js',
   '../shared/reports-service.js',
   '../shared/invoice-service.js',
+  '../shared/checks-service.js',
   '../shared/legacy-invoice-mirror.js',
   '../../packages/accounting-core/index.js',
   '../../packages/accounting-core/money.js',
