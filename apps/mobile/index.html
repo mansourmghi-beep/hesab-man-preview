@@ -2990,7 +2990,11 @@
           if(invoice.status!=='draft'||invoice.deleted)continue;
           try{
             const result=await core.postInvoiceDraft(context,invoice.id);
-            if(result.status==='posted')console.info('Pending invoice posted:',invoice.id);
+            if(result.status==='posted'){
+              const legacy=invoices.find(item=>String(item.cloudId||'')===String(invoice.id));
+              if(legacy){legacy.cloudStatus='posted';await put('invoices',legacy);}
+              console.info('Pending invoice posted:',invoice.id);
+            }
           }catch(error){console.warn('Invoice remains queued for manager retry:',invoice.id,error);}
         }
       }catch(error){console.warn('Pending invoice scan deferred:',error);}
