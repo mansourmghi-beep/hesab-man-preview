@@ -1,0 +1,26 @@
+name: Accounting core tests
+
+on:
+  push:
+    branches:
+      - hesab-man-21-staging
+  pull_request:
+    branches:
+      - hesab-man-21-staging
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout staging branch
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Run accounting core tests
+        working-directory: packages/accounting-core
+        run: npm test
