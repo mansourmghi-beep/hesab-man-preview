@@ -79,6 +79,10 @@ export function prepareInvoiceDraft(context, input, { createId = createSyncUuid 
   if(header.supplier_id)header.supplier_id=requiredUuid(header.supplier_id,'supplier_id');
   if(!isReturn&&sourceItems.length&&sourceItems.length!==calculation.lines.length)throw new TypeError('invoice_item_metadata_count_mismatch');
   if(isReturn&&(!originalInvoice||!Array.isArray(originalInvoice.items)||!originalInvoice.items.length))throw new TypeError('return_original_invoice_items_required');
+  if(isReturn){
+    const indexes=calculation.lines.map(line=>Number(line.lineIndex));
+    if(indexes.some(index=>!Number.isSafeInteger(index)||index<0)||new Set(indexes).size!==indexes.length)throw new TypeError('return_line_indexes_invalid');
+  }
   const itemIds=[];
   const mutations=[{
     context:ctx,entityTable:'invoices',entityId:invoiceId,operation:'insert',baseRevision:0,payload:header
