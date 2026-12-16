@@ -19,7 +19,8 @@ test('bridge exposes required financial modules through one entry point', () => 
     'calculateStaffPosition',
     'calculateCashFlow',
     'calculateSalesProfit',
-    'prepareLegacyInvoice'
+    'prepareLegacyInvoice',
+    'prepareLegacyReturn'
   ]) {
     assert.equal(typeof api[name], 'function', name + '_must_be_exported');
   }
