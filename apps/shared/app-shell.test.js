@@ -86,3 +86,10 @@ test('mobile return handler delegates to the shared return adapter', async () =>
   assert.doesNotMatch(mobile, /async async function saveReturn/);
   assert.match(mobile, /Number\.isSafeInteger\(Number\(it\.finalAmount\)\)/);
 });
+
+
+test('mobile date validation delegates to strict shared Jalali calendar rules', async () => {
+  const mobile = await read(mobilePath);
+  assert.match(mobile, /core\.parseJalaliDate\(value\)/);
+  assert.match(mobile, /core\.jalaliToGregorian\(parsed\.iso\)/);
+});
