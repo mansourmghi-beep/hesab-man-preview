@@ -1,4 +1,4 @@
-const CACHE = 'hesab-man-desktop-staging-v21-v19';
+const CACHE = 'hesab-man-desktop-staging-v21-v20';
 const SUPABASE_SDK = 'https://esm.sh/@supabase/supabase-js@2.120.0?bundle';
 const ASSETS = [
   './',
@@ -60,12 +60,44 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
-  event.respondWith(
-    caches.match(event.request).then(cached =>
-      cached || fetch(event.request).catch(() => {
-        if (event.request.mode === 'navigate') return caches.match('./index.html');
-        return Response.error();
-      })
-    )
+
+  const requestUrl = new URL(event.request.url);
+  const isSameOrigin = requestUrl.origin === self.location.origin;
+  const isAppShell = isSameOrigin && (
+    event.request.mode === 'navigate' || /\\.(?:html|js)$/.test(requestUrl.pathname)
   );
+
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+
+    // Always check the network for the app shell and JavaScript while online.
+    // Keep a fresh local copy so the same files remain available offline.
+    if (isAppShell) {
+      try {
+        const response = await fetch(event.request, { cache: 'no-cache' });
+        if (response && response.ok) await cache.put(event.request, response.clone());
+        return response;
+      } catch {
+        const cached = await cache.match(event.request);
+        if (cached) return cached;
+        if (event.request.mode === 'navigate') {
+          return (await cache.match('./index.html')) || Response.error();
+        }
+        return Response.error();
+      }
+    }
+
+    const cached = await cache.match(event.request);
+    if (cached) return cached;
+
+    try {
+      const response = await fetch(event.request);
+      if (response && response.ok && isSameOrigin) {
+        await cache.put(event.request, response.clone());
+      }
+      return response;
+    } catch {
+      return Response.error();
+    }
+  })());
 });
