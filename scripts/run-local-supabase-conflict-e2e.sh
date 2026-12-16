@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-: "${SUPABASE_DB_URL:?Set the GitHub Actions secret HESAB_MAN_STAGING_DB_URL (read-only database URL)}"
+: "${SUPABASE_DB_URL:?Set the GitHub Actions secret HESAB_MAN_STAGING_DB_URL (staging database connection URL)}"
 : "${LOCAL_DATABASE_URL:?Set LOCAL_DATABASE_URL to the disposable local PostgreSQL service}"
 
 PG_TOOLS_IMAGE="${PG_TOOLS_IMAGE:-postgres:17}"
