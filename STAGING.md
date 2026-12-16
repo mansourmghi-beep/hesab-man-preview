@@ -24,6 +24,7 @@
 - `apps/shared/offline-repository.js`: ثبت اتمیک داده محلی و فرمان، آینه نسخه‌دار داده‌های سرور، tombstone و تعارض‌های حل‌نشده.
 - `apps/shared/product-service.js`: مدیریت محصول، موجودی افتتاحیه و اصلاح موجودی؛ ثبت محصول و موجودی افتتاحیه به‌صورت اتمیک.
 - `apps/shared/operations-service.js`: تأمین‌کننده، هزینه فروشگاه، مشخصات کارکنان، پرداخت مستقل هزینه/حقوق و فرمان‌های تعهد حقوق/پورسانت.
+- `apps/shared/reports-service.js`: گزارش‌های فقط‌خواندنی فروش و سود، گردش نقدی، وضعیت هزینه‌ها و ارزش موجودی؛ تبدیل تاریخ شمسی به تاریخ میلادی دیتابیس.
 - `apps/shared/stock-service.js`: ابزارهای کمکی فرمان موجودی و نمایش موجودی موقت آفلاین.
 - `apps/shared/supabase-config.js`, `supabase-client.js`, `supabase-auth.js`, `supabase-auth-bridge.js`: احراز هویت ایمیلی با SDK ثابت و بارگذاری تنبل؛ فقط کلید عمومی پروژه آزمایشی.
 - `apps/shared/supabase-sync.js`: ارسال فرمان‌ها، پردازش inbox بر اساس نقش، دریافت صفحه‌های تغییرات و تأیید cursor فقط پس از ذخیره محلی.
