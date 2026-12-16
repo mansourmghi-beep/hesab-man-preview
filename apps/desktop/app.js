@@ -772,7 +772,7 @@ async function renderDesktopInvoiceRegister() {
         const balanceParts=[];
         if(balance.confirmedClearedToman>0)balanceParts.push('پرداخت قطعی '+money(balance.confirmedClearedToman));
         const hasPaymentActivity=balance.confirmedClearedToman>0||balance.queuedClearedToman>0||balance.pendingChequeToman>0||balance.queuedChequeToman>0;
-        if(balance.totalToman!==null&&balance.totalToman!==undefined&&(invoice.status!=='draft'||hasPaymentActivity)){
+        if(balance.totalToman!==null&&balance.totalToman!==undefined&&(invoice.status!=='draft'||invoice.locallyPosted||hasPaymentActivity)){
           balanceParts.push('مانده قطعی '+money(balance.confirmedRemainingToman));
           if(balance.queuedClearedToman>0)balanceParts.push('مانده پس از ثبت صف '+money(balance.projectedRemainingToman));
         }
