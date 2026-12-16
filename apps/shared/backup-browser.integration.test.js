@@ -190,6 +190,13 @@ test('offline invoice receipt, check transition and payment reversal persist in 
   const { server, origin } = await startStaticServer();
   const browser = await chromium.launch({ headless: true });
   const device = await setupDevice(browser, origin);
+  await device.page.evaluate(() => Promise.all([
+    import('/apps/shared/sync-queue.js'),
+    import('/apps/shared/offline-repository.js'),
+    import('/apps/shared/invoice-service.js'),
+    import('/apps/shared/checks-service.js'),
+    import('/apps/shared/payment-reversal-service.js')
+  ]));
   await device.context.setOffline(true);
   t.after(async () => {
     await device.context.close();
