@@ -1,7 +1,7 @@
 /**
  * Generic local mirror for rows received from public.pull_device_sync_page.
- * It stores a revisioned copy in the separate staging database; it never
- * mutates the legacy HesabManDB v4 stores.
+ * It stores a revisioned copy in dedicated object stores inside the unified
+ * per-device HesabManDB; legacy UI stores remain independently preserved.
  */
 import { openSyncDatabase, createSyncCommand, createSyncUuid, canonicalizePayload } from './sync-queue.js';
 
