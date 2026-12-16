@@ -308,7 +308,11 @@ function toLocalCashflowEvent(payment) {
       debt_collection: 'sale_receipt',
       supplier_payment: 'supplier_payment',
       refund_out: 'sale_refund',
-      refund_in: 'purchase_return_receipt'
+      refund_in: 'purchase_return_receipt',
+      expense_payment: 'expense_payment',
+      staff_payment: 'staff_payment',
+      other_income: 'other_income',
+      other_expense: 'other_expense'
     };
     type = kinds[payment.payment_kind] || null;
   }
@@ -458,8 +462,10 @@ export function buildLocalCashflowExpenseStatusReport(expenses = [], payments = 
     const amount = Number(expense.amount_toman);
     if (!Number.isSafeInteger(amount) || amount < 0) continue;
     const linked = payments.filter(payment =>
-      !payment.deleted && payment.target_type === 'store_expense' &&
-      String(payment.target_id) === String(expense.id)
+      !payment.deleted && (
+        (payment.target_type === 'store_expense' && String(payment.target_id) === String(expense.id)) ||
+        (expense.payment_id && String(payment.id) === String(expense.payment_id))
+      )
     );
     const cleared = linked.filter(payment => payment.is_cleared !== false)
       .reduce((sum, payment) => sum + Math.max(0, Number(payment.amount_toman || 0)), 0);
