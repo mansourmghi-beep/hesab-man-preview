@@ -5,7 +5,7 @@ import {
   prepareIndependentPayment, prepareStaffTransaction
 } from './operations-service.js';
 
-const context = { storeId: 'a2b3c4d5-1111-4222-8333-123456789abc' };
+const context = { storeId: 'a2b3c4d5-1111-4222-8333-123456789abc', role: 'owner' };
 const target = 'd2b3c4d5-1111-4222-8333-123456789abc';
 const commandId = '4a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10';
 
@@ -97,4 +97,12 @@ test('rejects invalid payroll types and zero-value entries', () => {
   assert.throws(() => prepareStaffTransaction(context,{
     staffId:target,entryType:'salary',amount:0
   }),/positive/);
+});
+
+test('blocks payroll obligation creation for cashier and observer roles', () => {
+  for (const role of ['cashier','observer']) {
+    assert.throws(() => prepareStaffTransaction({...context,role},{
+      staffId:target,entryType:'salary',amount:100
+    }),/payroll_role_requires_manager/);
+  }
 });
