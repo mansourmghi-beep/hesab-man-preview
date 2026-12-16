@@ -2407,9 +2407,9 @@
       if(tab==='purchases'&&!purchaseReportsUnlocked){requirePrivacyPin('برای مشاهده فاکتورهای خرید رمز چهاررقمی را وارد کنید.',()=>{purchaseReportsUnlocked=true;syncPurchaseReportUI();setReportTab('purchases');});return;}
       if(tab!=='purchases'&&purchaseReportsUnlocked)lockPurchaseReports();
       activeReportTab = tab;
-      const panels = {ledger:'reportLedgerPanel', sales:'reportSalesPanel', purchases:'reportPurchasesPanel', inventory:'reportInventoryPanel', checks:'reportChecksPanel'};
+      const panels = {ledger:'reportLedgerPanel', sales:'reportSalesPanel', purchases:'reportPurchasesPanel', inventory:'reportInventoryPanel', balance:'reportBalancePanel', checks:'reportChecksPanel'};
       Object.entries(panels).forEach(([key,id]) => document.getElementById(id).classList.toggle('hidden', key !== tab));
-      Object.entries({ledger:'reportTab-ledger',sales:'reportTab-sales',purchases:'reportTab-purchases',inventory:'reportTab-inventory',checks:'reportTab-checks'}).forEach(([key,id]) => {
+      Object.entries({ledger:'reportTab-ledger',sales:'reportTab-sales',purchases:'reportTab-purchases',inventory:'reportTab-inventory',balance:'reportTab-balance',checks:'reportTab-checks'}).forEach(([key,id]) => {
         const btn=document.getElementById(id);
         btn.classList.toggle('btn-primary', key===tab);
         btn.classList.toggle('btn-outline', key!==tab);
