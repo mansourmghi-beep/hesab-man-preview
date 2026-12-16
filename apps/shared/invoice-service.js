@@ -183,7 +183,10 @@ export async function postInvoiceDraft(context,invoiceId,options={}) {
   const ctx=requiredContext(context);
   const id=requiredText(invoiceId,'invoice_id');
   const online=options.online ?? globalThis.navigator?.onLine !== false;
-  const invoiceRecord=await getLocalEntity({storeId:ctx.storeId,entityTable:'invoices',entityId:id},{db:options.db});
+  const canReadLocalDatabase=Boolean(options.db||globalThis.indexedDB?.open);
+  const invoiceRecord=canReadLocalDatabase
+    ? await getLocalEntity({storeId:ctx.storeId,entityTable:'invoices',entityId:id},{db:options.db})
+    : null;
 
   // The local draft is the source for offline posting. Keep the legacy
   // server-only call contract for callers that already own a remote draft.
