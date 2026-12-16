@@ -212,20 +212,31 @@ export function buildLocalStaffPositionReport({ staff = [], transactions = [], p
     const id = String(person.id);
     const entries = transactions.filter(row => !row.deleted && String(row.staff_id) === id);
     let obligations = 0;
+    const paymentById = new Map(payments.filter(row => row?.id != null).map(row => [String(row.id), row]));
+    let cleared = 0;
+    let pending = 0;
     for (const row of entries) {
       const amount = Number(row.amount_toman || 0);
       if (!Number.isSafeInteger(amount) || amount < 0) continue;
       if (row.entry_type === 'deduction') obligations -= amount;
       else if (['salary', 'commission', 'bonus', 'benefit'].includes(row.entry_type)) obligations += amount;
+      else if (row.entry_type === 'payment') {
+        const payment = paymentById.get(String(row.payment_id || ''));
+        if (payment?.is_cleared === true) cleared += amount;
+        else if (payment?.is_cleared === false && payment.method === 'cheque') pending += amount;
+      }
     }
-    obligations = Math.max(0, obligations);
-    const staffPayments = payments.filter(row =>
-      !row.deleted && row.target_type === 'staff' && String(row.target_id) === id
+    // Unsynced independent payments have not yet produced a staff_transactions
+    // payment row, so include only their pending outbox commands here.
+    const queuedStaffPayments = payments.filter(row =>
+      !row.deleted && row.pendingSync && row.target_type === 'staff' && String(row.target_id) === id
     );
-    const cleared = staffPayments.filter(row => row.is_cleared !== false)
-      .reduce((sum, row) => sum + Math.max(0, Number(row.amount_toman || 0)), 0);
-    const pending = staffPayments.filter(row => row.method === 'cheque' && row.is_cleared === false)
-      .reduce((sum, row) => sum + Math.max(0, Number(row.amount_toman || 0)), 0);
+    for (const payment of queuedStaffPayments) {
+      const amount = Number(payment.amount_toman || 0);
+      if (!Number.isSafeInteger(amount) || amount <= 0) continue;
+      if (payment.is_cleared === false && payment.method === 'cheque') pending += amount;
+      else if (payment.is_cleared !== false) cleared += amount;
+    }
     const personal = personalExpenses.filter(row => !row.deleted && String(row.staff_id) === id)
       .reduce((sum, row) => { const value = Number(row.amount_toman || 0); return Number.isSafeInteger(value) && value > 0 ? sum + value : sum; }, 0);
     return Object.freeze({
