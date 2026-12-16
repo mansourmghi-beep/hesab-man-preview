@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   prepareRemoteChanges, prepareLocalEntityMutation, saveLocalEntity,
-  applyRemoteChanges, getLocalEntity, listLocalConflicts, markLocalEntitySynced
+  applyRemoteChanges, getLocalEntity, listLocalConflicts, markLocalEntitySynced,
+  saveLocalEntityBatch
 } from './offline-repository.js';
 
 const context = { storeId: 'a2b3c4d5-1111-4222-8333-123456789abc' };
@@ -357,4 +358,74 @@ test('marking the final queued command synced preserves global sync revision unt
   assert.equal(local.pendingSync, false);
   assert.equal(local.serverRevision, 30);
   assert.equal(local.entityRevision, 2);
+});
+
+
+test('saves a product and its opening stock command atomically', async () => {
+  const db = createFakeDatabase();
+  const stockCommandId = '6a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10';
+  const productMutation = {
+    context: mutationContext,
+    entityTable: 'products',
+    entityId: localEntityId,
+    operation: 'insert',
+    baseRevision: 0,
+    commandId: localCommandId,
+    localMetadata: { legacyId: 17, categoryName: 'لوازم' },
+    payload: { id: localEntityId, store_id: mutationContext.storeId, name: 'کالای جدید' }
+  };
+  const stockMutation = {
+    context: mutationContext,
+    entityTable: 'stock_commands',
+    entityId: stockCommandId,
+    commandId: stockCommandId,
+    operation: 'insert',
+    baseRevision: 0,
+    createdAt: '2026-12-16T00:00:00.001Z',
+    payload: {
+      id: stockCommandId,
+      store_id: mutationContext.storeId,
+      action: 'opening',
+      product_id: localEntityId,
+      quantity: 5,
+      unit_cost_toman: 200,
+      notes: 'موجودی افتتاحیه'
+    }
+  };
+  const results = await saveLocalEntityBatch([productMutation, stockMutation], { db });
+  assert.equal(results.length, 2);
+  assert.equal(results.every(result => result.duplicate === false), true);
+  assert.equal(db.stores.get('local_entities').size, 2);
+  assert.equal(db.stores.get('sync_commands').size, 2);
+  const product = await getLocalEntity({
+    storeId: mutationContext.storeId, entityTable: 'products', entityId: localEntityId
+  }, { db });
+  assert.equal(product.localMetadata.categoryName, 'لوازم');
+});
+
+test('batch save is atomic when any mutation is invalid', async () => {
+  const db = createFakeDatabase();
+  const productMutation = {
+    context: mutationContext, entityTable: 'products', entityId: localEntityId,
+    operation: 'insert', baseRevision: 0, commandId: localCommandId,
+    payload: { id: localEntityId, store_id: mutationContext.storeId, name: 'کالا' }
+  };
+  const invalidStock = {
+    context: mutationContext, entityTable: 'stock_commands',
+    entityId: '6a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+    commandId: '6a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+    operation: 'insert', baseRevision: 0,
+    payload: {
+      id: '7a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+      store_id: mutationContext.storeId,
+      action: 'opening',
+      product_id: localEntityId,
+      quantity: 5,
+      unit_cost_toman: 200,
+      notes: 'موجودی افتتاحیه'
+    }
+  };
+  await assert.rejects(() => saveLocalEntityBatch([productMutation, invalidStock], { db }), /payload_identity_mismatch/);
+  assert.equal(db.stores.get('local_entities').size, 0);
+  assert.equal(db.stores.get('sync_commands').size, 0);
 });
