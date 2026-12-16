@@ -200,7 +200,7 @@ export async function archiveProductCategory(context,categoryId,{db}={}) {
   const products=await listLocalEntities({storeId,entityTable:'products'},{db});
   const linked=products.filter(row=>!row.deleted&&String(row.payload.category_id||'')===id);
   for(const product of linked) {
-    await updateProduct(context,product.entityId,{category_id:null,categoryName:null},{db});
+    await updateProduct(context,product.entityId,{category_id:null,categoryName:null},{db,localMetadata:{...(product.localMetadata||{}),categoryName:null}});
   }
   return saveLocalEntity({
     context,entityTable:'product_categories',entityId:id,operation:'delete',
@@ -273,7 +273,11 @@ export async function updateProduct(context, productId, changes, {
   const fields = normalizeProductFields({ ...merged, category_id: categoryId });
   return saveLocalEntity(localProductMutation(
     context, id, fields, 'update', current.entityRevision,
-    { commandId, localMetadata: localMetadata ?? current.localMetadata }
+    { commandId, localMetadata: localMetadata ?? {
+      ...(current.localMetadata || {}),
+      ...(Object.prototype.hasOwnProperty.call(changes || {},'categoryName') || Object.prototype.hasOwnProperty.call(changes || {},'category')
+        ? { categoryName: changes.categoryName ?? changes.category ?? null } : {})
+    } }
   ), { db });
 }
 
