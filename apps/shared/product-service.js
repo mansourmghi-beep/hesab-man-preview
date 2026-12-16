@@ -197,11 +197,6 @@ export async function archiveProductCategory(context,categoryId,{db}={}) {
   const rows=await listLocalEntities({storeId,entityTable:'product_categories',includeDeleted:true},{db});
   const current=rows.find(row=>String(row.entityId)===id);
   if(!current||current.deleted||current.payload.deleted_at)return Object.freeze({duplicate:true});
-  const products=await listLocalEntities({storeId,entityTable:'products'},{db});
-  const linked=products.filter(row=>!row.deleted&&String(row.payload.category_id||'')===id);
-  for(const product of linked) {
-    await updateProduct(context,product.entityId,{category_id:null,categoryName:null},{db,localMetadata:{...(product.localMetadata||{}),categoryName:null}});
-  }
   return saveLocalEntity({
     context,entityTable:'product_categories',entityId:id,operation:'delete',
     baseRevision:current.entityRevision,
@@ -403,7 +398,7 @@ export async function listProducts(context, { db, includeInactive = false } = {}
       inventoryValue: inventory.inventoryValue,
       averageCost: inventory.averageCost,
       legacyId: record.localMetadata?.legacyId ?? null,
-      categoryName: categoryNames.get(String(record.payload.category_id||'')) ?? record.localMetadata?.categoryName ?? null,
+      categoryName: record.payload.category_id ? (categoryNames.get(String(record.payload.category_id)) ?? null) : (record.localMetadata?.categoryName ?? null),
       entityRevision: record.entityRevision,
       syncState: record.syncState,
       pendingSync: record.pendingSync
@@ -427,7 +422,7 @@ export async function findProduct(context, productId, { db } = {}) {
     inventoryValue: inventory.inventoryValue,
     averageCost: inventory.averageCost,
     legacyId: record.localMetadata?.legacyId ?? null,
-    categoryName: category?.name ?? record.localMetadata?.categoryName ?? null,
+    categoryName: record.payload.category_id ? (category?.name ?? null) : (record.localMetadata?.categoryName ?? null),
     entityRevision: record.entityRevision,
     syncState: record.syncState,
     pendingSync: record.pendingSync
