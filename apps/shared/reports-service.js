@@ -4,12 +4,12 @@
  * values for PostgreSQL. Numeric database values are preserved as returned
  * (often decimal strings) to avoid JavaScript precision loss.
  */
-import { jalaliToGregorian, compareJalaliDates } from '../../packages/accounting-core/dates.js';
+import { jalaliToGregorian, gregorianToJalali, compareJalaliDates } from '../../packages/accounting-core/dates.js';
 import { getSupabaseClient } from './supabase-client.js';
 import { listLocalEntities } from './offline-repository.js';
 import { listLocalInvoices } from './invoice-service.js';
 import { listProducts } from './product-service.js';
-import { calculateSalesProfit } from '../../packages/accounting-core/reports.js';
+import { calculateSalesProfit, calculateCashFlow } from '../../packages/accounting-core/reports.js';
 
 function requiredStoreId(context) {
   const value = String(context?.storeId ?? '').trim();
@@ -157,6 +157,155 @@ async function localInventoryProducts(context, options = {}) {
   return listProducts(context, { db: options.db, includeInactive: false });
 }
 
+
+async function localRows(context, entityTable, options = {}) {
+  const rows = await listLocalEntities({
+    storeId: requiredStoreId(context),
+    entityTable
+  }, { db: options.db });
+  return rows.map(record => ({
+    ...record.payload,
+    pendingSync: Boolean(record.pendingSync),
+    deleted: Boolean(record.deleted)
+  }));
+}
+
+function uniqueRowsById(rows) {
+  const byId = new Map();
+  for (const row of rows) {
+    if (row?.id !== undefined && row?.id !== null) byId.set(String(row.id), row);
+  }
+  return [...byId.values()];
+}
+
+function toLocalCashflowEvent(payment) {
+  if (!payment || payment.deleted) return null;
+  let type = null;
+  if (payment.target_type === 'store_expense') type = 'expense_payment';
+  else if (payment.target_type === 'staff') type = 'staff_payment';
+  else {
+    const kinds = {
+      receipt: 'sale_receipt',
+      debt_collection: 'sale_receipt',
+      supplier_payment: 'supplier_payment',
+      refund_out: 'sale_refund',
+      refund_in: 'purchase_return_receipt'
+    };
+    type = kinds[payment.payment_kind] || null;
+  }
+  const paidAt = payment.paid_at || payment.paidAt;
+  const amount = Number(payment.amount_toman);
+  if (!type || !payment.id || !paidAt || !Number.isSafeInteger(amount) || amount <= 0) return null;
+  const date = String(paidAt).slice(0, 10);
+  let jalaliDate;
+  try { jalaliDate = gregorianToJalali(date).iso; } catch { return null; }
+  const method = payment.method || 'other';
+  const status = payment.status && ['cleared', 'pending', 'bounced', 'cancelled'].includes(payment.status)
+    ? payment.status
+    : (payment.is_cleared === false || method === 'cheque' ? 'pending' : 'cleared');
+  return Object.freeze({ id: String(payment.id), date: jalaliDate, type, amount, method, status });
+}
+
+/** Pure staff position projection for offline and deterministic testing. */
+export function buildLocalStaffPositionReport({ staff = [], transactions = [], payments = [], personalExpenses = [] } = {}) {
+  const rows = staff.filter(person => !person.deleted).map(person => {
+    const id = String(person.id);
+    const entries = transactions.filter(row => !row.deleted && String(row.staff_id) === id);
+    let obligations = 0;
+    for (const row of entries) {
+      const amount = Number(row.amount_toman || 0);
+      if (!Number.isSafeInteger(amount) || amount < 0) continue;
+      if (row.entry_type === 'deduction') obligations -= amount;
+      else if (['salary', 'commission', 'bonus', 'benefit'].includes(row.entry_type)) obligations += amount;
+    }
+    obligations = Math.max(0, obligations);
+    const staffPayments = payments.filter(row =>
+      !row.deleted && row.target_type === 'staff' && String(row.target_id) === id
+    );
+    const cleared = staffPayments.filter(row => row.is_cleared !== false && row.method !== 'cheque')
+      .reduce((sum, row) => sum + Math.max(0, Number(row.amount_toman || 0)), 0);
+    const pending = staffPayments.filter(row => row.method === 'cheque' && row.is_cleared === false)
+      .reduce((sum, row) => sum + Math.max(0, Number(row.amount_toman || 0)), 0);
+    const personal = personalExpenses.filter(row => !row.deleted && String(row.staff_id) === id)
+      .reduce((sum, row) => sum + Math.max(0, Number(row.amount_toman || 0)), 0);
+    return Object.freeze({
+      staff_id: id,
+      net_obligations_toman: obligations,
+      cleared_payments_toman: cleared,
+      payable_balance_toman: Math.max(0, obligations - cleared),
+      advance_balance_toman: Math.max(0, cleared - obligations),
+      pending_cheques_toman: pending,
+      personal_expenses_toman: personal,
+      report_source: 'local_device'
+    });
+  });
+  return Object.freeze(rows);
+}
+
+function buildLocalCashflowBreakdown(events, startDate, endDate) {
+  const result = calculateCashFlow({ events, startDate, endDate });
+  return Object.freeze(result.byType.map(row => Object.freeze({
+    type: row.type,
+    inflows_toman: row.inflows,
+    outflows_toman: row.outflows,
+    event_count: row.count,
+    report_source: 'local_device'
+  })));
+}
+
+function buildLocalCashflowPeriod(events, startDate, endDate, group) {
+  const filtered = events.filter(event =>
+    compareJalaliDates(event.date, startDate) >= 0 &&
+    compareJalaliDates(event.date, endDate) <= 0
+  );
+  const buckets = new Map();
+  for (const event of filtered) {
+    const key = group === 'month' ? event.date.slice(0, 7) + '/01' : event.date;
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(event);
+  }
+  return Object.freeze([...buckets.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([key, rows]) => {
+    const result = calculateCashFlow({ events: rows });
+    return Object.freeze({
+      period_start: toGregorianReportDate(key),
+      cash_inflow_toman: result.inflows,
+      cash_outflow_toman: result.outflows,
+      net_cashflow_toman: result.netCashFlow,
+      pending_cheques_toman: result.pendingCheques,
+      report_source: 'local_device'
+    });
+  }));
+}
+
+async function localCashflowEvents(context, options = {}) {
+  const [canonical, invoiceCommands, independentCommands] = await Promise.all([
+    localRows(context, 'payments', options),
+    localRows(context, 'payment_commands', options),
+    localRows(context, 'independent_payment_commands', options)
+  ]);
+  const pending = [...invoiceCommands, ...independentCommands].filter(row => row.pendingSync);
+  const merged = uniqueRowsById([...canonical, ...pending]);
+  return Object.freeze(merged.map(toLocalCashflowEvent).filter(Boolean));
+}
+
+async function localStaffPosition(context, options = {}) {
+  const [staff, transactions, transactionCommands, payments, independentCommands, personalExpenses, personalCommands] = await Promise.all([
+    localRows(context, 'staff', options),
+    localRows(context, 'staff_transactions', options),
+    localRows(context, 'staff_transaction_commands', options),
+    localRows(context, 'payments', options),
+    localRows(context, 'independent_payment_commands', options),
+    localRows(context, 'staff_personal_expenses', options),
+    localRows(context, 'staff_personal_expense_commands', options)
+  ]);
+  return buildLocalStaffPositionReport({
+    staff,
+    transactions: [...transactions, ...transactionCommands.filter(row => row.pendingSync)],
+    payments: [...payments, ...independentCommands.filter(row => row.pendingSync)],
+    personalExpenses: [...personalExpenses, ...personalCommands.filter(row => row.pendingSync)]
+  });
+}
+
 async function callReport(rpcName, args, { supabase } = {}) {
   const client = supabase || await getSupabaseClient();
   if (!client || typeof client.rpc !== 'function') throw new Error('authenticated_supabase_client_required');
@@ -181,13 +330,12 @@ function argsForPeriod(context, startDate, endDate) {
 
 export async function loadCashflowPeriodReport(context, startDate, endDate, group = 'day', options = {}) {
   if (!['day', 'month'].includes(group)) throw new TypeError('cashflow_group_invalid');
-  return callReport('cashflow_period_report', {
-    ...argsForPeriod(context, startDate, endDate),
-    p_group: group
-  }, options);
+  if (isOffline(options)) return buildLocalCashflowPeriod(await localCashflowEvents(context, options), startDate, endDate, group);
+  return callReport('cashflow_period_report', { ...argsForPeriod(context, startDate, endDate), p_group: group }, options);
 }
 
 export async function loadCashflowBreakdownReport(context, startDate, endDate, options = {}) {
+  if (isOffline(options)) return buildLocalCashflowBreakdown(await localCashflowEvents(context, options), startDate, endDate);
   return callReport('cashflow_breakdown_report', argsForPeriod(context, startDate, endDate), options);
 }
 
@@ -224,7 +372,9 @@ export async function loadSalesProfitByCategoryReport(context, startDate, endDat
 
 
 export async function loadStaffPositionReport(context, options = {}) {
-  return callReport('staff_position_report', {
-    p_store_id: requiredStoreId(context)
-  }, options);
+  if (isOffline(options)) {
+    if (!['owner', 'admin', 'manager'].includes(context?.role)) throw new Error('payroll_role_requires_manager');
+    return localStaffPosition(context, options);
+  }
+  return callReport('staff_position_report', { p_store_id: requiredStoreId(context) }, options);
 }
