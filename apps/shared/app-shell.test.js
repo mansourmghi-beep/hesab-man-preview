@@ -8,6 +8,8 @@ const mobilePath = fileURLToPath(new URL('../mobile/index.html', import.meta.url
 const desktopPath = fileURLToPath(new URL('../desktop/index.html', import.meta.url));
 const mobileSwPath = fileURLToPath(new URL('../mobile/sw.js', import.meta.url));
 const desktopSwPath = fileURLToPath(new URL('../desktop/sw.js', import.meta.url));
+const supabaseConfigPath = fileURLToPath(new URL('./supabase-config.js', import.meta.url));
+const supabaseAuthPath = fileURLToPath(new URL('./supabase-auth.js', import.meta.url));
 
 async function read(path) {
   return readFile(path, 'utf8');
@@ -92,4 +94,43 @@ test('mobile date validation delegates to strict shared Jalali calendar rules', 
   const mobile = await read(mobilePath);
   assert.match(mobile, /core\.parseJalaliDate\(value\)/);
   assert.match(mobile, /core\.jalaliToGregorian\(parsed\.iso\)/);
+});
+
+
+test('mobile and desktop shells load the shared Supabase auth bridge', async () => {
+  const [mobile, desktop] = await Promise.all([read(mobilePath), read(desktopPath)]);
+  const tag = '<script type="module" src="../shared/supabase-auth-bridge.js"></script>';
+  assert.ok(mobile.includes(tag));
+  assert.ok(desktop.includes(tag));
+});
+
+test('Supabase client config uses only the project publishable key and a pinned SDK', async () => {
+  const config = await read(supabaseConfigPath);
+  assert.match(config, /https:\/\/zffbutoezsekpjuofgol\.supabase\.co/);
+  assert.match(config, /sb_publishable_/);
+  assert.doesNotMatch(config, /sb_secret_|service_role/i);
+  assert.match(config, /2\.120\.1/);
+});
+
+test('auth module creates an owner store and per-device registration after login', async () => {
+  const auth = await read(supabaseAuthPath);
+  assert.match(auth, /signInWithPassword/);
+  assert.match(auth, /signUp\(/);
+  assert.match(auth, /from\('store_members'\)/);
+  assert.match(auth, /from\('stores'\)/);
+  assert.match(auth, /from\('devices'\)/);
+  assert.match(auth, /signOut\(\{ scope: 'local' \}\)/);
+});
+
+test('offline caches include Supabase auth modules and optional pinned SDK', async () => {
+  const [mobileSw, desktopSw] = await Promise.all([read(mobileSwPath), read(desktopSwPath)]);
+  for (const asset of [
+    'supabase-config.js', 'supabase-client.js',
+    'supabase-auth.js', 'supabase-auth-bridge.js'
+  ]) {
+    assert.ok(mobileSw.includes(asset));
+    assert.ok(desktopSw.includes(asset));
+  }
+  assert.match(mobileSw, /https:\/\/esm\.sh\/@supabase\/supabase-js@2\.120\.1\?bundle/);
+  assert.match(desktopSw, /https:\/\/esm\.sh\/@supabase\/supabase-js@2\.120\.1\?bundle/);
 });
