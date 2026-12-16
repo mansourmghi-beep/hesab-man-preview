@@ -458,9 +458,11 @@
       <div class="auth-mark"><img src="../../icon-192.png?v=5" alt="لوگوی گالری پرشین"></div>
       <h1>حساب من</h1>
       <p class="auth-sub">گالری پرشین</p>
-      <h2 id="authTitle">برای ورود رمز عبور را وارد کنید</h2>
-      <p id="authHint" class="auth-hint">رمز عبور اطلاعات برنامه را محافظت می‌کند.</p>
+      <h2 id="authTitle">ورود به حساب من</h2>
+      <p id="authHint" class="auth-hint">با همان حساب روی گوشی و لپ‌تاپ وارد شوید تا اطلاعات فروشگاه مشترک باشد.</p>
       <form id="authForm">
+        <label for="authEmail">ایمیل حساب</label>
+        <input id="authEmail" type="email" autocomplete="username" inputmode="email" placeholder="name@example.com" required>
         <label for="authPassword">رمز عبور</label>
         <input id="authPassword" type="password" autocomplete="current-password" placeholder="رمز عبور" required minlength="8">
         <div id="authConfirmWrap" hidden>
@@ -468,9 +470,10 @@
           <input id="authConfirm" type="password" autocomplete="new-password" placeholder="رمز را دوباره وارد کنید" minlength="8">
         </div>
         <p id="authError" class="auth-error" role="alert"></p>
-        <button class="btn btn-primary btn-block" id="authSubmit" type="submit">ورود به برنامه</button>
+        <button class="btn btn-primary btn-block" id="authSubmit" type="submit">ورود</button>
+        <button class="btn btn-outline btn-block" id="authModeToggle" type="button" onclick="toggleAuthMode()">حساب ندارید؟ ثبت‌نام کنید</button>
       </form>
-      <p class="auth-foot">رمز را در جای امنی نگهداری کنید؛ فراموشی آن از طریق این برنامه قابل بازیابی نیست.</p>
+      <p class="auth-foot">حساب شما با ایمیل و رمز عبور امن Supabase محافظت می‌شود. برای ورود در دستگاه دیگر از همین ایمیل استفاده کنید.</p>
     </div>
   </section>
   <div id="appShell" hidden>
@@ -734,78 +737,93 @@
   <script>
     // ========== Local app access password ==========
     // Password verifier only; business records remain in the existing IndexedDB format.
-    const AUTH_KEY = 'hesabManAuthV1';
-    let authMode = 'unlock';
+        let authMode = 'signin';
     let authBusy = false;
+    let authContext = null;
 
-    function authBase64(bytes) {
-      return btoa(String.fromCharCode(...new Uint8Array(bytes)));
+    function authFriendlyError(error) {
+      const message = String(error?.message || '');
+      if (/invalid login credentials/i.test(message)) return 'ایمیل یا رمز عبور درست نیست.';
+      if (/email not confirmed/i.test(message)) return 'ابتدا ایمیل خود را تأیید کنید و سپس وارد شوید.';
+      if (/user already registered/i.test(message)) return 'این ایمیل قبلاً ثبت‌نام شده است؛ وارد حساب شوید.';
+      if (/network|fetch failed|failed to fetch/i.test(message)) return 'اتصال اینترنت برقرار نیست یا سرور در دسترس نیست.';
+      return message || 'ورود انجام نشد؛ دوباره تلاش کنید.';
     }
-    function authFromBase64(value) {
-      return Uint8Array.from(atob(value), c => c.charCodeAt(0));
-    }
-    async function authDerive(password, salt) {
-      if (!window.crypto || !crypto.subtle) throw new Error('مرورگر از رمزنگاری امن پشتیبانی نمی‌کند. سایت را با HTTPS باز کنید.');
-      const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
-      return await crypto.subtle.deriveBits({name:'PBKDF2', salt, iterations:310000, hash:'SHA-256'}, material, 256);
-    }
-    function authRecord() {
-      try { return JSON.parse(localStorage.getItem(AUTH_KEY) || 'null'); } catch (_) { return null; }
-    }
+
     function authShow(mode, message='') {
       authMode = mode;
       document.getElementById('authGate').hidden = false;
       document.getElementById('appShell').hidden = true;
-      document.getElementById('authTitle').textContent = mode === 'setup' ? 'برای برنامه رمز اولیه بسازید' : 'برای ورود رمز عبور را وارد کنید';
-      document.getElementById('authHint').textContent = mode === 'setup' ? 'رمز باید حداقل ۸ کاراکتر باشد.' : 'رمز عبور تعیین‌شده را وارد کنید.';
-      document.getElementById('authConfirmWrap').hidden = mode !== 'setup';
+      const isSignup = mode === 'signup';
+      document.getElementById('authTitle').textContent = isSignup ? 'ساخت حساب جدید' : 'ورود به حساب من';
+      document.getElementById('authHint').textContent = isSignup
+        ? 'ایمیل معتبر و رمز حداقل ۸ کاراکتری وارد کنید.'
+        : 'با همان حساب روی گوشی و لپ‌تاپ وارد شوید تا اطلاعات فروشگاه مشترک باشد.';
+      document.getElementById('authConfirmWrap').hidden = !isSignup;
       document.getElementById('authPassword').value = '';
       document.getElementById('authConfirm').value = '';
-      document.getElementById('authPassword').autocomplete = mode === 'setup' ? 'new-password' : 'current-password';
-      document.getElementById('authSubmit').textContent = mode === 'setup' ? 'ثبت رمز و ورود' : 'ورود به برنامه';
+      document.getElementById('authPassword').autocomplete = isSignup ? 'new-password' : 'current-password';
+      document.getElementById('authSubmit').textContent = isSignup ? 'ساخت حساب' : 'ورود';
+      document.getElementById('authModeToggle').textContent = isSignup
+        ? 'حساب دارید؟ وارد شوید'
+        : 'حساب ندارید؟ ثبت‌نام کنید';
       document.getElementById('authError').textContent = message;
-      setTimeout(() => document.getElementById('authPassword').focus(), 80);
+      const focusTarget = document.getElementById('authEmail').value ? 'authPassword' : 'authEmail';
+      setTimeout(() => document.getElementById(focusTarget)?.focus(), 80);
     }
-    async function authUnlock(password) {
-      const record = authRecord();
-      if (!record) throw new Error('تنظیم رمز اولیه پیدا نشد.');
-      const bits = await authDerive(password, authFromBase64(record.salt));
-      const digest = authBase64(bits);
-      if (digest !== record.verifier) throw new Error('رمز عبور اشتباه است.');
+
+    async function openAuthenticatedApp(context) {
+      authContext = context;
+      globalThis.HesabManContext = context;
       document.getElementById('authGate').hidden = true;
       document.getElementById('appShell').hidden = false;
       await startHesabManApp();
+      if (context?.offline) toast('در حالت آفلاین باز شد؛ تغییرات پس از اتصال اینترنت همگام می‌شوند');
     }
-    async function authSetup(password, confirmation) {
-      if (password.length < 8) throw new Error('رمز باید حداقل ۸ کاراکتر باشد.');
-      if (password !== confirmation) throw new Error('تکرار رمز با رمز اصلی یکسان نیست.');
-      const salt = crypto.getRandomValues(new Uint8Array(16));
-      const verifier = authBase64(await authDerive(password, salt));
-      localStorage.setItem(AUTH_KEY, JSON.stringify({version:1, salt:authBase64(salt), verifier}));
-      await authUnlock(password);
-    }
-    async function changeHesabManPassword() {
-      const oldPassword = prompt('رمز فعلی را وارد کنید:');
-      if (oldPassword === null) return;
+
+    async function resumeAuthSession() {
+      const auth = globalThis.HesabManAuth;
+      if (!auth) {
+        authShow('signin', 'در حال آماده‌سازی ورود امن...');
+        document.addEventListener('hesabman:auth-ready', resumeAuthSession, { once: true });
+        return;
+      }
       try {
-        const record = authRecord();
-        const bits = await authDerive(oldPassword, authFromBase64(record.salt));
-        if (authBase64(bits) !== record.verifier) return alert('رمز فعلی اشتباه است.');
-        const next = prompt('رمز جدید را وارد کنید (حداقل ۸ کاراکتر):');
-        if (next === null) return;
-        if (next.length < 8) return alert('رمز جدید باید حداقل ۸ کاراکتر باشد.');
-        const confirmNext = prompt('رمز جدید را دوباره وارد کنید:');
-        if (next !== confirmNext) return alert('دو رمز یکسان نیستند.');
-        const salt = crypto.getRandomValues(new Uint8Array(16));
-        const verifier = authBase64(await authDerive(next, salt));
-        localStorage.setItem(AUTH_KEY, JSON.stringify({version:1, salt:authBase64(salt), verifier}));
-        alert('رمز ورود با موفقیت تغییر کرد.');
-      } catch (e) { alert(e.message || 'تغییر رمز انجام نشد.'); }
+        const context = await auth.resumeSignedInUser();
+        if (context) await openAuthenticatedApp(context);
+        else authShow('signin');
+      } catch (error) {
+        authShow('signin', authFriendlyError(error));
+      }
     }
-    function lockHesabMan() {
+
+    function toggleAuthMode() {
+      authShow(authMode === 'signup' ? 'signin' : 'signup');
+    }
+
+    async function changeHesabManPassword() {
+      const next = prompt('رمز جدید حساب را وارد کنید (حداقل ۸ کاراکتر):');
+      if (next === null) return;
+      try {
+        await globalThis.HesabManAuth.updateAccountPassword(next);
+        alert('رمز حساب با موفقیت تغییر کرد.');
+      } catch (error) {
+        alert(authFriendlyError(error));
+      }
+    }
+
+    async function lockHesabMan() {
       document.getElementById('appShell').hidden = true;
-      authShow('unlock');
+      try {
+        await globalThis.HesabManAuth.signOutCurrentDevice();
+      } catch (error) {
+        console.warn('Local sign out failed', error);
+      }
+      authContext = null;
+      globalThis.HesabManContext = null;
+      authShow('signin');
     }
+
     document.getElementById('authForm').addEventListener('submit', async (event) => {
       event.preventDefault();
       if (authBusy) return;
@@ -814,22 +832,35 @@
       button.disabled = true;
       document.getElementById('authError').textContent = '';
       try {
+        const auth = globalThis.HesabManAuth;
+        if (!auth) throw new Error('سرویس ورود هنوز بارگذاری نشده است.');
+        const email = document.getElementById('authEmail').value;
         const password = document.getElementById('authPassword').value;
-        if (authMode === 'setup') {
-          await authSetup(password, document.getElementById('authConfirm').value);
+        if (authMode === 'signup') {
+          const confirmation = document.getElementById('authConfirm').value;
+          if (password !== confirmation) throw new Error('تکرار رمز عبور یکسان نیست.');
+          const result = await auth.signUpWithEmail(email, password);
+          if (result.needsEmailConfirmation) {
+            authShow('signin', 'حساب ساخته شد. ایمیل تأیید را بررسی کنید؛ سپس با همان ایمیل و رمز وارد شوید.');
+            document.getElementById('authEmail').value = result.email;
+            return;
+          }
+          await openAuthenticatedApp(result);
         } else {
-          await authUnlock(password);
+          const result = await auth.signInWithEmail(email, password);
+          await openAuthenticatedApp(result);
         }
-      } catch (e) {
-        document.getElementById('authError').textContent = e.message || 'ورود انجام نشد.';
+      } catch (error) {
+        document.getElementById('authError').textContent = authFriendlyError(error);
       } finally {
         authBusy = false;
         button.disabled = false;
       }
     });
-    // Existing app startup is held until the password is successfully entered.
+
     function beginHesabManAuth() {
-      authShow(authRecord() ? 'unlock' : 'setup');
+      authShow('signin');
+      resumeAuthSession();
     }
 
     // ========== Database (IndexedDB) ==========
