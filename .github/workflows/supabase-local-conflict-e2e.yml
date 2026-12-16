@@ -1,0 +1,43 @@
+name: Supabase local two-device conflict E2E
+
+on:
+  workflow_dispatch:
+
+jobs:
+  local-conflict-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      LOCAL_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+      SUPABASE_DB_URL: ${{ secrets.HESAB_MAN_STAGING_DB_URL }}
+      PG_TOOLS_IMAGE: postgres:17
+    steps:
+      - name: Checkout work branch
+        uses: actions/checkout@v4
+        with:
+          ref: hesab-man-21-offline-foundation
+
+      - name: Verify read-only source credential is configured
+        shell: bash
+        run: |
+          if [[ -z "$SUPABASE_DB_URL" ]]; then
+            echo "::error::Add HESAB_MAN_STAGING_DB_URL as a repository Actions secret. Use a read-only database credential."
+            exit 1
+          fi
+
+      - name: Export schema-only and run local two-device concurrency test
+        shell: bash
+        run: bash scripts/run-local-supabase-conflict-e2e.sh
