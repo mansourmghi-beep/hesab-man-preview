@@ -439,6 +439,7 @@ function initializeDesktopLiveApp() {
     const originalOpen = window.openDesktopShell;
     window.openDesktopShell = function(userContext) {
       originalOpen(userContext);
+      if (userContext && userContext.offline && typeof window.setDesktopAuthMessage === 'function') window.setDesktopAuthMessage('در حالت آفلاین هستید؛ تغییرات در صف محلی ذخیره می‌شوند و پس از اتصال همگام خواهند شد.');
       renderDesktopLivePage(desktopLivePage);
     };
   }
