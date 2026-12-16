@@ -951,6 +951,7 @@
 
     // ========== State ==========
     let products = [];
+    let productCategories = [];
     let parties = [];
     let invoices = [];
     let checks = [];
@@ -1168,14 +1169,22 @@
 
     function getProductCategories() {
       const unique = new Map();
-      products.forEach(item => {
-        const category = String(item.category || '').trim();
+      [...productCategories.map(item=>item.name),...products.map(item=>item.category)].forEach(value => {
+        const category = String(value || '').trim();
         if (category) {
-          const key = category.toLocaleLowerCase('fa');
+          const key = category.normalize('NFKC').toLocaleLowerCase('fa');
           if (!unique.has(key)) unique.set(key, category);
         }
       });
       return Array.from(unique.values()).sort((a, b) => a.localeCompare(b, 'fa'));
+    }
+
+    async function refreshProductCategories() {
+      const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
+      if(!core||!context)return productCategories;
+      try{productCategories=await core.listProductCategories(context);}
+      catch(error){console.warn('Category mirror remains local until sync:',error);}
+      return productCategories;
     }
 
     function escapeCategoryHtml(value) {
@@ -1215,7 +1224,8 @@
       });
     }
 
-    function openCategoryManager(){
+    async function openCategoryManager(){
+      await refreshProductCategories();
       const cats=getProductCategories();
       showModal(`<h3>مدیریت دسته‌بندی کالاها</h3><div id="categoryManagerList">${cats.length?cats.map((c,i)=>`<div class="list-item" style="gap:8px"><div style="flex:1"><b>${escapeCategoryHtml(c)}</b></div><button class="btn btn-outline btn-sm" onclick="renameCategory(${i})">ویرایش</button><button class="btn btn-danger btn-sm" onclick="removeCategory(${i})">حذف</button></div>`).join(''):'<div class="empty-state">دسته‌بندی ثبت‌شده‌ای وجود ندارد</div>'}</div><div class="flex mt-2"><button class="btn btn-outline flex-1" onclick="closeModal()">بستن</button></div>`);
     }
@@ -1224,14 +1234,28 @@
       const newName=prompt('نام جدید دسته‌بندی:',oldName); if(newName===null)return;
       const name=newName.trim(); if(!name)return toast('نام دسته‌بندی خالی نباشد');
       if(name.toLocaleLowerCase('fa')!==oldName.toLocaleLowerCase('fa') && categories.some(c=>c.toLocaleLowerCase('fa')===name.toLocaleLowerCase('fa'))) return toast('این دسته‌بندی از قبل وجود دارد');
-      for(const prod of products){if(String(prod.category||'').trim().toLocaleLowerCase('fa')===oldName.toLocaleLowerCase('fa')){prod.category=name;await put('products',prod);}}
-      await loadAll();renderProducts();openCategoryManager();toast('نام دسته‌بندی اصلاح شد');
+      try{
+        const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
+        if(!core||!context)throw new Error('سرویس همگام‌سازی آماده نیست');
+        await core.ensureProductCategory(context,oldName);
+        await core.renameProductCategoryByName(context,oldName,name);
+        for(const prod of products){if(String(prod.category||'').trim().normalize('NFKC').toLocaleLowerCase('fa')===oldName.normalize('NFKC').toLocaleLowerCase('fa')){prod.category=name;await put('products',prod);}}
+        if(navigator.onLine)await core.syncNow(context);
+        await refreshProductCategories();await loadAll();renderProducts();await openCategoryManager();toast('نام دسته‌بندی در دفتر مشترک اصلاح شد');
+      }catch(error){toast('اصلاح دسته‌بندی انجام نشد: '+error.message);}
     }
     async function removeCategory(index){
       const categories=getProductCategories();const name=categories[index];if(!name)return;
       if(!confirm(`دسته‌بندی «${name}» حذف شود؟ کالاهای آن بدون دسته‌بندی می‌شوند.`))return;
-      for(const prod of products){if(String(prod.category||'').trim().toLocaleLowerCase('fa')===name.toLocaleLowerCase('fa')){prod.category='';await put('products',prod);}}
-      await loadAll();renderProducts();openCategoryManager();toast('دسته‌بندی حذف شد');
+      try{
+        const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
+        if(!core||!context)throw new Error('سرویس همگام‌سازی آماده نیست');
+        await core.ensureProductCategory(context,name);
+        await core.archiveProductCategoryByName(context,name);
+        for(const prod of products){if(String(prod.category||'').trim().normalize('NFKC').toLocaleLowerCase('fa')===name.normalize('NFKC').toLocaleLowerCase('fa')){prod.category='';await put('products',prod);}}
+        if(navigator.onLine)await core.syncNow(context);
+        await refreshProductCategories();await loadAll();renderProducts();await openCategoryManager();toast('دسته‌بندی حذف شد؛ کالاها بدون دسته‌بندی ماندند');
+      }catch(error){toast('حذف دسته‌بندی انجام نشد: '+error.message);}
     }
 
     async function saveProduct(id) {
@@ -3106,6 +3130,7 @@
         }
       }
       await loadAll();
+      await refreshProductCategories();
       return syncCompleted;
     }
 
