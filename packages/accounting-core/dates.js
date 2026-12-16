@@ -65,6 +65,33 @@ export function jalaliToGregorian(value) {
   const g = dayNumberToGregorian(jalaliToDayNumber(date.year, date.month, date.day));
   return Object.freeze({ year:g.year, month:g.month, day:g.day, iso:String(g.year).padStart(4,'0')+'-'+String(g.month).padStart(2,'0')+'-'+String(g.day).padStart(2,'0') });
 }
+function dayNumberToJalali(jdn) {
+  const gregorian=dayNumberToGregorian(jdn);
+  let jy=gregorian.year-621;
+  const calendar=jalCal(jy);
+  const firstDay=gregorianToDayNumber(gregorian.year,3,calendar.march);
+  let k=jdn-firstDay;
+  let jm,jd;
+  if(k>=0){
+    if(k<=185){jm=1+div(k,31);jd=mod(k,31)+1;return {year:jy,month:jm,day:jd};}
+    k-=186;
+  }else{
+    jy-=1;k+=179;
+    if(calendar.leap===1)k+=1;
+  }
+  jm=7+div(k,30);jd=mod(k,30)+1;
+  return {year:jy,month:jm,day:jd};
+}
+export function gregorianToJalali(value) {
+  const text=normalizeDigits(typeof value==='string'?value:value instanceof Date?value.toISOString().slice(0,10):'').trim();
+  const match=/^(\\d{4})-(\\d{1,2})-(\\d{1,2})$/.exec(text);
+  if(!match)throw new TypeError('invalid_gregorian_date_format');
+  const year=Number(match[1]),month=Number(match[2]),day=Number(match[3]);
+  const check=new Date(Date.UTC(year,month-1,day));
+  if(check.getUTCFullYear()!==year||check.getUTCMonth()+1!==month||check.getUTCDate()!==day)throw new RangeError('invalid_gregorian_date');
+  const jalali=dayNumberToJalali(gregorianToDayNumber(year,month,day));
+  return Object.freeze({...jalali,iso:String(jalali.year).padStart(4,'0')+'/'+String(jalali.month).padStart(2,'0')+'/'+String(jalali.day).padStart(2,'0')});
+}
 export function formatJalaliDate(value, separator = '/') {
   const date = typeof value === 'string' ? parseJalaliDate(value) : parseJalaliDate(value.year+'/'+value.month+'/'+value.day);
   return [date.year, String(date.month).padStart(2,'0'), String(date.day).padStart(2,'0')].join(separator);
