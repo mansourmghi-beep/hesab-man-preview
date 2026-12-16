@@ -84,7 +84,30 @@ function prepareDesktopWorkspace() {
       '.desktop-invoice-grid{width:min(100%,1000px);margin-inline:auto}',
       '.desktop-invoice-panel{min-width:0}',
       '.sidebar{overflow-y:auto;overscroll-behavior:contain}',
-      '@media(max-width:720px){.main{display:block;min-height:100vh}#desktopPageContent{width:100%;margin:0}.topbar{width:100%}}'
+      '@media(max-width:720px){.main{display:block;min-height:100vh}#desktopPageContent{width:100%;margin:0}.topbar{width:100%}}',
+      '.main:has(.desktop-invoice-grid){height:100dvh;min-height:0;overflow:hidden;padding:8px 14px 10px;gap:6px}',
+      '.main:has(.desktop-invoice-grid) .topbar{position:relative;top:auto;margin:0;padding:4px 0 7px;flex:0 0 auto}',
+      '.main:has(.desktop-invoice-grid) #desktopPageContent{width:100%;max-width:none;flex:1 1 auto;min-height:0;margin:0;display:flex;flex-direction:column}',
+      '.main:has(.desktop-invoice-grid) .desktop-toolbar{flex:0 0 auto;margin:0 0 6px}',
+      '.desktop-invoice-grid{width:100%;max-width:none;flex:1 1 auto;min-height:0;grid-template-columns:minmax(0,1fr) 340px;gap:9px;align-items:stretch}',
+      '.desktop-invoice-grid>.desktop-invoice-panel{min-height:0;overflow:hidden;padding:9px}',
+      '.desktop-invoice-grid>.desktop-invoice-panel:first-child{display:flex;flex-direction:column}',
+      '.desktop-invoice-grid>.desktop-invoice-panel:first-child .desktop-form{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}',
+      '.desktop-invoice-grid>.desktop-invoice-panel:first-child .desktop-field.full{grid-column:span 2}',
+      '.desktop-invoice-grid .desktop-field{gap:3px}',
+      '.desktop-invoice-grid .desktop-field input,.desktop-invoice-grid .desktop-field select{padding:6px 8px;min-height:34px}',
+      '.desktop-invoice-grid .section-head{margin:7px 0 5px}',
+      '#desktopInvoiceCartRows{flex:1 1 auto;min-height:0;overflow:auto}',
+      '#desktopInvoiceCartRows table{font-size:11px}',
+      '#desktopInvoiceCartRows th,#desktopInvoiceCartRows td{padding:3px 4px;white-space:nowrap}',
+      '#desktopInvoiceCartRows input{padding:4px 5px;min-height:29px;font-size:11px}',
+      '.desktop-invoice-grid aside h3{margin:0 0 7px;font-size:14px}',
+      '.desktop-invoice-grid aside .desktop-field{margin-bottom:5px}',
+      '.desktop-invoice-grid aside .desktop-invoice-summary{padding:4px 1px;font-size:12px}',
+      '.desktop-invoice-grid aside .desktop-actions{margin-top:7px;gap:6px}',
+      '@media(max-height:760px) and (min-width:721px){.main:has(.desktop-invoice-grid){padding-top:4px;padding-bottom:5px}.desktop-invoice-grid>.desktop-invoice-panel{padding:7px}.desktop-invoice-grid .desktop-field input,.desktop-invoice-grid .desktop-field select{min-height:30px;padding:4px 7px}.desktop-invoice-grid aside .desktop-field{margin-bottom:3px}.desktop-invoice-grid aside .desktop-invoice-summary{padding:3px 1px}}',
+      '@media(max-width:1050px){.main:has(.desktop-invoice-grid){height:auto;min-height:100vh;overflow-y:auto}.desktop-invoice-grid{grid-template-columns:minmax(0,1fr) 300px}}',
+      '@media(max-width:760px){.main:has(.desktop-invoice-grid){height:auto;min-height:100vh;overflow-y:auto}.desktop-invoice-grid{grid-template-columns:1fr}.desktop-invoice-grid>.desktop-invoice-panel{overflow:visible}.main:has(.desktop-invoice-grid) #desktopPageContent{display:block}}'
     ].join('');
     document.head.appendChild(style);
   }
@@ -467,7 +490,7 @@ async function renderDesktopInvoicePage(kind) {
       purchase?'<div class="desktop-field full"><label>تأمین‌کننده</label><select id="desktopInvoiceSupplier"><option value="">انتخاب تأمین‌کننده</option>'+supplierOptions+'</select></div>':'<div class="desktop-field"><label>نام مشتری (اختیاری؛ بدون حساب دائمی)</label><input id="desktopInvoiceCustomer" placeholder="مشتری گذری"></div>',
       '<div class="desktop-field"><label>شماره فاکتور (اختیاری)</label><input id="desktopInvoiceNumber" placeholder="شماره دستی"></div>',
       '<div class="desktop-field"><label>تاریخ شمسی</label><input id="desktopInvoiceDate" value="'+new Date().toLocaleDateString('fa-IR')+'"></div>',
-      '<div class="desktop-field"><label>تخفیف کل فاکتور (تومان)</label><input id="desktopInvoiceDiscount" '+(purchase&&!desktopPurchasePricesUnlocked?'type="password" disabled':'inputmode="numeric"')+' value="0"></div>',
+      '<div class="desktop-field"><label>تخفیف کل فاکتور (تومان)</label><input id="desktopInvoiceDiscount" type="text" dir="ltr" '+(purchase&&!desktopPurchasePricesUnlocked?'disabled':'inputmode="numeric" autocomplete="off"')+' value="0"></div>',
       '</div>',
       '<div class="section-head"><h3>اقلام فاکتور</h3><span>برای افزودن کالا از انبار، کارت کالا را انتخاب کنید</span></div>',
       '<div id="desktopInvoiceCartRows"></div>',
@@ -497,7 +520,7 @@ async function renderDesktopInvoicePage(kind) {
     const privacyButton=document.getElementById('desktopPurchasePrivacy');if(privacyButton)privacyButton.onclick=toggleDesktopPurchasePriceAccess;
     document.getElementById('desktopInvoicePaymentMode').onchange=function(){renderDesktopInvoicePaymentFields();updateDesktopInvoiceTotals(kind);};
     ['desktopInvoicePaid','desktopInvoiceCash','desktopInvoiceCheque','desktopInvoiceDue'].forEach(function(id){const el=document.getElementById(id);if(el)el.addEventListener('input',function(){updateDesktopInvoiceTotals(kind);});});
-    document.getElementById('desktopInvoiceDiscount').oninput=function(){renderDesktopInvoiceCart(kind);};
+    document.getElementById('desktopInvoiceDiscount').addEventListener('input',function(){updateDesktopInvoiceTotals(kind);});
     document.getElementById('desktopInvoiceSave').onclick=function(){saveDesktopInvoice(kind,false);};
     document.getElementById('desktopInvoiceSavePrint').onclick=function(){saveDesktopInvoice(kind,true);};
     renderDesktopInvoicePaymentFields();
@@ -539,12 +562,13 @@ function renderDesktopInvoiceCart(kind) {
   if(!host)return;
   const cart=desktopInvoiceCarts[kind];
   if(!cart.length){host.innerHTML='<div class="desktop-empty">هنوز کالایی به فاکتور اضافه نشده است.</div>';updateDesktopInvoiceTotals(kind);return;}
-  host.innerHTML='<table><thead><tr><th>کالا</th><th>تعداد</th><th>قیمت واحد (تومان)</th><th>مبلغ</th><th></th></tr></thead><tbody>'+cart.map(function(item,index){
+  host.innerHTML='<table><thead><tr><th>کالا</th><th>تعداد</th><th>قیمت واحد (تومان)</th><th>تخفیف ردیف (تومان)</th><th>مبلغ نهایی</th><th></th></tr></thead><tbody>'+cart.map(function(item,index){
     const gross=Number(item.qty||0)*Number(item.price||0);
-    return '<tr><td>'+esc(item.name)+'</td><td><input data-invoice-qty="'+index+'" inputmode="decimal" value="'+esc(item.qty)+'" style="width:76px"></td><td><input data-invoice-price="'+index+'" '+(kind==='purchase'&&!desktopPurchasePricesUnlocked?'type="password" disabled':'inputmode="numeric"')+' value="'+esc(item.price)+'" style="width:120px"></td><td>'+(kind==='purchase'&&!desktopPurchasePricesUnlocked?'••••':money(gross))+'</td><td><button class="btn" data-invoice-remove="'+index+'">حذف</button></td></tr>';
+    return '<tr><td>'+esc(item.name)+'</td><td><input data-invoice-qty="'+index+'" inputmode="decimal" value="'+esc(item.qty)+'" style="width:62px"></td><td><input data-invoice-price="'+index+'" '+(kind==='purchase'&&!desktopPurchasePricesUnlocked?'type="password" disabled':'inputmode="numeric"')+' value="'+esc(item.price)+'" style="width:105px"></td><td><input data-invoice-line-discount="'+index+'" '+(kind==='purchase'&&!desktopPurchasePricesUnlocked?'disabled':'inputmode="numeric"')+' value="'+esc(item.lineDiscount||0)+'" style="width:105px"></td><td>'+(kind==='purchase'&&!desktopPurchasePricesUnlocked?'••••':money(Math.max(0,gross-Number(item.lineDiscount||0))))+'</td><td><button class="btn" data-invoice-remove="'+index+'">حذف</button></td></tr>';
   }).join('')+'</tbody></table>';
   host.querySelectorAll('[data-invoice-qty]').forEach(function(input){input.onchange=function(){cart[Number(input.dataset.invoiceQty)].qty=Number(input.value);renderDesktopInvoiceCart(kind);};});
   host.querySelectorAll('[data-invoice-price]').forEach(function(input){input.onchange=function(){cart[Number(input.dataset.invoicePrice)].price=Number(input.value);renderDesktopInvoiceCart(kind);};});
+  host.querySelectorAll('[data-invoice-line-discount]').forEach(function(input){input.addEventListener('input',function(){cart[Number(input.dataset.invoiceLineDiscount)].lineDiscount=input.value;updateDesktopInvoiceTotals(kind);});input.addEventListener('change',function(){cart[Number(input.dataset.invoiceLineDiscount)].lineDiscount=input.value;updateDesktopInvoiceTotals(kind);});});
   host.querySelectorAll('[data-invoice-remove]').forEach(function(button){button.onclick=function(){cart.splice(Number(button.dataset.invoiceRemove),1);renderDesktopInvoiceCart(kind);};});
   updateDesktopInvoiceTotals(kind);
 }
@@ -553,7 +577,7 @@ function getDesktopInvoiceCalculation(kind) {
   return core().prepareLegacyInvoice({
     type:kind,
     items:desktopInvoiceCarts[kind].map(function(item){
-      return {productId:item.productId,name:item.name,price:item.price,costPrice:item.costPrice||0,qty:item.qty};
+      return {productId:item.productId,name:item.name,price:item.price,costPrice:item.costPrice||0,qty:item.qty,lineDiscount:item.lineDiscount||0};
     }),
     invoiceDiscount:discount
   });
@@ -627,7 +651,7 @@ async function saveDesktopInvoice(kind,shouldPrint) {
     const discount=core().parseToman(document.getElementById('desktopInvoiceDiscount')?.value||0);
     const calculation=core().prepareLegacyInvoice({
       type:kind,
-      items:cartSnapshot.map(function(item){return {productId:item.productId,name:item.name,price:item.price,costPrice:item.costPrice||0,qty:item.qty};}),
+      items:cartSnapshot.map(function(item){return {productId:item.productId,name:item.name,price:item.price,costPrice:item.costPrice||0,qty:item.qty,lineDiscount:item.lineDiscount||0};}),
       invoiceDiscount:discount
     });
     const paymentRows=buildDesktopPaymentRows(kind,calculation.total);
@@ -1136,7 +1160,7 @@ async function desktopAddProductToInvoice(kind) {
     existing.qty+=1;
     if(kind==='sale')existing.costPrice=costPrice;
   } else {
-    cart.push({productId:product.id,name:product.name,price:kind==='sale'?Number(product.sale_price_toman||0):0,costPrice,qty:1,sku:product.sku||null,unitName:product.unit_name||'عدد'});
+    cart.push({productId:product.id,name:product.name,price:kind==='sale'?Number(product.sale_price_toman||0):0,costPrice,qty:1,lineDiscount:0,sku:product.sku||null,unitName:product.unit_name||'عدد'});
   }
   closeProduct();
   desktopSetPage(kind==='sale'?'فاکتور فروش':'فاکتور خرید');
