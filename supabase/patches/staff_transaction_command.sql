@@ -219,9 +219,6 @@ declare
  v_new text := $new$  if v_inbox.entity_table='staff_personal_expense_commands' then
     return private.apply_staff_personal_expense_command_core(v_inbox.id);
   end if;
-  if v_inbox.entity_table='staff_transaction_commands' then
-    return private.apply_staff_transaction_command_core(v_inbox.id);
-  end if;
   if v_inbox.entity_table not in ('products','suppliers','staff','stock_commands','store_expenses') then$new$;
 begin
  select pg_get_functiondef('private.process_sync_inbox_core(uuid)'::regprocedure) into v_definition;
