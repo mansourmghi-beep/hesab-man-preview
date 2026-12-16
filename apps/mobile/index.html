@@ -1431,6 +1431,7 @@
         console.error('Sale invoice calculation failed', error);
         return toast('اطلاعات کالاها یا تخفیف فاکتور معتبر نیست');
       }
+      const cartSnapshot = saleCart.map(item => ({...item}));
       const subtotal = calculation.subtotal;
       const discountAmount = calculation.discountAmount;
       const total = calculation.total;
@@ -1468,12 +1469,13 @@
       inv.partyId = Number(document.getElementById('sale-party')?.value) || null; inv.partyName = parties.find(p=>p.id===inv.partyId)?.name || '';
       inv.id = await add('invoices', inv);
       await addInvoicePaymentDocs(inv,'sale');
+      const cloudResult = await syncLegacyInvoiceToCloud(inv,cartSnapshot,requestedDiscount);
       saleCart = [];
       await loadAll();
       closeModal();
       updateSaleCartBar();
       renderSaleProducts();
-      toast('فاکتور فروش ثبت شد');
+      toast(cloudResult.message||'فاکتور فروش ثبت شد');
       showPage('dashboard');
     }
 
@@ -1606,6 +1608,85 @@
       else closeModal();
     }
 
+    async function syncLegacyInvoiceToCloud(inv, cartSnapshot, requestedDiscount) {
+      const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
+      if(!core||!context)return {status:'local_only',message:'فاکتور فقط روی این دستگاه ثبت شد؛ اتصال حساب مشترک آماده نیست.'};
+      try{
+        const cloudLines=cartSnapshot.map(cartLine=>{
+          const product=products.find(p=>Number(p.id)===Number(cartLine.productId));
+          if(!product?.cloudId)throw new Error('invoice_product_not_synced');
+          return {
+            productId:String(product.cloudId),name:cartLine.name,price:cartLine.price,
+            costPrice:cartLine.costPrice??product.buyPrice??0,qty:cartLine.qty,
+            sku:product.sku||null,unitName:product.unit_name||'عدد'
+          };
+        });
+        let supplier=null;
+        if(inv.type==='purchase'){
+          supplier=parties.find(p=>Number(p.id)===Number(inv.partyId));
+          if(!supplier?.cloudId)throw new Error('invoice_supplier_not_synced');
+        }
+        const cloudCalculation=core.prepareLegacyInvoice({
+          type:inv.type,
+          items:cloudLines.map(line=>({productId:line.productId,name:line.name,price:line.price,costPrice:line.costPrice,qty:line.qty})),
+          invoiceDiscount:requestedDiscount
+        });
+        const issuedDate=new Date(inv.date||Date.now());
+        issuedDate.setHours(12,0,0,0);
+        const draft=await core.createInvoiceDraft(context,{
+          invoiceKind:inv.type,
+          calculation:cloudCalculation,
+          items:cloudLines.map(line=>({sku:line.sku,unitName:line.unitName,productName:line.name})),
+          issuedAt:issuedDate.toISOString(),
+          externalNumber:inv.invoiceNumber||null,
+          supplierId:supplier?.cloudId||null,
+          counterpartyName:inv.type==='purchase'?(supplier?.name||''):inv.partyName||'',
+          counterpartyPhone:supplier?.phone||'',
+          notes:inv.note||''
+        });
+        inv.cloudId=draft.invoiceId;
+        await put('invoices',inv);
+
+        const docs=(await getAll('paymentDocuments')).filter(doc=>Number(doc.invoiceId)===Number(inv.id)&&Number(doc.amount||0)>0);
+        for(const doc of docs){
+          let method=doc.method||'cash';
+          if(method==='check'||method==='cheque')method='cheque';
+          else if(method==='card2card')method='card';
+          const paidDate=new Date(doc.date||inv.date||Date.now());
+          paidDate.setHours(12,0,0,0);
+          const paymentInput={
+            invoiceId:draft.invoiceId,invoiceKind:inv.type,method,amount:doc.amount,
+            paidAt:paidDate.toISOString(),referenceNumber:doc.info||doc.checkNum||'',
+            notes:doc.note||''
+          };
+          if(method==='cheque'){
+            const due=core.parseJalaliDate(doc.checkDue||'');
+            if(!due?.iso)throw new Error('payment_check_due_date_required');
+            paymentInput.checkDueDate=core.jalaliToGregorian(due.iso).iso;
+            paymentInput.checkSerialNumber=doc.checkNum||'';
+          }
+          const queued=await core.recordInvoicePayment(context,paymentInput);
+          doc.cloudId=queued.paymentId;
+          doc.status=method==='cheque'?'pending':'cleared';
+          await put('paymentDocuments',doc);
+        }
+
+        const posted=await core.postInvoiceDraft(context,draft.invoiceId);
+        if(posted.status==='posted'){
+          await syncProductsFromCloud({skipNetworkSync:true});
+          return {status:'posted',message:'فاکتور در دفتر مشترک ثبت و نهایی شد.'};
+        }
+        if(posted.status==='awaiting_manager')return {status:'queued',message:'فاکتور و پرداخت‌ها ثبت و برای نهایی‌سازی مدیر در صف قرار گرفتند.'};
+        return {status:'queued',message:'فاکتور و پرداخت‌ها آفلاین ذخیره شدند و پس از اتصال همگام می‌شوند.'};
+      }catch(error){
+        console.warn('Cloud invoice posting deferred; legacy local invoice is preserved:',error);
+        if(inv.cloudId)return {status:'queued',message:'فاکتور روی دستگاه ثبت شد و نسخه مشترک آن در صف ارسال/نهایی‌سازی باقی ماند.'};
+        if(error.message==='invoice_product_not_synced')return {status:'local_only',message:'فاکتور محلی ثبت شد؛ کالاهای انتخاب‌شده هنوز به دفتر مشترک منتقل نشده‌اند.'};
+        if(error.message==='invoice_supplier_not_synced')return {status:'local_only',message:'فاکتور محلی ثبت شد؛ تأمین‌کننده هنوز به دفتر مشترک متصل نشده است.'};
+        return {status:'local_only',message:'فاکتور محلی ثبت شد؛ همگام‌سازی ابری انجام نشد: '+error.message};
+      }
+    }
+
     async function addInvoicePaymentDocs(inv,prefix) {
       const method=inv.payMethod;
       if(method==='credit') {
@@ -1651,6 +1732,7 @@
         console.error('Purchase invoice calculation failed', error);
         return toast('اطلاعات کالاها یا تخفیف فاکتور معتبر نیست');
       }
+      const cartSnapshot = purchaseCart.map(item => ({...item}));
       const subtotal = calculation.subtotal;
       const discountAmount = calculation.discountAmount;
       const total = calculation.total;
@@ -1694,12 +1776,13 @@
       inv.partyName = parties.find(p => p.id === inv.partyId)?.name || '';
       inv.id = await add('invoices', inv);
       await addInvoicePaymentDocs(inv,'purchase');
+      const cloudResult = await syncLegacyInvoiceToCloud(inv,cartSnapshot,requestedDiscount);
       purchaseCart = [];
       await loadAll();
       closeModal();
       updatePurchaseCartBar();
       renderPurchaseProducts();
-      toast('فاکتور خرید ثبت شد');
+      toast(cloudResult.message||'فاکتور خرید ثبت شد');
       showPage('dashboard');
     }
 
