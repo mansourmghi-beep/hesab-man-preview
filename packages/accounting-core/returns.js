@@ -124,6 +124,24 @@ export function calculateReturn({
     }
   }
 
+  // Verify the supplied history itself matches the original invoice snapshots.
+  // This prevents a malformed or edited prior return from distorting later refunds.
+  for (const [index, previous] of previousByLine) {
+    const source = sourceLines[index];
+    if (previous.quantityUnits > source.quantityUnits) {
+      throw new RangeError('previous_return_quantity_exceeds_original_line_' + index);
+    }
+    const expectedAmount = proportionalCumulative(
+      source.amount, previous.quantityUnits, source.quantityUnits
+    );
+    const expectedCost = proportionalCumulative(
+      source.costAmount, previous.quantityUnits, source.quantityUnits
+    );
+    if (previous.amount !== expectedAmount || previous.costAmount !== expectedCost) {
+      throw new RangeError('previous_return_snapshot_mismatch_line_' + index);
+    }
+  }
+
   const requestedByLine = new Map();
   for (const item of returnItems) {
     if (!item || typeof item !== 'object') throw new TypeError('invalid_return_line');
