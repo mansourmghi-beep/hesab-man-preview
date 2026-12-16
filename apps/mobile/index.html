@@ -2824,7 +2824,7 @@
     async function syncProductsFromCloud({ skipNetworkSync = false } = {}) {
       const core = globalThis.HesabManCore;
       const context = globalThis.HesabManContext;
-      if (!core || !context) return;
+      if (!core || !context) return false;
       let syncCompleted = skipNetworkSync;
       if (!skipNetworkSync && navigator.onLine) {
         try {
@@ -2869,6 +2869,7 @@
         }
       }
       await loadAll();
+      return syncCompleted;
     }
 
     async function syncOperationsFromCloud({skipNetworkSync=false}={}) {
@@ -2935,10 +2936,10 @@
         if ('serviceWorker' in navigator) {
           try { await navigator.serviceWorker.register('sw.js'); } catch (e) {}
         }
-        void syncProductsFromCloud().then(() => syncOperationsFromCloud({skipNetworkSync:true}));
+        void syncProductsFromCloud().then(completed => syncOperationsFromCloud({skipNetworkSync:completed}));
         window.addEventListener('online', async () => {
-          await syncProductsFromCloud();
-          await syncOperationsFromCloud({skipNetworkSync:true});
+          const completed = await syncProductsFromCloud();
+          await syncOperationsFromCloud({skipNetworkSync:completed});
         });
       } catch (error) {
         hesabManStarted = false;
