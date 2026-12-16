@@ -210,7 +210,8 @@ test('desktop preview uses the same Supabase sign-in and sign-up gate', async ()
   assert.match(auth, /Auth\.signInWithEmail/);
   assert.match(auth, /Auth\.signUpWithEmail/);
   assert.match(auth, /globalThis\.lockDesktopAuth = lockAuth/);
-  assert.match(desktop, /همگام‌سازی اطلاعات حسابداری هنوز فعال نشده است/);
+  assert.match(desktop, /اطلاعات فروشگاه شما به‌صورت امن همگام‌سازی می‌شود/);
+  assert.doesNotMatch(desktop, /همگام‌سازی اطلاعات حسابداری هنوز فعال نشده است/);
 });
 
 test('all inline desktop scripts remain syntactically valid', async () => {
