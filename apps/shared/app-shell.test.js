@@ -6,6 +6,8 @@ import vm from 'node:vm';
 
 const mobilePath = fileURLToPath(new URL('../mobile/index.html', import.meta.url));
 const desktopPath = fileURLToPath(new URL('../desktop/index.html', import.meta.url));
+const mobileSwPath = fileURLToPath(new URL('../mobile/sw.js', import.meta.url));
+const desktopSwPath = fileURLToPath(new URL('../desktop/sw.js', import.meta.url));
 
 async function read(path) {
   return readFile(path, 'utf8');
@@ -35,4 +37,30 @@ test('mobile classic inline script remains syntactically valid', async () => {
   const match = /<script>([\s\S]*?)<\/script>/i.exec(mobile);
   assert.ok(match, 'classic inline script must exist');
   assert.doesNotThrow(() => new vm.Script(match[1]), 'mobile inline script must parse');
+});
+
+
+test('both offline caches include the shared bridge and every core module', async () => {
+  const [mobileSw, desktopSw] = await Promise.all([read(mobileSwPath), read(desktopSwPath)]);
+  const assets = [
+    'core-bridge.js', 'legacy-adapter.js', 'accounting-core/index.js',
+    'accounting-core/money.js', 'accounting-core/dates.js',
+    'accounting-core/discounts.js', 'accounting-core/invoices.js',
+    'accounting-core/payments.js', 'accounting-core/inventory.js',
+    'accounting-core/returns.js', 'accounting-core/suppliers.js',
+    'accounting-core/expenses.js', 'accounting-core/staff.js',
+    'accounting-core/reports.js'
+  ];
+  for (const asset of assets) {
+    assert.ok(mobileSw.includes(asset), 'mobile cache missing ' + asset);
+    assert.ok(desktopSw.includes(asset), 'desktop cache missing ' + asset);
+  }
+});
+
+test('mobile and desktop service workers have separate staging cache namespaces', async () => {
+  const [mobileSw, desktopSw] = await Promise.all([read(mobileSwPath), read(desktopSwPath)]);
+  assert.match(mobileSw, /hesab-man-mobile-staging-v21-/);
+  assert.match(desktopSw, /hesab-man-desktop-staging-v21-/);
+  assert.doesNotThrow(() => new vm.Script(mobileSw));
+  assert.doesNotThrow(() => new vm.Script(desktopSw));
 });
