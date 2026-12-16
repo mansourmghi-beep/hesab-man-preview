@@ -77,5 +77,8 @@ test('maps return invoice types and local original invoice link',()=>{
 });
 
 test('rejects cloud invoices with invalid money snapshots',()=>{
-  assert.throws(()=>mapCloudInvoiceToLegacy({invoice:{...invoice,total_toman:-1},localInvoiceId:1}),/invoice_total_invalid/);
+  assert.throws(()=>mapCloudInvoiceToLegacy({
+    invoice:{...invoice,total_toman:-1},localInvoiceId:1,
+    items:[{product_id:productId,product_name_snapshot:'کالا',quantity:1,unit_price_toman:100000,line_discount_toman:5000,line_total_toman:95000,cost_amount_toman:30000}]
+  }),/invoice_total_invalid/);
 });
