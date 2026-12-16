@@ -196,20 +196,46 @@ async function renderDesktopLivePage(name) {
 }
 
 
+
+async function reverseDesktopPayment(paymentId) {
+  const reason=window.prompt('علت برگشت پرداخت را بنویسید (حداکثر ۵۰۰ حرف):');
+  if(reason===null)return;
+  if(!reason.trim())return notice('ثبت علت برگشت الزامی است.');
+  if(!window.confirm('این پرداخت به‌صورت سند معکوس ثبت می‌شود و سابقه اصلی حذف نخواهد شد. ادامه می‌دهید؟'))return;
+  try {
+    const queued=await core().reverseInvoicePayment(context(),{paymentId,reason});
+    try {
+      const sync=await core().syncNow(context());
+      const result=(sync.paymentReversalResults||[]).find(function(item){return item.commandId===queued.commandId;});
+      if(result?.status==='applied')notice('برگشت پرداخت ثبت شد و مانده فاکتور دوباره محاسبه شد.');
+      else notice('درخواست برگشت به‌صورت امن ذخیره شد و در صف ثبت قرار گرفت؛ تا تأیید سرور، مانده قطعی تغییر نمی‌کند.');
+    } catch(syncError) {
+      notice('درخواست برگشت روی این دستگاه ذخیره شد؛ پس از اتصال و همگام‌سازی ثبت نهایی انجام می‌شود.');
+    }
+    await renderDesktopPaymentsPage();
+  } catch(error) {
+    notice('برگشت پرداخت انجام نشد: '+(error.message||'خطای نامشخص'));
+  }
+}
+
 async function renderDesktopPaymentsPage() {
   const host=document.getElementById('desktopPageContent');
   try {
     const storeId=context().storeId;
-    const [paymentRows,allocationRows,invoices,checks]=await Promise.all([
+    const [paymentRows,allocationRows,invoices,checks,reversalCommands]=await Promise.all([
       core().listLocalEntities({storeId,entityTable:'payments'}),
       core().listLocalEntities({storeId,entityTable:'payment_allocations'}),
       core().listLocalInvoices(context()),
-      core().listChecks(context())
+      core().listChecks(context()),
+      core().listPaymentReversalCommands({storeId,statuses:['pending','sending']})
     ]);
     const payments=paymentRows.filter(function(row){return !row.deleted;}).map(function(row){return row.payload;});
     const allocations=allocationRows.filter(function(row){return !row.deleted;}).map(function(row){return row.payload;});
     const invoiceMap=new Map(invoices.map(function(invoice){return [String(invoice.id),invoice];}));
     const checkByPayment=new Map(checks.map(function(check){return [String(check.payment_id),check];}));
+    const reversedPaymentIds=new Set(payments.filter(function(payment){return payment.reversal_of_payment_id;}).map(function(payment){return String(payment.reversal_of_payment_id);}));
+    const pendingReversalIds=new Set(reversalCommands.map(function(command){return String(command.paymentId);}));
+    const canManage=['owner','admin','manager'].includes(context().role);
     const rows=payments.sort(function(a,b){return String(b.paid_at||'').localeCompare(String(a.paid_at||''));}).map(function(payment){
       const linked=allocations.filter(function(item){return String(item.payment_id)===String(payment.id);});
       const invoiceNames=linked.map(function(item){return invoiceMap.get(String(item.invoice_id));})
@@ -218,11 +244,18 @@ async function renderDesktopPaymentsPage() {
       const kindLabels={receipt:'دریافت فروش',debt_collection:'وصول طلب',supplier_payment:'پرداخت خرید',refund_out:'بازپرداخت فروش',refund_in:'دریافت برگشت خرید',expense_payment:'پرداخت هزینه',staff_payment:'پرداخت حقوق',reversal:'سند معکوس'};
       const linkedCheck=checkByPayment.get(String(payment.id));
       const checkStates={pending:'در انتظار وصول',cleared:'وصول‌شده',bounced:'برگشت‌خورده',returned:'عودت‌شده',cancelled:'باطل‌شده'};
-      const state=payment.reversal_of_payment_id?'معکوس‌شده':payment.method==='cheque'?(checkStates[linkedCheck?.status]||'وضعیت چک نامشخص'):payment.is_cleared?'قطعی':'در انتظار';
+      const pendingReversal=pendingReversalIds.has(String(payment.id));
+      const reversed=reversedPaymentIds.has(String(payment.id));
+      const state=pendingReversal?'در صف برگشت':payment.reversal_of_payment_id?'سند معکوس':payment.method==='cheque'?(checkStates[linkedCheck?.status]||'وضعیت چک نامشخص'):payment.is_cleared?'قطعی':'در انتظار';
+      const eligible=canManage&&!payment.reversal_of_payment_id&&!reversed&&!pendingReversal&&(payment.method==='cheque'?linkedCheck?.status==='cleared':payment.is_cleared===true);
+      const action=eligible?'<button class="btn btn-outline btn-sm" data-reverse-payment="'+esc(payment.id)+'">برگشت پرداخت</button>':pendingReversal?'<span class="desktop-muted">در صف ثبت</span>':'—';
       const paidAt=payment.paid_at&&Number.isFinite(Date.parse(payment.paid_at))?new Date(payment.paid_at).toLocaleDateString('fa-IR'):'—';
-      return '<tr><td>'+esc(kindLabels[payment.payment_kind]||payment.payment_kind||'—')+'</td><td>'+esc(invoiceNames.join('، ')||'—')+'</td><td>'+esc(methodLabels[payment.method]||payment.method||'—')+'</td><td>'+money(payment.amount_toman)+' تومان</td><td>'+esc(paidAt)+'</td><td>'+esc(state)+'</td><td>'+esc(payment.reference_number||payment.notes||'—')+'</td></tr>';
+      return '<tr><td>'+esc(kindLabels[payment.payment_kind]||payment.payment_kind||'—')+'</td><td>'+esc(invoiceNames.join('، ')||'—')+'</td><td>'+esc(methodLabels[payment.method]||payment.method||'—')+'</td><td>'+money(payment.amount_toman)+' تومان</td><td>'+esc(paidAt)+'</td><td>'+esc(state)+'</td><td>'+esc(payment.reference_number||payment.notes||'—')+'</td><td>'+action+'</td></tr>';
     }).join('');
-    host.innerHTML='<section class="panel"><div class="section-head"><h3>اسناد پرداختی و دریافتی</h3><span>فقط سوابق ثبت‌شده در دفتر مشترک</span></div><div style="overflow:auto"><table class="table"><thead><tr><th>نوع سند</th><th>فاکتور مرتبط</th><th>روش</th><th>مبلغ</th><th>تاریخ</th><th>وضعیت</th><th>شرح</th></tr></thead><tbody>'+ (rows||'') +'</tbody></table></div>'+(payments.length?'':'<div class="desktop-empty">هنوز سند پرداخت یا دریافتی همگام‌شده‌ای وجود ندارد.</div>')+'</section>';
+    host.innerHTML='<section class="panel"><div class="section-head"><h3>اسناد پرداختی و دریافتی</h3><span>فقط سوابق ثبت‌شده در دفتر مشترک</span></div><div style="overflow:auto"><table class="table"><thead><tr><th>نوع سند</th><th>فاکتور مرتبط</th><th>روش</th><th>مبلغ</th><th>تاریخ</th><th>وضعیت</th><th>شرح</th><th>عملیات</th></tr></thead><tbody>'+ (rows||'') +'</tbody></table></div>'+(payments.length?'':'<div class="desktop-empty">هنوز سند پرداخت یا دریافتی همگام‌شده‌ای وجود ندارد.</div>')+'</section>';
+    host.querySelectorAll('[data-reverse-payment]').forEach(function(button){
+      button.addEventListener('click',function(){reverseDesktopPayment(button.getAttribute('data-reverse-payment'));});
+    });
   } catch(error) {
     host.innerHTML='<section class="panel">بارگذاری اسناد پرداختی انجام نشد: '+esc(error.message)+'</section>';
   }
