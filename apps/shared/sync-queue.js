@@ -7,7 +7,7 @@
  */
 
 export const SYNC_DB_NAME = 'HesabManDB';
-export const SYNC_DB_VERSION = 6;
+export const SYNC_DB_VERSION = 7;
 export const LEGACY_SYNC_DB_NAME = 'HesabManCoreStagingDB';
 export const LEGACY_SYNC_DB_VERSION = 4;
 
@@ -136,6 +136,12 @@ function ensureUnifiedStores(db) {
     transitions.createIndex('by_store', 'storeId', { unique: false });
     transitions.createIndex('by_check', 'checkId', { unique: false });
     transitions.createIndex('by_status', 'status', { unique: false });
+  }
+  if (!db.objectStoreNames.contains('payment_reversal_commands')) {
+    const reversals = db.createObjectStore('payment_reversal_commands', { keyPath: 'commandId' });
+    reversals.createIndex('by_store', 'storeId', { unique: false });
+    reversals.createIndex('by_payment', 'paymentId', { unique: false });
+    reversals.createIndex('by_status', 'status', { unique: false });
   }
   if (!db.objectStoreNames.contains('device_settings')) db.createObjectStore('device_settings', { keyPath: 'key' });
   if (!db.objectStoreNames.contains('local_entities')) {
@@ -612,4 +618,76 @@ export async function failCheckTransitionCommand(commandId, reason, { db } = {})
   }
   await done;
   return Object.freeze(record);
+}
+
+export async function enqueuePaymentReversal(command, { db } = {}) {
+  for (const field of ['commandId','storeId','deviceId','actorId','paymentId','reason']) {
+    requiredString(command?.[field], 'payment_reversal_' + field);
+  }
+  const reason=String(command.reason).trim();
+  if(reason.length>500)throw new RangeError('payment_reversal_reason_too_long');
+  const safe=safeJson({
+    commandId:command.commandId,storeId:command.storeId,deviceId:command.deviceId,
+    actorId:command.actorId,paymentId:command.paymentId,reason,
+    createdAt:command.createdAt||new Date().toISOString()
+  });
+  const database=db||await openSyncDatabase();
+  const tx=database.transaction(['payment_reversal_commands'],'readwrite');
+  const done=transactionResult(tx);
+  const store=tx.objectStore('payment_reversal_commands');
+  const existing=await requestResult(store.get(safe.commandId));
+  if(existing){
+    const identity=item=>JSON.stringify([item.storeId,item.deviceId,item.actorId,item.paymentId,item.reason]);
+    if(identity(existing)!==identity(safe))await abortAndThrow(tx,done,'payment_reversal_idempotency_mismatch');
+    await done;return Object.freeze(existing);
+  }
+  const record={...safe,status:'pending',attempts:0};
+  store.add(record);await done;return Object.freeze(record);
+}
+
+export async function listPaymentReversalCommands({storeId,paymentId,statuses=['pending','sending']}={}, {db}={}) {
+  const database=db||await openSyncDatabase();
+  const tx=database.transaction(['payment_reversal_commands'],'readonly');
+  const done=transactionResult(tx);
+  const records=await requestResult(tx.objectStore('payment_reversal_commands').getAll());
+  await done;
+  return records.filter(item=>(!storeId||item.storeId===storeId)&&(!paymentId||item.paymentId===paymentId)&&statuses.includes(item.status))
+    .sort((a,b)=>a.createdAt.localeCompare(b.createdAt)).map(item=>Object.freeze(item));
+}
+
+export async function markPaymentReversalSending(commandId,{db}={}) {
+  const database=db||await openSyncDatabase();
+  const tx=database.transaction(['payment_reversal_commands'],'readwrite');
+  const done=transactionResult(tx);
+  const store=tx.objectStore('payment_reversal_commands');
+  const record=await requestResult(store.get(requiredString(commandId,'command_id')));
+  if(!record)await abortAndThrow(tx,done,'payment_reversal_not_found');
+  if(['acknowledged','failed'].includes(record.status)){await done;return Object.freeze(record);}
+  record.status='sending';record.attempts=(record.attempts||0)+1;record.lastAttemptAt=new Date().toISOString();
+  store.put(record);await done;return Object.freeze(record);
+}
+
+export async function acknowledgePaymentReversalCommand(commandId,{result,db}={}) {
+  const database=db||await openSyncDatabase();
+  const tx=database.transaction(['payment_reversal_commands'],'readwrite');
+  const done=transactionResult(tx);
+  const store=tx.objectStore('payment_reversal_commands');
+  const record=await requestResult(store.get(requiredString(commandId,'command_id')));
+  if(!record)await abortAndThrow(tx,done,'payment_reversal_not_found');
+  record.status='acknowledged';record.result=result==null?null:safeJson(result);record.acknowledgedAt=new Date().toISOString();
+  store.put(record);await done;return Object.freeze(record);
+}
+
+export async function failPaymentReversalCommand(commandId,reason,{db}={}) {
+  const database=db||await openSyncDatabase();
+  const tx=database.transaction(['payment_reversal_commands'],'readwrite');
+  const done=transactionResult(tx);
+  const store=tx.objectStore('payment_reversal_commands');
+  const record=await requestResult(store.get(requiredString(commandId,'command_id')));
+  if(!record)await abortAndThrow(tx,done,'payment_reversal_not_found');
+  if(record.status!=='acknowledged'){
+    record.status='failed';record.lastError=String(reason||'payment_reversal_failed').slice(0,1000);
+    record.failedAt=new Date().toISOString();store.put(record);
+  }
+  await done;return Object.freeze(record);
 }
