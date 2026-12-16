@@ -1,0 +1,158 @@
+import { createSyncUuid } from './sync-queue.js';
+import { saveLocalEntityBatch, saveLocalEntity, listLocalEntities, getLocalEntity, applyRemoteChanges } from './offline-repository.js';
+import { syncWithSupabase } from './supabase-sync.js';
+import { getSupabaseClient } from './supabase-client.js';
+import { parseToman } from '../../packages/accounting-core/money.js';
+
+const MANAGER_ROLES = new Set(['owner','admin','manager']);
+const PAYMENT_KINDS = Object.freeze({
+  sale: 'receipt',
+  purchase: 'supplier_payment',
+  sale_return: 'refund_out',
+  purchase_return: 'refund_in'
+});
+
+function requiredText(value, field) {
+  if (typeof value !== 'string' || !value.trim()) throw new TypeError(field + '_required');
+  return value.trim();
+}
+function requiredIso(value, field) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) throw new TypeError(field + '_invalid');
+  return date.toISOString();
+}
+function requiredContext(context) {
+  return {
+    storeId: requiredText(context?.storeId,'context_store_id'),
+    deviceId: requiredText(context?.deviceId,'context_device_id'),
+    userId: requiredText(context?.userId,'context_user_id'),
+    role: requiredText(context?.role,'context_role')
+  };
+}
+
+export function prepareInvoiceDraft(context, input, { createId = createSyncUuid } = {}) {
+  const ctx=requiredContext(context);
+  const kind=input?.invoiceKind;
+  if(!['sale','purchase'].includes(kind))throw new TypeError('invoice_kind_must_be_sale_or_purchase');
+  const calculation=input?.calculation;
+  if(!calculation||calculation.type!==kind||!Array.isArray(calculation.lines)||calculation.lines.length===0)throw new TypeError('invoice_calculation_invalid');
+  if(!Number.isSafeInteger(calculation.subtotal)||!Number.isSafeInteger(calculation.totalDiscount)||!Number.isSafeInteger(calculation.total)||calculation.subtotal<0||calculation.totalDiscount<0||calculation.total<0)throw new RangeError('invoice_calculation_totals_invalid');
+  const invoiceId=input.invoiceId||createId();
+  const issuedAt=requiredIso(input.issuedAt,'invoice_issued_at');
+  const header={
+    id:invoiceId,store_id:ctx.storeId,invoice_kind:kind,status:'draft',
+    external_number:input.externalNumber?String(input.externalNumber).trim():null,
+    supplier_id:kind==='purchase'?(input.supplierId||null):null,
+    original_invoice_id:null,
+    counterparty_name_snapshot:input.counterpartyName?String(input.counterpartyName).trim():null,
+    counterparty_phone_snapshot:input.counterpartyPhone?String(input.counterpartyPhone).trim():null,
+    issued_at:issuedAt,due_at:input.dueAt?requiredIso(input.dueAt,'invoice_due_at'):null,
+    subtotal_toman:calculation.subtotal,discount_toman:calculation.totalDiscount,
+    total_toman:calculation.total,notes:input.notes?String(input.notes):null
+  };
+  if(kind==='purchase'&&!header.supplier_id)throw new TypeError('purchase_supplier_id_required');
+  if(header.supplier_id&&typeof header.supplier_id!=='string')throw new TypeError('supplier_id_invalid');
+  const sourceItems=Array.isArray(input.items)?input.items:[];
+  if(sourceItems.length&&sourceItems.length!==calculation.lines.length)throw new TypeError('invoice_item_metadata_count_mismatch');
+  const itemIds=[];
+  const mutations=[{
+    context:ctx,entityTable:'invoices',entityId:invoiceId,operation:'insert',baseRevision:0,payload:header
+  }];
+  calculation.lines.forEach((line,index)=>{
+    const source=sourceItems[index]||{};
+    const itemId=createId();
+    itemIds.push(itemId);
+    const lineDiscount=Number(line.lineDiscount||0)+Number(line.invoiceDiscountShare||0);
+    const item={
+      id:itemId,store_id:ctx.storeId,invoice_id:invoiceId,
+      product_id:requiredText(String(line.productId||''),'invoice_product_id'),
+      product_name_snapshot:requiredText(line.productNameSnapshot||source.productName||'','invoice_product_name'),
+      sku_snapshot:source.sku?String(source.sku):null,
+      quantity:Number(line.quantity),
+      unit_name_snapshot:String(source.unitName||'عدد'),
+      unit_price_toman:line.unitPriceSnapshot,
+      unit_cost_toman:kind==='sale'?line.costPriceSnapshot:null,
+      cost_amount_toman:kind==='sale'?line.costAmountSnapshot:line.finalAmount,
+      line_discount_toman:lineDiscount,
+      line_total_toman:line.finalAmount
+    };
+    if(!Number.isFinite(item.quantity)||item.quantity<=0||!Number.isSafeInteger(item.unit_price_toman)||!Number.isSafeInteger(item.line_total_toman)||!Number.isSafeInteger(item.line_discount_toman))throw new RangeError('invoice_line_values_invalid');
+    if(kind==='sale'&&(!Number.isSafeInteger(item.unit_cost_toman)||!Number.isSafeInteger(item.cost_amount_toman)))throw new RangeError('sale_cost_snapshot_required');
+    mutations.push({context:ctx,entityTable:'invoice_items',entityId:itemId,operation:'insert',baseRevision:0,payload:item});
+  });
+  return Object.freeze({invoiceId,itemIds:Object.freeze(itemIds),header:Object.freeze(header),mutations:Object.freeze(mutations),total:calculation.total});
+}
+
+export async function createInvoiceDraft(context,input,options={}) {
+  const prepared=prepareInvoiceDraft(context,input,options);
+  const results=await saveLocalEntityBatch(prepared.mutations,options.db?{db:options.db}:{});
+  return Object.freeze({
+    invoiceId:prepared.invoiceId,itemIds:prepared.itemIds,total:prepared.total,
+    status:'queued',savedMutations:results.length
+  });
+}
+
+export function prepareInvoicePaymentCommand(context,input,{createId=createSyncUuid}={}) {
+  const ctx=requiredContext(context);
+  const invoiceId=requiredText(input?.invoiceId,'payment_invoice_id');
+  const invoiceKind=requiredText(input?.invoiceKind,'payment_invoice_kind');
+  const paymentKind=input.paymentKind||PAYMENT_KINDS[invoiceKind];
+  if(!PAYMENT_KINDS[invoiceKind]||!Object.values(PAYMENT_KINDS).includes(paymentKind))throw new TypeError('payment_invoice_kind_invalid');
+  const method=requiredText(input.method,'payment_method');
+  if(!['cash','card','transfer','cheque','other'].includes(method))throw new TypeError('payment_method_invalid');
+  if(invoiceKind==='sale'&&method==='cheque')throw new TypeError('sale_cheque_not_allowed');
+  const amount=parseToman(input.amount);
+  if(amount<=0)throw new RangeError('payment_amount_must_be_positive');
+  const paymentId=createId();
+  const payload={
+    id:paymentId,store_id:ctx.storeId,invoice_id:invoiceId,payment_kind:paymentKind,
+    method,amount_toman:amount,paid_at:requiredIso(input.paidAt,'payment_paid_at'),
+    is_cleared:method!=='cheque',
+    reference_number:input.referenceNumber?String(input.referenceNumber):null,
+    notes:input.notes?String(input.notes):null
+  };
+  if(method==='cheque'){
+    payload.check_idempotency_key=createId();
+    payload.check_due_date=requiredText(input.checkDueDate,'payment_check_due_date');
+    if(input.checkSerialNumber)payload.check_serial_number=String(input.checkSerialNumber);
+    if(input.checkBankName)payload.check_bank_name=String(input.checkBankName);
+    if(input.checkBranchName)payload.check_branch_name=String(input.checkBranchName);
+    if(input.checkNotes)payload.check_notes=String(input.checkNotes);
+  } else if(input.checkDueDate||input.checkSerialNumber||input.checkBankName||input.checkBranchName||input.checkNotes) {
+    throw new TypeError('check_details_only_allowed_for_cheque_payment');
+  }
+  return Object.freeze({
+    context:ctx,entityTable:'payment_commands',entityId:paymentId,commandId:paymentId,
+    operation:'insert',baseRevision:0,payload:Object.freeze(payload),paymentId
+  });
+}
+
+export async function recordInvoicePayment(context,input,options={}) {
+  const prepared=prepareInvoicePaymentCommand(context,input,options);
+  const result=await saveLocalEntity({...prepared},options.db?{db:options.db}:{});
+  return Object.freeze({paymentId:prepared.paymentId,status:'queued',result});
+}
+
+export async function listLocalInvoices(context,{db,includeDeleted=false}={}) {
+  const ctx=requiredContext(context);
+  const rows=await listLocalEntities({storeId:ctx.storeId,entityTable:'invoices',includeDeleted},{db});
+  return Object.freeze(rows.map(row=>Object.freeze({...row.payload,entityRevision:row.entityRevision,syncState:row.syncState,pendingSync:row.pendingSync,deleted:row.deleted})));
+}
+
+export async function postInvoiceDraft(context,invoiceId,options={}) {
+  const ctx=requiredContext(context);
+  const id=requiredText(invoiceId,'invoice_id');
+  const online=options.online ?? globalThis.navigator?.onLine !== false;
+  if(!online)return Object.freeze({status:'queued_offline',invoiceId:id});
+  const supabase=options.supabase||await getSupabaseClient();
+  const sync=options.syncNow||((syncOptions={})=>syncWithSupabase({
+    supabase,context:ctx,applyRemoteChanges,db:options.db,processInbox:syncOptions.processInbox!==false
+  }));
+  await sync({processInbox:true});
+  if(!MANAGER_ROLES.has(ctx.role))return Object.freeze({status:'awaiting_manager',invoiceId:id});
+  const {data,error}=await supabase.rpc('post_invoice',{p_invoice_id:id});
+  if(error){const wrapped=new Error('invoice_post_failed');wrapped.cause=error;wrapped.code=error.code||null;throw wrapped;}
+  await sync({processInbox:true});
+  await sync({processInbox:true});
+  return Object.freeze({status:'posted',invoiceId:id,data});
+}
