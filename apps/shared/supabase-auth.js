@@ -206,11 +206,9 @@ export async function signUpWithEmail(email, password, { client } = {}) {
   }
 
   const supabase = client || await getSupabaseClient();
-  const redirectTo = globalThis.location?.href?.split(/[?#]/)[0];
   const { data, error } = await supabase.auth.signUp({
     email: normalizedEmail,
-    password,
-    options: redirectTo ? { emailRedirectTo: redirectTo } : undefined
+    password
   });
   if (error) throw error;
 
