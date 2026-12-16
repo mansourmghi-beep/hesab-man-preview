@@ -1227,33 +1227,65 @@
     async function saveProduct(id) {
       const name = document.getElementById('p-name').value.trim();
       if (!name) return toast('نام کالا را وارد کنید');
+      const existing = id ? products.find(product => product.id === id) : null;
       const data = {
         name,
         category: document.getElementById('p-cat-select').value === '__new__' ? document.getElementById('p-cat-new').value.trim() : document.getElementById('p-cat-select').value.trim(),
         buyPrice: Number(document.getElementById('p-buy').value) || 0,
         salePrice: Number(document.getElementById('p-sale').value) || 0,
         stock: Number(document.getElementById('p-stock').value) || 0,
-        description: document.getElementById('p-description').value.trim()
+        description: document.getElementById('p-description').value.trim(),
+        ...(existing?.cloudId ? { cloudId: existing.cloudId } : {})
       };
       if (id) {
         data.id = id;
         await put('products', data);
       } else {
-        await add('products', data);
+        data.id = await add('products', data);
+        await put('products', data);
       }
+
+      let syncQueued = false;
+      try {
+        const core = globalThis.HesabManCore;
+        const context = globalThis.HesabManContext;
+        if (core && context) {
+          const result = await core.upsertLegacyProduct(context, data);
+          data.cloudId = result.productId;
+          await put('products', data);
+          syncQueued = true;
+          if (navigator.onLine) await core.syncNow(context);
+        }
+      } catch (error) {
+        console.warn('Product cloud sync queued for retry:', error);
+      }
+
       await loadAll();
       closeModal();
       renderProducts();
-      toast('کالا ذخیره شد');
+      toast(syncQueued ? 'کالا ذخیره شد و برای همگام‌سازی ثبت شد' : 'کالا روی این دستگاه ذخیره شد');
     }
 
     async function deleteProduct(id) {
       if (!confirm('حذف این کالا؟')) return;
+      const product = products.find(item => item.id === id);
+      try {
+        const core = globalThis.HesabManCore;
+        const context = globalThis.HesabManContext;
+        if (core && context && product) {
+          const cloud = await core.upsertLegacyProduct(context, product);
+          await core.archiveProduct(context, cloud.productId);
+          if (navigator.onLine) await core.syncNow(context);
+        }
+      } catch (error) {
+        console.warn('Product archive queued for retry:', error);
+        return toast('حذف ابری ثبت نشد؛ کالا فعلاً حذف نشد. دوباره تلاش کنید.');
+      }
       await remove('products', id);
       await loadAll();
       closeModal();
       renderProducts();
-      toast('حذف شد');
+      toast('کالا حذف شد');
     }
 
     // ========== Sale Cart ==========
@@ -2545,6 +2577,52 @@
 
     // ========== Init ==========
     let hesabManStarted = false;
+    async function syncProductsFromCloud({ skipNetworkSync = false } = {}) {
+      const core = globalThis.HesabManCore;
+      const context = globalThis.HesabManContext;
+      if (!core || !context) return;
+      if (!skipNetworkSync && navigator.onLine) {
+        try {
+          await core.syncNow(context);
+        } catch (error) {
+          console.warn('Cloud sync deferred; local queue is preserved:', error);
+        }
+      }
+      let cloudProducts = [];
+      try {
+        cloudProducts = await core.listProducts(context);
+      } catch (error) {
+        console.warn('Local cloud product mirror unavailable:', error);
+        return;
+      }
+      const activeCloudIds = new Set();
+      for (const cloudProduct of cloudProducts) {
+        const existing = core.findMatchingLegacyProduct(products, cloudProduct);
+        let localId = existing?.id;
+        if (localId === undefined && cloudProduct.legacyId !== null && cloudProduct.legacyId !== undefined &&
+            /^\\d+$/.test(String(cloudProduct.legacyId))) {
+          const candidate = Number(cloudProduct.legacyId);
+          if (!products.some(product => product.id === candidate)) localId = candidate;
+        }
+        const record = core.toLegacyProductRecord(cloudProduct, localId ?? '__auto__', existing);
+        if (existing || localId !== undefined) {
+          await put('products', record);
+        } else {
+          const newRecord = { ...record };
+          delete newRecord.id;
+          const generatedId = await add('products', newRecord);
+          await put('products', { ...newRecord, id: generatedId });
+        }
+        activeCloudIds.add(String(cloudProduct.id));
+      }
+      for (const localProduct of products) {
+        if (localProduct.cloudId && !activeCloudIds.has(String(localProduct.cloudId))) {
+          await remove('products', localProduct.id);
+        }
+      }
+      await loadAll();
+    }
+
     async function startHesabManApp() {
       if (hesabManStarted) return;
       hesabManStarted = true;
@@ -2554,6 +2632,8 @@
         if ('serviceWorker' in navigator) {
           try { await navigator.serviceWorker.register('sw.js'); } catch (e) {}
         }
+        void syncProductsFromCloud();
+        window.addEventListener('online', () => syncProductsFromCloud());
       } catch (error) {
         hesabManStarted = false;
         document.getElementById('appShell').hidden = true;
