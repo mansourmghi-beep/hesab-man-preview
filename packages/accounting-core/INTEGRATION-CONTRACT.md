@@ -136,3 +136,35 @@ Object storeها:
 - فرم ورود موبایل به این Auth متصل است؛ پیش‌نمایش دسکتاپ هنوز صفحه ورود و اتصال عملیاتی ندارد.
 - **همگام‌سازی داده‌های حسابداری هنوز فعال نیست.** تا تکمیل لایه repository، mapping شناسه‌ها و adapterهای RPC، ورود مشترک را نباید به معنی داده مشترک یا همگام‌شده دانست.
 - کلید service-role یا secret در هیچ فایل کلاینتی قرار ندارد.
+
+
+## ۱۴. قرارداد RPC همگام‌سازی در پروژه آزمایشی
+
+تابع‌های عمومی موجود در دیتابیس:
+- `receive_sync_batch(p_store_id, p_device_id, p_changes)`
+- `process_sync_inbox_batch(p_store_id, p_limit)`
+- `pull_device_sync_page(p_store_id, p_device_id, p_after_revision, p_limit)`
+- `ack_device_sync(p_store_id, p_device_id, p_last_revision)`
+
+Envelope ارسالی هر تغییر:
+- `entity_table`, `entity_id`, `operation` با مقادیر insert/update/delete
+- `idempotency_key` برابر commandId محلی
+- `base_revision`
+- `payload` با شناسه همان entity و `store_id` همان فروشگاه
+
+محدودیت نقش:
+- owner/admin/manager/cashier می‌توانند فرمان بفرستند.
+- فقط owner/admin/manager می‌توانند صف inbox را پردازش کنند.
+- viewer فقط pull می‌کند و فرمان محلی را push نمی‌کند.
+- پردازش‌کننده سمت کلاینت هرگز به schema خصوصی یا توابع private دسترسی مستقیم ندارد.
+
+قواعد pull:
+1. صفحه از `pull_device_sync_page` دریافت می‌شود.
+2. همه تغییرات باید با تراکنش در آینه محلی ذخیره شوند.
+3. فقط پس از موفقیت ذخیره‌سازی محلی، `ack_device_sync` با دقیقاً همان `next_revision` فراخوانی می‌شود.
+4. cursor محلی پس از تأیید سرور ثبت می‌شود.
+5. اگر اعمال محلی خطا دهد، صفحه acknowledge نمی‌شود و در pull بعدی دوباره دریافت خواهد شد.
+
+ماژول `apps/shared/supabase-sync.js` قراردادهای push/pull و نقش‌ها را پیاده‌سازی می‌کند. ماژول `apps/shared/offline-repository.js` تغییرات دریافتی را اعتبارسنجی، بر اساس revision مرتب و به‌صورت tombstone نگهداری می‌کند. هر دو در پل مشترک export شده‌اند.
+
+**محدودیت مهم:** این transport و آینه محلی هنوز از فرم‌های واقعی موبایل/دسکتاپ فراخوانی نمی‌شوند و هنوز ذخیره‌سازی محلی نسخه قدیمی به مدل جدید مهاجرت داده نشده است. آزمون‌های فعلی قرارداد و منطق انتقال را با mock پوشش می‌دهند؛ تراکنش واقعی مرورگر و تبادل با یک کاربر احرازشده هنوز آزمون میدانی نشده است.
