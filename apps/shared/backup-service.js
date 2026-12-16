@@ -59,7 +59,7 @@ export function createBackupEnvelope({
     if (!source || typeof source.keyPath !== 'string' || !Array.isArray(source.records)) {
       fail('backup_store_shape_invalid', { storeName: name });
     }
-    source.records.forEach(record => stableJson(record));
+    source.records.forEach(record => { stableJson(record); recordKey(record, source.keyPath, name); });
     safeStores[name] = { keyPath: source.keyPath, records: source.records };
   }
   const envelope = {
@@ -92,7 +92,7 @@ export function validateBackupEnvelope(value, { expectedStoreId, maxDatabaseVers
     if (!source || typeof source.keyPath !== 'string' || !Array.isArray(source.records)) {
       fail('backup_store_shape_invalid', { storeName: name });
     }
-    source.records.forEach(record => stableJson(record));
+    source.records.forEach(record => { stableJson(record); recordKey(record, source.keyPath, name); });
   }
   return value;
 }
