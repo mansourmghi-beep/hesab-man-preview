@@ -83,12 +83,12 @@ export function calculateReturn({
     if (!line || typeof line !== 'object') throw new TypeError('invalid_original_line_' + index);
     const qtyUnits = toUnits(line.quantity, 'original_quantity_line_' + index);
     const amount = nonNegativeToman(line.finalAmount, 'original_line_amount');
-    const costAmount = originalInvoice.type === 'sale'
-      ? nonNegativeToman(line.costAmountSnapshot, 'original_sale_cost_snapshot')
-      : nonNegativeToman(line.costAmountSnapshot ?? line.finalAmount, 'original_purchase_cost_snapshot');
     if (originalInvoice.type === 'sale' && line.costAmountSnapshot === undefined) {
       throw new TypeError('original_sale_cost_snapshot_required_line_' + index);
     }
+    const costAmount = originalInvoice.type === 'sale'
+      ? nonNegativeToman(line.costAmountSnapshot, 'original_sale_cost_snapshot')
+      : nonNegativeToman(line.costAmountSnapshot ?? line.finalAmount, 'original_purchase_cost_snapshot');
     return {
       lineIndex: index,
       productId: String(line.productId ?? ''),
