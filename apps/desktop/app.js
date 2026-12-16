@@ -9,6 +9,7 @@ let desktopLivePage = 'نمای کلی';
 let desktopInvoiceCarts = { sale: [], purchase: [] };
 let desktopInvoiceSuppliers = [];
 let desktopPurchasePricesUnlocked = false;
+let desktopInvoiceFormState = { sale: {}, purchase: {} };
 
 function core() { return globalThis.HesabManCore || null; }
 function context() { return globalThis.HesabManContext || null; }
@@ -64,6 +65,8 @@ function prepareDesktopWorkspace() {
 }
 
 function desktopSetPage(name, element) {
+  if(desktopLivePage==='فاکتور خرید')captureDesktopInvoiceFormState('purchase');
+  if(desktopLivePage==='فاکتور فروش')captureDesktopInvoiceFormState('sale');
   if(name!=='فاکتور خرید')desktopPurchasePricesUnlocked=false;
   desktopLivePage = name;
   const title = document.getElementById('pageTitle');
@@ -361,6 +364,8 @@ async function renderDesktopInvoicePage(kind) {
       '<div class="desktop-actions"><button class="btn primary" id="desktopInvoiceSave">ثبت فاکتور</button><button class="btn" id="desktopInvoiceSavePrint">ثبت و چاپ فاکتور</button></div>',
       '</aside></div>'
     ].join('');
+    restoreDesktopInvoiceFormState(kind);
+    bindDesktopInvoiceFormState(kind);
     document.getElementById('desktopInvoiceBack').onclick=function(){desktopSetPage('موجودی انبار');};
     const privacyButton=document.getElementById('desktopPurchasePrivacy');if(privacyButton)privacyButton.onclick=toggleDesktopPurchasePriceAccess;
     document.getElementById('desktopInvoicePaymentMode').onchange=function(){renderDesktopInvoicePaymentFields();updateDesktopInvoiceTotals(kind);};
@@ -373,6 +378,26 @@ async function renderDesktopInvoicePage(kind) {
   } catch(error) {
     host.innerHTML='<section class="panel">آماده‌سازی فاکتور انجام نشد: '+esc(error.message)+'</section>';
   }
+}
+
+
+function captureDesktopInvoiceFormState(kind) {
+  const ids=['desktopInvoiceSupplier','desktopInvoiceCustomer','desktopInvoiceNumber','desktopInvoiceDate','desktopInvoiceDiscount','desktopInvoicePaymentMode','desktopInvoicePaid','desktopInvoiceInitialMethod','desktopInvoiceCash','desktopInvoiceCheque','desktopInvoiceDue','desktopInvoiceReference','desktopInvoiceNotes'];
+  const state=desktopInvoiceFormState[kind]||{};
+  ids.forEach(function(id){const el=document.getElementById(id);if(el)state[id]=el.value;});
+  desktopInvoiceFormState[kind]=state;
+}
+function restoreDesktopInvoiceFormState(kind) {
+  const state=desktopInvoiceFormState[kind]||{};
+  Object.keys(state).forEach(function(id){const el=document.getElementById(id);if(el)el.value=state[id];});
+}
+function bindDesktopInvoiceFormState(kind) {
+  const ids=['desktopInvoiceSupplier','desktopInvoiceCustomer','desktopInvoiceNumber','desktopInvoiceDate','desktopInvoiceDiscount','desktopInvoicePaymentMode','desktopInvoicePaid','desktopInvoiceInitialMethod','desktopInvoiceCash','desktopInvoiceCheque','desktopInvoiceDue','desktopInvoiceReference','desktopInvoiceNotes'];
+  ids.forEach(function(id){
+    const el=document.getElementById(id);if(!el)return;
+    const save=function(){desktopInvoiceFormState[kind]=desktopInvoiceFormState[kind]||{};desktopInvoiceFormState[kind][id]=el.value;};
+    el.addEventListener('input',save);el.addEventListener('change',save);
+  });
 }
 
 function renderDesktopInvoicePaymentFields() {
@@ -499,6 +524,7 @@ async function saveDesktopInvoice(kind,shouldPrint) {
       });
     }
     desktopInvoiceCarts[kind]=[];
+    desktopInvoiceFormState[kind]={};
     let posting;
     try{posting=await core().postInvoiceDraft(context(),draft.invoiceId);}
     catch(error){console.warn('Invoice draft queued; posting will retry:',error);posting={status:'queued',error:error.message};}
