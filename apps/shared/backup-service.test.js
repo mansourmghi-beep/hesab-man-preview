@@ -1,0 +1,110 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  BACKUP_FORMAT, createBackupEnvelope, validateBackupEnvelope,
+  buildBackupMergePlan, parseBackupText
+} from './backup-service.js';
+
+const storeId = 'a2b3c4d5-1111-4222-8333-123456789abc';
+const deviceA = 'b2b3c4d5-1111-4222-8333-123456789abc';
+const deviceB = 'c2b3c4d5-1111-4222-8333-123456789abc';
+
+function backup(stores) {
+  return createBackupEnvelope({
+    storeId, deviceId: deviceA, databaseVersion: 7,
+    createdAt: '2026-12-17T00:00:00.000Z', stores
+  });
+}
+
+test('creates and parses a versioned backup tied to the same store', () => {
+  const value = backup({
+    invoices: { keyPath: 'id', records: [{ id: 'inv-1', total: 250000 }] },
+    sync_commands: { keyPath: 'commandId', records: [{ commandId: 'cmd-1', status: 'pending' }] }
+  });
+  assert.equal(value.format, BACKUP_FORMAT);
+  assert.equal(parseBackupText(JSON.stringify(value), { expectedStoreId: storeId }).sourceDeviceId, deviceA);
+  assert.throws(() => validateBackupEnvelope(value, { expectedStoreId: 'another-store' }), /backup_store_mismatch/);
+});
+
+test('rejects malformed, unsupported and future backup versions', () => {
+  assert.throws(() => parseBackupText('not json'), /backup_json_invalid/);
+  assert.throws(() => parseBackupText(''), /backup_file_empty/);
+  const value = backup({ invoices: { keyPath: 'id', records: [] } });
+  assert.throws(() => validateBackupEnvelope({ ...value, formatVersion: 99 }), /backup_format_version_unsupported/);
+  assert.throws(() => validateBackupEnvelope({ ...value, databaseVersion: 99 }), /backup_database_version_unsupported/);
+});
+
+test('merge adds missing rows but never replaces an existing accounting record', () => {
+  const value = backup({
+    invoices: { keyPath: 'id', records: [
+      { id: 'inv-1', total: 250000 },
+      { id: 'inv-2', total: 120000 }
+    ] }
+  });
+  const plan = buildBackupMergePlan(value, {
+    invoices: { keyPath: 'id', records: [{ id: 'inv-1', total: 250000 }] }
+  });
+  assert.equal(plan.additions, 1);
+  assert.deepEqual(plan.conflicts, []);
+  assert.equal(plan.writes[0].record.id, 'inv-2');
+  assert.equal(plan.writes[0].operation, 'add');
+});
+
+test('different values at the same key are reported as conflicts, not overwritten', () => {
+  const value = backup({
+    invoices: { keyPath: 'id', records: [{ id: 'inv-1', total: 250000 }] }
+  });
+  const plan = buildBackupMergePlan(value, {
+    invoices: { keyPath: 'id', records: [{ id: 'inv-1', total: 300000 }] }
+  });
+  assert.equal(plan.writes.length, 0);
+  assert.deepEqual(plan.conflicts, [{
+    storeName: 'invoices', key: 'inv-1', reason: 'existing_record_differs'
+  }]);
+});
+
+test('keeps target device identity local and never imports source device settings', () => {
+  const value = backup({
+    device_settings: { keyPath: 'key', records: [
+      { key: 'primary', deviceId: deviceA },
+      { key: 'migration:legacy', completed: true }
+    ] }
+  });
+  const plan = buildBackupMergePlan(value, {
+    device_settings: { keyPath: 'key', records: [{ key: 'primary', deviceId: deviceB }] }
+  });
+  assert.equal(plan.writes.length, 0);
+  assert.equal(plan.skippedDeviceMetadata, 2);
+});
+
+test('sync cursor merge only moves forward and never rolls the target back', () => {
+  const value = backup({
+    sync_cursors: { keyPath: 'storeId', records: [
+      { storeId, cursor: 15 },
+      { storeId: 'another-store', cursor: 3 }
+    ] }
+  });
+  const plan = buildBackupMergePlan(value, {
+    sync_cursors: { keyPath: 'storeId', records: [{ storeId, cursor: 20 }] }
+  });
+  assert.equal(plan.cursorUpdates, 0);
+  assert.equal(plan.additions, 1);
+  assert.equal(plan.writes[0].record.storeId, 'another-store');
+});
+
+test('rejects unknown stores and key-path mismatches rather than dropping records', () => {
+  const value = backup({ invoices: { keyPath: 'id', records: [] } });
+  assert.throws(() => buildBackupMergePlan(value, {}), /backup_contains_unknown_store/);
+  assert.throws(() => buildBackupMergePlan(value, {
+    invoices: { keyPath: 'invoiceId', records: [] }
+  }), /backup_key_path_mismatch/);
+});
+
+test('rejects non-JSON values and malformed backup records', () => {
+  assert.throws(() => backup({
+    invoices: { keyPath: 'id', records: [{ id: 'inv-1', amount: Number.NaN }] }
+  }), /backup_non_finite_number/);
+  assert.throws(() => backup({
+    invoices: { keyPath: 'id', records: [{ amount: 1 }] }
+  }), /backup_record_key_missing/);
+});
