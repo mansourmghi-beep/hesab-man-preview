@@ -82,3 +82,72 @@ test('manager posts after syncing draft and then refreshes twice to release defe
   assert.equal(result.status,'posted');
   assert.deepEqual(calls.map(x=>x.name),['sync','post_invoice','sync','sync']);
 });
+
+
+test('prepares sale return drafts linked to the original sale and preserves return cost', () => {
+  const productId='123e4567-e89b-42d3-a456-426614174000';
+  const originalInvoice={
+    id:'223e4567-e89b-42d3-a456-426614174000',
+    type:'sale',
+    counterparty_name_snapshot:'مشتری گذری',
+    items:[{
+      product_id:productId,product_name_snapshot:'کالای آزمایشی',
+      quantity:2,unit_price_toman:100000,unit_cost_toman:50000,
+      line_total_toman:180000,cost_amount_toman:100000,
+      sku_snapshot:'SKU-1',unit_name_snapshot:'عدد'
+    }]
+  };
+  const calculation={
+    type:'sale_return',originalInvoiceId:originalInvoice.id,total:90000,totalCost:50000,
+    lines:[{lineIndex:0,productId,productNameSnapshot:'کالای آزمایشی',quantity:1,amount:90000,costAmount:50000}]
+  };
+  const prepared=prepareInvoiceDraft(context,{
+    invoiceKind:'sale_return',calculation,originalInvoice,
+    issuedAt:'2026-12-16T08:00:00.000Z',items:originalInvoice.items
+  },{createId});
+  assert.equal(prepared.header.original_invoice_id,originalInvoice.id);
+  assert.equal(prepared.header.invoice_kind,'sale_return');
+  assert.equal(prepared.header.total_toman,90000);
+  assert.equal(prepared.header.discount_toman,0);
+  assert.equal(prepared.mutations[1].payload.line_discount_toman,10000);
+  assert.equal(prepared.mutations[1].payload.cost_amount_toman,50000);
+});
+
+test('prepares purchase return drafts with the original supplier and acquisition cost', () => {
+  const productId='123e4567-e89b-42d3-a456-426614174000';
+  const originalInvoice={
+    id:'323e4567-e89b-42d3-a456-426614174000',
+    type:'purchase',supplier_id:'423e4567-e89b-42d3-a456-426614174000',
+    items:[{
+      product_id:productId,product_name_snapshot:'کالای آزمایشی',
+      quantity:2,unit_price_toman:100000,unit_cost_toman:null,
+      line_total_toman:180000,cost_amount_toman:180000,
+      sku_snapshot:'SKU-1',unit_name_snapshot:'عدد'
+    }]
+  };
+  const calculation={
+    type:'purchase_return',originalInvoiceId:originalInvoice.id,total:90000,totalCost:90000,
+    lines:[{lineIndex:0,productId,productNameSnapshot:'کالای آزمایشی',quantity:1,amount:90000,costAmount:90000}]
+  };
+  const prepared=prepareInvoiceDraft(context,{
+    invoiceKind:'purchase_return',calculation,originalInvoice,
+    issuedAt:'2026-12-16T08:00:00.000Z'
+  },{createId});
+  assert.equal(prepared.header.original_invoice_id,originalInvoice.id);
+  assert.equal(prepared.header.supplier_id,originalInvoice.supplier_id);
+  assert.equal(prepared.header.total_toman,90000);
+  assert.equal(prepared.mutations[1].payload.cost_amount_toman,90000);
+});
+
+test('maps return payment commands to refund out and refund in', () => {
+  const saleRefund=prepareInvoicePaymentCommand(context,{
+    invoiceId:'523e4567-e89b-42d3-a456-426614174000',invoiceKind:'sale_return',
+    method:'cash',amount:5000,paidAt:'2026-12-16T08:00:00.000Z'
+  },{createId});
+  const purchaseRefund=prepareInvoicePaymentCommand(context,{
+    invoiceId:'623e4567-e89b-42d3-a456-426614174000',invoiceKind:'purchase_return',
+    method:'transfer',amount:5000,paidAt:'2026-12-16T08:00:00.000Z'
+  },{createId});
+  assert.equal(saleRefund.payload.payment_kind,'refund_out');
+  assert.equal(purchaseRefund.payload.payment_kind,'refund_in');
+});
