@@ -1,0 +1,191 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { toSupabaseSyncChange, syncWithSupabase } from './supabase-sync.js';
+
+const context = {
+  userId: 'c2b3c4d5-1111-4222-8333-123456789abc',
+  storeId: 'a2b3c4d5-1111-4222-8333-123456789abc',
+  deviceId: 'b2b3c4d5-1111-4222-8333-123456789abc',
+  role: 'owner'
+};
+
+const command = {
+  commandId: '4a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+  storeId: context.storeId,
+  deviceId: context.deviceId,
+  actorId: context.userId,
+  entityType: 'products',
+  entityId: 'd2b3c4d5-1111-4222-8333-123456789abc',
+  operation: 'insert',
+  baseRevision: 0,
+  createdAt: '2026-12-16T00:00:00.000Z',
+  schemaVersion: 1,
+  payload: {
+    id: 'd2b3c4d5-1111-4222-8333-123456789abc',
+    store_id: context.storeId,
+    name: 'کالای آزمایشی'
+  },
+  status: 'pending',
+  attempts: 0
+};
+
+function queueMock(commands = [command], cursor = 0) {
+  const calls = [];
+  return {
+    calls,
+    async listSyncCommands() { return commands; },
+    async markSyncCommandSending(id) { calls.push(['sending', id]); },
+    async acknowledgeSyncCommand(id) { calls.push(['ack-command', id]); },
+    async recordSyncConflict(id, conflict) { calls.push(['conflict', id, conflict]); },
+    async markSyncCommandFailed(id, reason) { calls.push(['failed', id, reason]); },
+    async getSyncCursor() { return { cursor }; },
+    async saveSyncCursor(storeId, next) { calls.push(['save-cursor', storeId, next]); }
+  };
+}
+
+function fakeSupabase({ inboxRows = [], pullPage = { next_revision: 0, has_more: false, changes: [] }, beforeAck } = {}) {
+  const calls = [];
+  return {
+    calls,
+    async rpc(name, args) {
+      calls.push([name, args]);
+      if (name === 'receive_sync_batch') return { data: { received: args.p_changes.length, conflicts: 0 }, error: null };
+      if (name === 'process_sync_inbox_batch') return { data: { processed: args.p_limit, applied: args.p_limit }, error: null };
+      if (name === 'pull_device_sync_page') return { data: pullPage, error: null };
+      if (name === 'ack_device_sync') {
+        if (beforeAck) beforeAck();
+        return { data: args.p_last_revision, error: null };
+      }
+      throw new Error('unexpected_rpc_' + name);
+    },
+    from(table) {
+      const builder = {
+        select() { return this; },
+        eq() { return this; },
+        in() { return this; },
+        then(resolve, reject) {
+          const data = table === 'sync_inbox' ? inboxRows : [];
+          return Promise.resolve({ data, error: null }).then(resolve, reject);
+        }
+      };
+      return builder;
+    }
+  };
+}
+
+test('maps local commands to the exact public receive_sync_batch envelope', () => {
+  const result = toSupabaseSyncChange(command, context);
+  assert.deepEqual(result, {
+    entity_table: 'products',
+    entity_id: command.entityId,
+    operation: 'insert',
+    idempotency_key: command.commandId,
+    base_revision: 0,
+    payload: command.payload
+  });
+});
+
+test('rejects mismatched store, device, actor, payload identity and unsupported entity', () => {
+  assert.throws(() => toSupabaseSyncChange({ ...command, storeId: 'other' }, context), /store_mismatch/);
+  assert.throws(() => toSupabaseSyncChange({ ...command, deviceId: 'other' }, context), /device_mismatch/);
+  assert.throws(() => toSupabaseSyncChange({ ...command, actorId: 'other' }, context), /actor_mismatch/);
+  assert.throws(() => toSupabaseSyncChange({ ...command, payload: { ...command.payload, id: 'other' } }, context), /payload_identity_mismatch/);
+  assert.throws(() => toSupabaseSyncChange({ ...command, entityType: 'payments' }, context), /unsupported_sync_entity/);
+});
+
+test('stock commands require their entity ID to equal the idempotency key', () => {
+  const stockCommand = {
+    ...command,
+    entityType: 'stock_commands',
+    entityId: command.commandId,
+    payload: { id: command.commandId, store_id: context.storeId, action: 'adjust_in', product_id: 'P1', quantity: 1 }
+  };
+  assert.equal(toSupabaseSyncChange(stockCommand, context).entity_table, 'stock_commands');
+  assert.throws(() => toSupabaseSyncChange({ ...stockCommand, entityId: command.entityId }, context), /stock_command_id_must_match/);
+});
+
+test('pushes commands, processes inbox as owner, and records applied acknowledgement', async () => {
+  const queue = queueMock();
+  const supabase = fakeSupabase({
+    inboxRows: [{ id: 'inbox-1', idempotency_key: command.commandId, status: 'applied', result: { status: 'applied' } }]
+  });
+  const result = await syncWithSupabase({
+    supabase,
+    context,
+    queue,
+    applyRemoteChanges: async () => {}
+  });
+  assert.equal(result.pushedCommands, 1);
+  assert.equal(result.pushBatches[0].outcomes[0].status, 'applied');
+  assert.ok(supabase.calls.some(call => call[0] === 'process_sync_inbox_batch'));
+  assert.ok(queue.calls.some(call => call[0] === 'ack-command'));
+  assert.ok(supabase.calls.some(call => call[0] === 'ack_device_sync'));
+});
+
+test('cashier queues commands but does not process the inbox', async () => {
+  const queue = queueMock();
+  const supabase = fakeSupabase({
+    inboxRows: [{ id: 'inbox-1', idempotency_key: command.commandId, status: 'queued', result: null }]
+  });
+  const result = await syncWithSupabase({
+    supabase,
+    context: { ...context, role: 'cashier' },
+    queue,
+    applyRemoteChanges: async () => {}
+  });
+  assert.equal(result.pushBatches[0].outcomes[0].status, 'queued');
+  assert.equal(supabase.calls.some(call => call[0] === 'process_sync_inbox_batch'), false);
+  assert.equal(queue.calls.some(call => call[0] === 'ack-command'), false);
+});
+
+test('pull changes are durably applied before server acknowledgement', async () => {
+  const queue = queueMock([]);
+  let applied = false;
+  const supabase = fakeSupabase({
+    pullPage: {
+      next_revision: 7,
+      has_more: false,
+      changes: [{ revision: 7, entity_table: 'products', entity_id: command.entityId }]
+    },
+    beforeAck: () => assert.equal(applied, true)
+  });
+  const result = await syncWithSupabase({
+    supabase,
+    context,
+    queue,
+    applyRemoteChanges: async changes => {
+      assert.equal(changes.length, 1);
+      applied = true;
+    }
+  });
+  assert.equal(result.pull.cursor, 7);
+  assert.ok(queue.calls.some(call => call[0] === 'save-cursor' && call[2] === 7));
+});
+
+test('does not acknowledge a pull page when local application fails', async () => {
+  const queue = queueMock([]);
+  const supabase = fakeSupabase({
+    pullPage: { next_revision: 4, has_more: false, changes: [{ revision: 4 }] }
+  });
+  await assert.rejects(() => syncWithSupabase({
+    supabase,
+    context,
+    queue,
+    applyRemoteChanges: async () => { throw new Error('local_write_failed'); }
+  }), /local_write_failed/);
+  assert.equal(supabase.calls.some(call => call[0] === 'ack_device_sync'), false);
+});
+
+test('requires an authenticated store role and durable pull applier', async () => {
+  const queue = queueMock([]);
+  const supabase = fakeSupabase();
+  await assert.rejects(() => syncWithSupabase({
+    supabase,
+    context: { ...context, role: 'viewer' },
+    queue,
+    applyRemoteChanges: async () => {}
+  }), /store_role_cannot_sync_commands/);
+  await assert.rejects(() => syncWithSupabase({
+    supabase, context, queue
+  }), /durable_remote_change_applier_required/);
+});
