@@ -205,3 +205,44 @@ export async function recordIndependentPayment(context, input, options = {}) {
   }
   return saveLocalEntity(command, { db: options.db });
 }
+
+
+/** Appends a salary/commission/bonus/benefit/deduction obligation offline. */
+export function prepareStaffTransaction(context, input = {}, { commandId = createSyncUuid() } = {}) {
+  const storeId = store(context);
+  const staffId = id(input.staff_id ?? input.staffId, 'staff_id');
+  const entryType = input.entry_type ?? input.entryType;
+  if (!['salary', 'commission', 'bonus', 'benefit', 'deduction'].includes(entryType)) {
+    throw new TypeError('invalid_staff_transaction_type');
+  }
+  const occurredAt = text(input.occurred_at ?? input.occurredAt ?? new Date().toISOString(), 'staff_transaction_date', { max: 80 });
+  if (!Number.isFinite(Date.parse(occurredAt))) throw new TypeError('staff_transaction_date_invalid');
+  const payload = Object.freeze({
+    id: commandId,
+    store_id: storeId,
+    staff_id: staffId,
+    entry_type: entryType,
+    amount_toman: amount(input.amount_toman ?? input.amountToman ?? input.amount, 'staff_transaction_amount', { positive: true }),
+    occurred_at: new Date(occurredAt).toISOString(),
+    note: text(input.note ?? input.notes, 'staff_transaction_note', { optional: true, max: 1000 })
+  });
+  return Object.freeze({
+    context,
+    entityTable: 'staff_transaction_commands',
+    entityId: commandId,
+    operation: 'insert',
+    baseRevision: 0,
+    commandId,
+    payload
+  });
+}
+export async function recordStaffTransaction(context, input, options = {}) {
+  const command = prepareStaffTransaction(context, input, options);
+  const staff = await getLocalEntity({
+    storeId: store(context),
+    entityTable: 'staff',
+    entityId: command.payload.staff_id
+  }, { db: options.db });
+  if (!staff || !staff.payload.is_active) throw new Error('active_staff_not_found');
+  return saveLocalEntity(command, { db: options.db });
+}
