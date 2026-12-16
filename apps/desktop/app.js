@@ -246,7 +246,7 @@ async function renderDesktopPaymentsPage() {
       const checkStates={pending:'در انتظار وصول',cleared:'وصول‌شده',bounced:'برگشت‌خورده',returned:'عودت‌شده',cancelled:'باطل‌شده'};
       const pendingReversal=pendingReversalIds.has(String(payment.id));
       const reversed=reversedPaymentIds.has(String(payment.id));
-      const state=pendingReversal?'در صف برگشت':payment.reversal_of_payment_id?'سند معکوس':payment.method==='cheque'?(checkStates[linkedCheck?.status]||'وضعیت چک نامشخص'):payment.is_cleared?'قطعی':'در انتظار';
+      const state=pendingReversal?'در صف برگشت':reversed?'برگشت‌شده':payment.reversal_of_payment_id?'سند معکوس':payment.method==='cheque'?(checkStates[linkedCheck?.status]||'وضعیت چک نامشخص'):payment.is_cleared?'قطعی':'در انتظار';
       const eligible=canManage&&!payment.reversal_of_payment_id&&!reversed&&!pendingReversal&&(payment.method==='cheque'?linkedCheck?.status==='cleared':payment.is_cleared===true);
       const action=eligible?'<button class="btn btn-outline btn-sm" data-reverse-payment="'+esc(payment.id)+'">برگشت پرداخت</button>':pendingReversal?'<span class="desktop-muted">در صف ثبت</span>':'—';
       const paidAt=payment.paid_at&&Number.isFinite(Date.parse(payment.paid_at))?new Date(payment.paid_at).toLocaleDateString('fa-IR'):'—';
