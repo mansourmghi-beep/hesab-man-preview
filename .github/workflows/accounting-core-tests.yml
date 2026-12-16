@@ -38,4 +38,5 @@ jobs:
           node --check ../../apps/shared/operations-service.js
           node --check ../../apps/desktop/app.js
           node --check ../../apps/shared/invoice-service.js
+          node --check ../../apps/shared/legacy-invoice-mirror.js
           node --check ../../apps/shared/supabase-sync.js
