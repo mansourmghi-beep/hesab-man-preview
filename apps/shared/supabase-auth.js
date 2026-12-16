@@ -1,4 +1,5 @@
-import { supabase } from './supabase-client.js';
+import { getSupabaseClient } from './supabase-client.js';
+import { SUPABASE_STORAGE_KEY } from './supabase-config.js';
 
 const DEVICE_KEY_PREFIX = 'hesab-man-21-device-v1-';
 const DEFAULT_STORE_NAME = 'گالری پرشین';
@@ -13,8 +14,14 @@ function readCachedContext() {
   catch { return null; }
 }
 
+function clearLocalAuth() {
+  localStorage.removeItem(CONTEXT_STORAGE_KEY);
+  localStorage.removeItem(SUPABASE_STORAGE_KEY);
+}
+
 function uuid() {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  if (!globalThis.crypto?.getRandomValues) throw new Error('secure_random_uuid_unavailable');
   const bytes = new Uint8Array(16);
   globalThis.crypto.getRandomValues(bytes);
   bytes[6] = (bytes[6] & 0x0f) | 0x40;
@@ -27,7 +34,7 @@ function uuid() {
 }
 
 function devicePlatform() {
-  const ua = navigator.userAgent || '';
+  const ua = globalThis.navigator?.userAgent || '';
   if (/iPhone|iPad|iPod/i.test(ua)) return 'ios';
   if (/Android/i.test(ua)) return 'android';
   if (/Windows/i.test(ua)) return 'windows';
@@ -56,10 +63,10 @@ function deviceIdForStore(storeId) {
   return id;
 }
 
-async function ensureStoreContext(user) {
+async function ensureStoreContext(client, user) {
   if (!user?.id) throw new Error('کاربر واردشده معتبر نیست.');
 
-  let { data: memberships, error: membershipError } = await supabase
+  const { data: memberships, error: membershipError } = await client
     .from('store_members')
     .select('store_id, role, created_at')
     .eq('user_id', user.id)
@@ -73,7 +80,7 @@ async function ensureStoreContext(user) {
   let role = memberships?.[0]?.role || null;
 
   if (!storeId) {
-    const { data: ownedStores, error: ownedError } = await supabase
+    const { data: ownedStores, error: ownedError } = await client
       .from('stores')
       .select('id, name')
       .eq('owner_user_id', user.id)
@@ -85,7 +92,7 @@ async function ensureStoreContext(user) {
 
     let store = ownedStores?.[0] || null;
     if (!store) {
-      const { data: createdStore, error: createStoreError } = await supabase
+      const { data: createdStore, error: createStoreError } = await client
         .from('stores')
         .insert({
           name: DEFAULT_STORE_NAME,
@@ -104,7 +111,7 @@ async function ensureStoreContext(user) {
 
     storeId = store.id;
 
-    const { data: ownerMembership, error: ownerLookupError } = await supabase
+    const { data: ownerMembership, error: ownerLookupError } = await client
       .from('store_members')
       .select('id, role')
       .eq('store_id', storeId)
@@ -114,9 +121,12 @@ async function ensureStoreContext(user) {
     if (ownerLookupError) throw ownerLookupError;
 
     if (!ownerMembership) {
-      const { error: addOwnerError } = await supabase
+      const { error: addOwnerError } = await client
         .from('store_members')
-        .insert({ store_id: storeId, user_id: user.id, role: 'owner' });
+        .upsert(
+          { store_id: storeId, user_id: user.id, role: 'owner' },
+          { onConflict: 'store_id,user_id' }
+        );
       if (addOwnerError) throw addOwnerError;
     }
     role = ownerMembership?.role || 'owner';
@@ -126,7 +136,7 @@ async function ensureStoreContext(user) {
   const platform = devicePlatform();
   const now = new Date().toISOString();
 
-  const { data: existingDevice, error: deviceLookupError } = await supabase
+  const { data: existingDevice, error: deviceLookupError } = await client
     .from('devices')
     .select('id')
     .eq('id', deviceId)
@@ -136,7 +146,7 @@ async function ensureStoreContext(user) {
   if (deviceLookupError) throw deviceLookupError;
 
   if (existingDevice) {
-    const { error: updateDeviceError } = await supabase
+    const { error: updateDeviceError } = await client
       .from('devices')
       .update({
         last_seen_at: now,
@@ -147,7 +157,7 @@ async function ensureStoreContext(user) {
       .eq('store_id', storeId);
     if (updateDeviceError) throw updateDeviceError;
   } else {
-    const { error: createDeviceError } = await supabase
+    const { error: createDeviceError } = await client
       .from('devices')
       .insert({
         id: deviceId,
@@ -172,30 +182,35 @@ async function ensureStoreContext(user) {
   return context;
 }
 
-export async function signInWithEmail(email, password) {
+export async function signInWithEmail(email, password, { client } = {}) {
   const normalizedEmail = String(email || '').trim().toLowerCase();
-  if (!normalizedEmail || !password) throw new Error('ایمیل و رمز عبور را وارد کنید.');
+  if (!/^\S+@\S+\.\S+$/.test(normalizedEmail)) throw new Error('ایمیل معتبر وارد کنید.');
+  if (typeof password !== 'string' || !password) throw new Error('رمز عبور را وارد کنید.');
 
+  const supabase = client || await getSupabaseClient();
   const { data, error } = await supabase.auth.signInWithPassword({
     email: normalizedEmail,
     password
   });
   if (error) throw error;
 
-  const context = await ensureStoreContext(data.user);
+  const context = await ensureStoreContext(supabase, data.user);
   return Object.freeze({ ...context, session: data.session });
 }
 
-export async function signUpWithEmail(email, password) {
+export async function signUpWithEmail(email, password, { client } = {}) {
   const normalizedEmail = String(email || '').trim().toLowerCase();
-  if (!normalizedEmail || !password) throw new Error('ایمیل و رمز عبور را وارد کنید.');
-  if (password.length < 8) throw new Error('رمز عبور باید حداقل ۸ کاراکتر باشد.');
+  if (!/^\S+@\S+\.\S+$/.test(normalizedEmail)) throw new Error('ایمیل معتبر وارد کنید.');
+  if (typeof password !== 'string' || password.length < 8) {
+    throw new Error('رمز عبور باید حداقل ۸ کاراکتر باشد.');
+  }
 
-  const redirectTo = window.location.href.split(/[?#]/)[0];
+  const supabase = client || await getSupabaseClient();
+  const redirectTo = globalThis.location?.href?.split(/[?#]/)[0];
   const { data, error } = await supabase.auth.signUp({
     email: normalizedEmail,
     password,
-    options: { emailRedirectTo: redirectTo }
+    options: redirectTo ? { emailRedirectTo: redirectTo } : undefined
   });
   if (error) throw error;
 
@@ -206,55 +221,68 @@ export async function signUpWithEmail(email, password) {
     });
   }
 
-  const context = await ensureStoreContext(data.user);
+  const context = await ensureStoreContext(supabase, data.user);
   return Object.freeze({ ...context, session: data.session });
 }
 
-export async function resumeSignedInUser() {
+export async function resumeSignedInUser({ client, online = globalThis.navigator?.onLine !== false } = {}) {
   const cached = readCachedContext();
+  if (!online) {
+    if (cached?.userId && cached?.storeId && cached?.deviceId) {
+      return Object.freeze({ ...cached, offline: true });
+    }
+    return null;
+  }
+
   try {
+    const supabase = client || await getSupabaseClient();
     const { data, error } = await supabase.auth.getSession();
     if (error) throw error;
     if (!data.session) return null;
 
-    if (!navigator.onLine && cached?.userId === data.session.user?.id) {
-      return Object.freeze({ ...cached, offline: true });
-    }
-
-    try {
-      const { data: userData, error: userError } = await supabase.auth.getUser();
-      if (userError) throw userError;
-      if (!userData.user) throw new Error('نشست کاربری معتبر نیست.');
-      return await ensureStoreContext(userData.user);
-    } catch (error) {
-      if (cached?.userId === data.session.user?.id) {
-        return Object.freeze({ ...cached, offline: true });
-      }
-      throw error;
-    }
+    const { data: userData, error: userError } = await supabase.auth.getUser();
+    if (userError) throw userError;
+    if (!userData.user) throw new Error('نشست کاربری معتبر نیست.');
+    return await ensureStoreContext(supabase, userData.user);
   } catch (error) {
-    if (!navigator.onLine && cached?.userId && cached?.storeId && cached?.deviceId) {
+    if (cached?.userId && cached?.storeId && cached?.deviceId) {
       return Object.freeze({ ...cached, offline: true });
     }
     throw error;
   }
 }
 
-export async function signOutCurrentDevice() {
-  const { error } = await supabase.auth.signOut({ scope: 'local' });
-  if (error) throw error;
-  localStorage.removeItem(CONTEXT_STORAGE_KEY);
+export async function signOutCurrentDevice({ client, online = globalThis.navigator?.onLine !== false } = {}) {
+  if (online) {
+    try {
+      const supabase = client || await getSupabaseClient();
+      const { error } = await supabase.auth.signOut({ scope: 'local' });
+      if (error) throw error;
+    } catch (error) {
+      clearLocalAuth();
+      throw error;
+    }
+  }
+  clearLocalAuth();
+  return true;
 }
 
-export async function updateAccountPassword(password) {
+export async function updateAccountPassword(password, { client } = {}) {
   if (typeof password !== 'string' || password.length < 8) {
     throw new Error('رمز عبور جدید باید حداقل ۸ کاراکتر باشد.');
   }
+  const supabase = client || await getSupabaseClient();
   const { error } = await supabase.auth.updateUser({ password });
   if (error) throw error;
 }
 
-export function onAuthStateChange(callback) {
+export async function onAuthStateChange(callback, { client } = {}) {
+  const supabase = client || await getSupabaseClient();
   const { data } = supabase.auth.onAuthStateChange(callback);
   return () => data.subscription.unsubscribe();
+}
+
+export function getCachedAuthContext() {
+  const cached = readCachedContext();
+  return cached ? Object.freeze(cached) : null;
 }
