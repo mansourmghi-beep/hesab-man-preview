@@ -85,6 +85,7 @@ export function prepareRemoteChanges(changes, context) {
       entityId: id,
       operation: change.operation,
       serverRevision: Number(change.revision),
+      entityRevision: Number.isSafeInteger(Number(payload.revision)) ? Number(payload.revision) : 0,
       deviceId: change.device_id || null,
       actorUserId: change.actor_user_id || null,
       deleted: change.operation === 'delete' || Boolean(payload.deleted_at),
@@ -480,10 +481,6 @@ export async function markLocalEntitySynced(commandId, { db } = {}) {
           if (!hasOtherPending) {
             entity.pendingSync = false;
             entity.syncState = 'synced';
-            entity.serverRevision = Math.max(
-              Number(entity.serverRevision || 0),
-              Number(entity.entityRevision || 0)
-            );
             entity.lastSyncedAt = new Date().toISOString();
             entities.put(entity);
             result = true;
