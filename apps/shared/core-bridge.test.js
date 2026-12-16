@@ -29,7 +29,9 @@ test('bridge exposes required financial modules through one entry point', () => 
     'getOrCreateDeviceIdentity',
     'touchDeviceIdentity',
     'saveSyncCursor',
-    'markSyncCommandFailed'
+    'markSyncCommandFailed',
+    'syncWithSupabase',
+    'toSupabaseSyncChange'
   ]) {
     assert.equal(typeof api[name], 'function', name + '_must_be_exported');
   }
