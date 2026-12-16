@@ -197,10 +197,31 @@ export async function createLocalBackup({ context, db } = {}) {
   return JSON.stringify(envelope);
 }
 
+function convertLegacyMobileBackup(value, expectedStoreId) {
+  if (value?.version !== 1 || !Array.isArray(value.products) || !expectedStoreId) {
+    fail('backup_format_unsupported');
+  }
+  const names = ['products','parties','invoices','checks','staffNotes','staffPersonalExpenses','storeExpenses','paymentDocuments'];
+  const stores = {};
+  for (const name of names) {
+    const records = value[name] == null ? [] : value[name];
+    if (!Array.isArray(records)) fail('backup_store_shape_invalid', { storeName: name });
+    stores[name] = { keyPath: 'id', records };
+  }
+  return createBackupEnvelope({
+    storeId: expectedStoreId,
+    deviceId: 'legacy-mobile-json-backup',
+    databaseVersion: SYNC_DB_VERSION,
+    createdAt: value.exportedAt || new Date().toISOString(),
+    stores
+  });
+}
+
 export function parseBackupText(text, options = {}) {
   if (typeof text !== 'string' || !text.trim()) fail('backup_file_empty');
   let value;
   try { value = JSON.parse(text); } catch { fail('backup_json_invalid'); }
+  if (value?.format !== BACKUP_FORMAT) value = convertLegacyMobileBackup(value, options.expectedStoreId);
   return validateBackupEnvelope(value, options);
 }
 
