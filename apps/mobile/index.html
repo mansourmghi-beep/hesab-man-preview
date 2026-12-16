@@ -2707,9 +2707,17 @@
       toast('گردش مالی ثبت شد');
     }
 
+    function invoicePaymentProjection(invoice) {
+      const balance=invoice?.localPaymentBalance;
+      if(balance&&Number.isSafeInteger(balance.totalToman)){
+        return {total:balance.totalToman,confirmedPaid:Math.max(0,Number(balance.confirmedClearedToman||0)),queuedPaid:Math.max(0,Number(balance.queuedClearedToman||0)),confirmedRemaining:Math.max(0,Number(balance.confirmedRemainingToman||0)),projectedRemaining:Math.max(0,Number(balance.projectedRemainingToman||0)),pendingCheque:Math.max(0,Number(balance.pendingChequeToman||0)),queuedCheque:Math.max(0,Number(balance.queuedChequeToman||0)),isCloudProjection:true};
+      }
+      const total=Math.max(0,Number(invoice?.total||0)),paid=Math.max(0,Number(invoice?.paidAmount||0));
+      return {total,confirmedPaid:paid,queuedPaid:0,confirmedRemaining:Math.max(0,total-paid),projectedRemaining:Math.max(0,total-paid),pendingCheque:Math.max(0,Number(invoice?.pendingChequeAmount||0)),queuedCheque:0,isCloudProjection:false};
+    }
+
     function renderInvoiceReport(type) {
       const isSale=type==='sale';
-      if(!isSale&&!purchaseReportsUnlocked){const t=document.getElementById('reportPurchases');if(t)t.innerHTML='';return;}
       if(!isSale&&!purchaseReportsUnlocked){const t=document.getElementById('reportPurchases');if(t)t.innerHTML='';return;}
       const searchId=isSale?'invoiceSalesSearch':'invoicePurchasesSearch';
       const sortId=isSale?'invoiceSalesSort':'invoicePurchasesSort';
@@ -2719,10 +2727,20 @@
       let arr=invoices.filter(i=>isSale?['sale','saleReturn'].includes(i.type):['purchase','purchaseReturn'].includes(i.type));
       if(q)arr=arr.filter(i=>String(i.id).includes(q)||String(i.invoiceNumber||'').toLowerCase().includes(q)||invoicePartyName(i).toLowerCase().includes(q)||invoiceKindLabel(i.type).toLowerCase().includes(q));
       arr.sort((a,b)=>sort==='old'?a.date-b.date:sort==='high'?(b.total||0)-(a.total||0):sort==='low'?(a.total||0)-(b.total||0):b.date-a.date);
-      const render=items=>items.length?items.map(i=>{const unsettled=i.type==='sale'&&!saleIsSettled(i);const displayedAmount=unsettled?Math.max(0,Number(i.total||0)-Number(i.paidAmount||0)):Number(i.total||0);return `<div class="list-item" style="cursor:pointer" onclick="viewInvoice(${i.id})"><div><div><b>${invoiceKindLabel(i.type)}${i.invoiceNumber ? ' · شماره ' + i.invoiceNumber : ''}</b> · ${jalaliParts(i.date)}</div><div class="text-muted text-sm">${invoicePartyName(i)||'بدون طرف‌حساب'} · ${(i.items||[]).length} قلم${unsettled?' · <span style="color:var(--warning)">مانده بدهی</span>':''}${i.type==='sale'&&Number(i.paidAmount||0)>0?` · دریافتی ${formatMoney(i.paidAmount)}`:''}</div></div><div style="font-weight:600">${formatMoney(displayedAmount)}${unsettled?'<div class="text-muted text-sm">مانده</div>':''}</div></div>`}).join(''):'<div class="text-muted">فاکتوری یافت نشد</div>';
+      const render=items=>items.length?items.map(i=>{
+        const p=invoicePaymentProjection(i),unsettled=i.type==='sale'&&!saleIsSettled(i);
+        const displayedAmount=unsettled?p.projectedRemaining:Number(i.total||0);
+        const statusParts=[];
+        if(p.confirmedRemaining>0)statusParts.push('مانده قطعی '+formatMoney(p.confirmedRemaining));
+        if(p.queuedPaid>0)statusParts.push('پس از ثبت دریافتی در صف '+formatMoney(p.projectedRemaining));
+        if(p.pendingCheque>0)statusParts.push('چک وصول‌نشده '+formatMoney(p.pendingCheque));
+        if(p.queuedCheque>0)statusParts.push('چک در صف ثبت '+formatMoney(p.queuedCheque));
+        const statusText=statusParts.length?' · '+statusParts.join(' · '):(unsettled?' · مانده بدهی':'');
+        const receivedText=p.confirmedPaid>0?' · دریافتی قطعی '+formatMoney(p.confirmedPaid):'';
+        return `<div class="list-item" style="cursor:pointer" onclick="viewInvoice(${i.id})"><div><div><b>${invoiceKindLabel(i.type)}${i.invoiceNumber ? ' · شماره ' + i.invoiceNumber : ''}</b> · ${jalaliParts(i.date)}</div><div class="text-muted text-sm">${invoicePartyName(i)||'بدون طرف‌حساب'} · ${(i.items||[]).length} قلم${statusText}${receivedText}</div></div><div style="font-weight:600">${formatMoney(displayedAmount)}${unsettled?'<div class="text-muted text-sm">مانده پیش‌بینی‌شده</div>':''}</div></div>`;
+      }).join(''):'<div class="text-muted">فاکتوری یافت نشد</div>';
       document.getElementById(targetId).innerHTML=render(arr);
     }
-
     let activeBalancePeriod='day';
     function storePeriodBounds(period){
       const now=new Date(); let start,end;
@@ -2938,15 +2956,30 @@
 
     function openSalePaymentModal(id) {
       const inv=invoices.find(x=>x.id===id); if(!inv||inv.type!=='sale'||saleIsSettled(inv))return;
-      const remaining=Math.max(0,Number(inv.total||0)-Number(inv.paidAmount||0));
+      const remaining=invoicePaymentProjection(inv).projectedRemaining;
+      if(remaining<=0)return toast('با احتساب دریافتی‌های در صف، مانده قابل دریافت صفر است');
       showModal(`<h3>ثبت دریافت بابت فاکتور فروش</h3><div class="text-sm">مبلغ نهایی: ${formatMoney(inv.total)} · دریافتی قبلی: ${formatMoney(inv.paidAmount||0)} · مانده: ${formatMoney(remaining)}</div><label>مبلغ دریافتی جدید</label><input type="number" id="sp-amount" min="1" max="${remaining}" value="${remaining}"><label>روش دریافت</label><select id="sp-method"><option value="cash">نقدی</option><option value="card">کارت</option><option value="card2card">کارت به کارت</option><option value="transfer">حواله</option></select><label>تاریخ شمسی</label><input id="sp-date" value="${jalaliToday()}"><label>توضیح</label><input id="sp-info"><div class="flex"><button class="btn btn-primary flex-1" onclick="saveSalePayment(${id})">ثبت دریافت</button><button class="btn btn-outline" onclick="viewInvoice(${id})">انصراف</button></div>`);
     }
     async function saveSalePayment(id) {
       const inv=invoices.find(x=>x.id===id); if(!inv||inv.type!=='sale')return;
       const amount=Number(document.getElementById('sp-amount').value), method=document.getElementById('sp-method').value, jalali=document.getElementById('sp-date').value.trim(), date=parseJalaliDate(jalali), info=document.getElementById('sp-info').value.trim();
-      const remaining=Math.max(0,Number(inv.total||0)-Number(inv.paidAmount||0));
-      if(!Number.isFinite(amount)||amount<=0||amount>remaining)return toast('مبلغ باید بیشتر از صفر و حداکثر برابر مانده فاکتور باشد');
+      const remaining=invoicePaymentProjection(inv).projectedRemaining;
+      if(!Number.isFinite(amount)||amount<=0||amount>remaining)return toast('مبلغ باید بیشتر از صفر و حداکثر برابر مانده پیش‌بینی‌شده باشد');
       if(!date)return toast('تاریخ شمسی معتبر وارد کنید');
+      if(inv.cloudId&&globalThis.HesabManCore?.recordInvoicePayment&&globalThis.HesabManContext){
+        try{
+          const core=globalThis.HesabManCore,context=globalThis.HesabManContext,paidDate=new Date(date);
+          paidDate.setHours(12,0,0,0);
+          await core.recordInvoicePayment(context,{invoiceId:String(inv.cloudId),invoiceKind:'sale',method:method==='card2card'?'card':method,amount,paidAt:paidDate.toISOString(),referenceNumber:info});
+          let synced=false;
+          if(navigator.onLine){try{await core.syncNow(context);synced=true;}catch(error){console.warn('Invoice receipt remains queued:',error);}}
+          await syncInvoicesFromCloud();
+          await loadAll();
+          viewInvoice(id);
+          toast(synced?'دریافت ثبت و همگام‌سازی شد':'دریافت در صف ثبت آفلاین ذخیره شد');
+        }catch(error){console.error('Could not queue invoice receipt:',error);toast('ثبت دریافت انجام نشد؛ دوباره تلاش کنید');}
+        return;
+      }
       const newPaid=Number(inv.paidAmount||0)+amount; inv.paidAmount=newPaid; inv.balance=Math.max(0,Number(inv.total||0)-newPaid); inv.payMethod=newPaid<Number(inv.total||0)?'credit':method; await put('invoices',inv);
       await add('paymentDocuments',{...ensurePaymentForInvoice({...inv,paidAmount:amount,payMethod:method,date}),amount,method,info,note:'دریافت تکمیلی',pendingSettlement:newPaid<Number(inv.total||0),date,jalaliDate:jalali,invoiceId:inv.id,invoiceType:'sale'});
       for(const d of paymentDocuments.filter(x=>x.invoiceId===id)) { d.pendingSettlement=newPaid<Number(inv.total||0); await put('paymentDocuments',d); }
@@ -3283,7 +3316,10 @@
               localInvoiceId,productIdMap,localSupplierId:supplier?.id||null,
               localOriginalInvoiceId:originalLocalId
             });
-            await put('invoices',mirror.invoice);
+            await put('invoices',{...mirror.invoice,
+              ...(invoice.localPaymentBalance?{localPaymentBalance:invoice.localPaymentBalance}:{}),
+              ...(invoice.localPaymentSummary?{localPaymentSummary:invoice.localPaymentSummary}:{})
+            });
             for(const document of mirror.paymentDocuments){
               const existing=localPayments.find(item=>String(item.cloudId||'')===String(document.cloudId)&&Number(item.invoiceId)===Number(localInvoiceId));
               if(existing){await put('paymentDocuments',{...document,id:existing.id});}
