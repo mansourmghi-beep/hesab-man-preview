@@ -32,6 +32,7 @@ jobs:
           node --check ../../apps/shared/supabase-client.js
           node --check ../../apps/shared/supabase-auth-bridge.js
           node --check ../../apps/shared/supabase-sync.js
+          node --check ../../apps/shared/backup-service.js
           node --check ../../apps/shared/offline-repository.js
           node --check ../../apps/shared/product-service.js
           node --check ../../apps/shared/legacy-id-map.js
