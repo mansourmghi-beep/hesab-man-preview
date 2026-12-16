@@ -14,7 +14,10 @@ import {
   loadStaffPositionReport,
   buildLocalSalesGrossProfitReport,
   buildLocalInventoryStockReport,
-  buildLocalInventoryCategoryReport
+  buildLocalInventoryCategoryReport,
+  buildLocalStaffPositionReport,
+  buildLocalCashflowBreakdownReport,
+  buildLocalCashflowPeriodReport
 } from './reports-service.js';
 
 const context = { storeId: 'a2b3c4d5-1111-4222-8333-123456789abc' };
@@ -155,4 +158,45 @@ test('builds local inventory and category report projections', () => {
   assert.equal(categories.length, 2);
   assert.equal(categories.find(row => row.category_name === 'دسته الف').product_count, 2);
   assert.equal(categories.find(row => row.category_name === 'دسته الف').inventory_value_toman, 1100);
+});
+
+
+test('builds offline staff positions from obligations, cleared payments and pending cheques', () => {
+  const rows = buildLocalStaffPositionReport({
+    staff: [{ id: 'EMP-1', name: 'کارمند' }],
+    transactions: [
+      { staff_id: 'EMP-1', entry_type: 'salary', amount_toman: 10000 },
+      { staff_id: 'EMP-1', entry_type: 'commission', amount_toman: 2000 },
+      { staff_id: 'EMP-1', entry_type: 'deduction', amount_toman: 1000 }
+    ],
+    payments: [
+      { target_type: 'staff', target_id: 'EMP-1', amount_toman: 5000, method: 'cash', is_cleared: true },
+      { target_type: 'staff', target_id: 'EMP-1', amount_toman: 2000, method: 'cheque', is_cleared: false }
+    ],
+    personalExpenses: [{ staff_id: 'EMP-1', amount_toman: 700 }]
+  });
+  assert.equal(rows[0].net_obligations_toman, 11000);
+  assert.equal(rows[0].cleared_payments_toman, 5000);
+  assert.equal(rows[0].payable_balance_toman, 6000);
+  assert.equal(rows[0].pending_cheques_toman, 2000);
+  assert.equal(rows[0].personal_expenses_toman, 700);
+});
+
+test('builds offline cashflow breakdown and period rows from cleared local events', () => {
+  const events = [
+    { id: 'P1', date: '1405/01/02', type: 'sale_receipt', amount: 5000, method: 'cash', status: 'cleared' },
+    { id: 'P2', date: '1405/01/02', type: 'supplier_payment', amount: 1500, method: 'cheque', status: 'pending' },
+    { id: 'P3', date: '1405/01/03', type: 'expense_payment', amount: 1000, method: 'card', status: 'cleared' }
+  ];
+  const breakdown = buildLocalCashflowBreakdownReport(events, from, to);
+  assert.equal(breakdown.find(row => row.type === 'sale_receipt').inflows_toman, 5000);
+  assert.equal(breakdown.find(row => row.type === 'supplier_payment').outflows_toman, 0);
+  const daily = buildLocalCashflowPeriodReport(events, from, to, 'day');
+  assert.equal(daily.length, 2);
+  assert.equal(daily[0].cash_inflow_toman, 5000);
+  assert.equal(daily[0].pending_cheques_toman, 1500);
+  assert.equal(daily[1].cash_outflow_toman, 1000);
+  const monthly = buildLocalCashflowPeriodReport(events, from, to, 'month');
+  assert.equal(monthly.length, 1);
+  assert.equal(monthly[0].cash_inflow_toman, 5000);
 });
