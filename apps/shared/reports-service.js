@@ -242,7 +242,7 @@ export function buildLocalStaffPositionReport({ staff = [], transactions = [], p
   return Object.freeze(rows);
 }
 
-function buildLocalCashflowBreakdown(events, startDate, endDate) {
+export function buildLocalCashflowBreakdownReport(events, startDate, endDate) {
   const result = calculateCashFlow({ events, startDate, endDate });
   return Object.freeze(result.byType.map(row => Object.freeze({
     type: row.type,
@@ -337,7 +337,7 @@ export async function loadCashflowPeriodReport(context, startDate, endDate, grou
 }
 
 export async function loadCashflowBreakdownReport(context, startDate, endDate, options = {}) {
-  if (isOffline(options)) return buildLocalCashflowBreakdown(await localCashflowEvents(context, options), startDate, endDate);
+  if (isOffline(options)) return buildLocalCashflowBreakdownReport(await localCashflowEvents(context, options), startDate, endDate);
   return callReport('cashflow_breakdown_report', argsForPeriod(context, startDate, endDate), options);
 }
 
