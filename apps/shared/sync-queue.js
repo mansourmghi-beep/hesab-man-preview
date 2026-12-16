@@ -224,7 +224,7 @@ async function migrateLegacySyncDatabase(target, factory) {
     key: markerKey,
     completed: true,
     sourceDatabase: LEGACY_SYNC_DB_NAME,
-    sourceVersion: LEGACY_SYNC_DB_VERSION,
+    sourceVersion: source.version,
     copied,
     collisions,
     completedAt: new Date().toISOString(),
