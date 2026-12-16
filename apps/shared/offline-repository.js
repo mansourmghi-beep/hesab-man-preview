@@ -271,7 +271,7 @@ function prepareLocalRecord({ context, entityTable, entityId, operation, baseRev
       String(payload.store_id).toLowerCase() !== storeId.toLowerCase()) {
     throw new Error('local_payload_identity_mismatch');
   }
-  if (['stock_commands', 'payment_commands', 'independent_payment_commands', 'staff_transaction_commands'].includes(entityTable) &&
+  if (['stock_commands', 'payment_commands', 'independent_payment_commands', 'staff_transaction_commands', 'staff_personal_expense_commands'].includes(entityTable) &&
       (operation !== 'insert' || baseRevision !== 0)) {
     throw new Error('local_command_entity_requires_insert');
   }
