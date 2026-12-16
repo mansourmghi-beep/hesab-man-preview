@@ -176,7 +176,7 @@ export async function recordInvoicePayment(context,input,options={}) {
 export async function listLocalInvoices(context,{db,includeDeleted=false}={}) {
   const ctx=requiredContext(context);
   const rows=await listLocalEntities({storeId:ctx.storeId,entityTable:'invoices',includeDeleted},{db});
-  return Object.freeze(rows.map(row=>Object.freeze({...row.payload,entityRevision:row.entityRevision,syncState:row.syncState,pendingSync:row.pendingSync,deleted:row.deleted})));
+  return Object.freeze(rows.map(row=>Object.freeze({...row.payload,entityRevision:row.entityRevision,syncState:row.syncState,pendingSync:row.pendingSync,deleted:row.deleted,localMetadata:row.localMetadata||{},locallyPosted:Boolean(row.localMetadata?.locallyPosted)})));
 }
 
 export async function postInvoiceDraft(context,invoiceId,options={}) {
