@@ -156,3 +156,16 @@ test('maps return payment commands to refund out and refund in', () => {
   assert.equal(saleRefund.payload.payment_kind,'refund_out');
   assert.equal(purchaseRefund.payload.payment_kind,'refund_in');
 });
+
+
+test('rejects duplicate or invalid original line indexes in return drafts', () => {
+  const productId='123e4567-e89b-42d3-a456-426614174000';
+  const originalInvoice={id:'723e4567-e89b-42d3-a456-426614174000',type:'sale',items:[
+    {product_id:productId,product_name_snapshot:'کالا',unit_price_toman:100,unit_cost_toman:50,quantity:1,line_total_toman:100,cost_amount_toman:50}
+  ]};
+  const duplicate={type:'sale_return',total:100,lines:[
+    {lineIndex:0,productId,productNameSnapshot:'کالا',quantity:0.5,amount:50,costAmount:25},
+    {lineIndex:0,productId,productNameSnapshot:'کالا',quantity:0.5,amount:50,costAmount:25}
+  ]};
+  assert.throws(()=>prepareInvoiceDraft(context,{invoiceKind:'sale_return',calculation:duplicate,originalInvoice,issuedAt:'2026-12-16T08:00:00.000Z'},{createId}),/return_line_indexes_invalid/);
+});
