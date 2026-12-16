@@ -139,6 +139,28 @@ export function openSyncDatabase(factory = globalThis.indexedDB) {
   });
 }
 
+function immutableCommandIdentity(command) {
+  return canonicalizePayload({
+    commandId: command.commandId,
+    storeId: command.storeId,
+    deviceId: command.deviceId,
+    actorId: command.actorId,
+    entityType: command.entityType,
+    entityId: command.entityId,
+    operation: command.operation,
+    baseRevision: command.baseRevision,
+    createdAt: command.createdAt,
+    schemaVersion: command.schemaVersion,
+    payload: command.payload
+  });
+}
+
+async function abortAndThrow(transaction, done, message) {
+  try { transaction.abort(); } catch {}
+  try { await done; } catch {}
+  throw new Error(message);
+}
+
 export async function enqueueSyncCommand(command, { db } = {}) {
   validateSyncCommand(command);
   const database = db || await openSyncDatabase();
@@ -148,9 +170,8 @@ export async function enqueueSyncCommand(command, { db } = {}) {
   const existing = await requestResult(store.get(command.commandId));
   let result;
   if (existing) {
-    if (canonicalizePayload(existing) !== canonicalizePayload(command)) {
-      tx.abort();
-      throw new Error('idempotency_key_payload_mismatch');
+    if (immutableCommandIdentity(existing) !== immutableCommandIdentity(command)) {
+      await abortAndThrow(tx, done, 'idempotency_key_payload_mismatch');
     }
     result = existing;
   } else {
@@ -178,10 +199,7 @@ export async function markSyncCommandSending(commandId, { db } = {}) {
   const done = transactionResult(tx);
   const store = tx.objectStore('sync_commands');
   const record = await requestResult(store.get(commandId));
-  if (!record) {
-    tx.abort();
-    throw new Error('sync_command_not_found');
-  }
+  if (!record) await abortAndThrow(tx, done, 'sync_command_not_found');
   if (record.status === 'acknowledged' || record.status === 'conflict') {
     await done;
     return Object.freeze(record);
@@ -212,8 +230,7 @@ export async function acknowledgeSyncCommand(commandId, {
     throw new Error('sync_command_not_found');
   }
   if (record.status === 'conflict') {
-    tx.abort();
-    throw new Error('cannot_acknowledge_conflicted_command');
+    await abortAndThrow(tx, done, 'cannot_acknowledge_conflicted_command');
   }
   record.status = 'acknowledged';
   record.serverRevision = serverRevision;
