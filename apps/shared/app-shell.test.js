@@ -242,3 +242,14 @@ test('desktop shell loads the operational desktop controller on the shared core'
   assert.match(controller, /core\(\)\.loadSalesGrossProfitReport\(context\(\)\s*,/);
   assert.match(controller, /desktopSetPage/);
 });
+
+
+test('desktop app caches its live controller and keeps purchase cost values hidden', async () => {
+  const controllerPath = fileURLToPath(new URL('../desktop/app.js', import.meta.url));
+  const controller = await read(controllerPath);
+  const desktopSw = await read(desktopSwPath);
+  assert.ok(desktopSw.includes('./app.js'));
+  assert.match(controller, /textContent = 'محافظت‌شده'/);
+  assert.match(controller, /اطلاعات بهای خرید و ارزش موجودی در این صفحه نمایش داده نمی‌شود/);
+  assert.match(controller, /<strong>محافظت‌شده<\/strong>/);
+});
