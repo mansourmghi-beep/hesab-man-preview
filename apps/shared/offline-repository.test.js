@@ -425,7 +425,7 @@ test('batch save is atomic when any mutation is invalid', async () => {
       notes: 'موجودی افتتاحیه'
     }
   };
-  await assert.rejects(() => saveLocalEntityBatch([productMutation, invalidStock], { db }), /payload_identity_mismatch/);
+  await assert.rejects(() => saveLocalEntityBatch([productMutation, invalidStock], { db }), /local_payload_identity_mismatch/);
   assert.equal(db.stores.get('local_entities').size, 0);
   assert.equal(db.stores.get('sync_commands').size, 0);
 });
