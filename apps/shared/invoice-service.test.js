@@ -41,7 +41,7 @@ test('purchase drafts require a supplier and preserve discounted acquisition cos
 
 test('rejects invalid invoice totals, mismatched items and unsafe sale cost snapshots',()=>{
   assert.throws(()=>prepareInvoiceDraft(context,{invoiceKind:'sale',calculation:{...saleCalculation,total:-1},issuedAt:'2026-12-16T08:00:00.000Z'},{createId}),/invoice_calculation_totals_invalid/);
-  assert.throws(()=>prepareInvoiceDraft(context,{invoiceKind:'sale',calculation:saleCalculation,items:[],issuedAt:'2026-12-16T08:00:00.000Z'},{createId}),/invoice_item_metadata_count_mismatch/);
+  assert.throws(()=>prepareInvoiceDraft(context,{invoiceKind:'sale',calculation:saleCalculation,items:[{},{}],issuedAt:'2026-12-16T08:00:00.000Z'},{createId}),/invoice_item_metadata_count_mismatch/);
   const invalid={...saleCalculation,lines:[{...saleCalculation.lines[0],costPriceSnapshot:null}]};
   assert.throws(()=>prepareInvoiceDraft(context,{invoiceKind:'sale',calculation:invalid,issuedAt:'2026-12-16T08:00:00.000Z'},{createId}),/sale_cost_snapshot_required/);
 });
