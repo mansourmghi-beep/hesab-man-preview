@@ -205,13 +205,25 @@ async function migrateLegacySyncDatabase(target, factory) {
           collisions.push({ storeName, reason: 'missing_key' });
           continue;
         }
-        const existing = await reqValue(targetStore.get(key));
-        if (existing === undefined) {
-          targetStore.put(record);
-          count++;
-        } else if (canonicalizePayload(existing) !== canonicalizePayload(record)) {
-          collisions.push({ storeName, key: String(key), reason: 'target_key_differs' });
-        }
+        const lookup = targetStore.get(key);
+        lookup.onerror = () => {
+          collisions.push({ storeName, key: String(key), reason: 'target_read_failed' });
+          try { targetTx.abort(); } catch {}
+        };
+        lookup.onsuccess = () => {
+          try {
+            const existing = lookup.result;
+            if (existing === undefined) {
+              targetStore.put(record);
+              count++;
+            } else if (JSON.stringify(existing) !== JSON.stringify(record)) {
+              collisions.push({ storeName, key: String(key), reason: 'target_key_differs' });
+            }
+          } catch (error) {
+            collisions.push({ storeName, key: String(key), reason: 'target_copy_failed', detail: String(error?.message || error) });
+            try { targetTx.abort(); } catch {}
+          }
+        };
       }
       await txDone(targetTx);
       copied[storeName] = count;
