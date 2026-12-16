@@ -35,17 +35,20 @@ function requiredContext(context) {
 
 /** Converts local queue operations to the exact server sync-inbox envelope. */
 export function toServerSyncChange(command) {
+  defaultQueue.validateSyncCommand(command);
   const storeId = uuid(command?.storeId, 'store_id');
   const entityId = uuid(command?.entityId, 'entity_id');
   const commandId = uuid(command?.commandId, 'command_id');
   const entityTable = String(command?.entityType || '');
   if (!SERVER_TABLES.has(entityTable)) throw new TypeError('unsupported_sync_entity_table');
 
-  const operationMap = { create: 'insert', update: 'update', cancel: 'delete', reverse: 'insert' };
+  const operationMap = { create: 'insert', update: 'update', cancel: 'delete' };
   const operation = operationMap[command.operation];
-  if (!operation) throw new TypeError('unsupported_sync_operation');
-  if (command.operation === 'reverse' && !COMMAND_TABLES.has(entityTable)) {
-    throw new TypeError('financial_reversal_must_be_a_new_command');
+  if (!operation) {
+    if (command.operation === 'reverse') {
+      throw new TypeError('financial_reversal_requires_dedicated_reversal_workflow');
+    }
+    throw new TypeError('unsupported_sync_operation');
   }
   if (COMMAND_TABLES.has(entityTable) && (operation !== 'insert' || command.baseRevision !== 0)) {
     throw new TypeError('server_command_entities_are_insert_only');
@@ -172,6 +175,12 @@ export async function pushQueuedCommands(context, {
   const batch = commands.slice(0, limit);
   if (!batch.length) return Object.freeze({ sent: 0, applied: 0, conflicts: 0, failed: 0, queued: 0 });
 
+  for (const command of batch) {
+    if (uuid(command.deviceId, 'command_device_id') !== ctx.deviceId ||
+        uuid(command.actorId, 'command_actor_id') !== ctx.userId) {
+      throw new TypeError('sync_command_context_mismatch');
+    }
+  }
   const changes = batch.map(toServerSyncChange);
   for (const command of batch) {
     await queue.markSyncCommandSending(command.commandId, { db });
