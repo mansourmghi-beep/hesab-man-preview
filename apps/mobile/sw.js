@@ -1,4 +1,5 @@
 const CACHE = 'hesab-man-mobile-staging-v21-v2';
+const SUPABASE_SDK = 'https://esm.sh/@supabase/supabase-js@2.120.1?bundle';
 const ASSETS = [
   './',
   './index.html',
@@ -10,6 +11,10 @@ const ASSETS = [
   '../shared/core-bridge.js',
   '../shared/legacy-adapter.js',
   '../shared/legacy-return-adapter.js',
+  '../shared/supabase-config.js',
+  '../shared/supabase-client.js',
+  '../shared/supabase-auth.js',
+  '../shared/supabase-auth-bridge.js',
   '../shared/sync-queue.js',
   '../../packages/accounting-core/index.js',
   '../../packages/accounting-core/money.js',
@@ -29,6 +34,7 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE)
       .then((cache) => cache.addAll(ASSETS))
+      .then(cache => cache.add(SUPABASE_SDK).catch(() => null))
       .then(() => self.skipWaiting())
   );
 });
