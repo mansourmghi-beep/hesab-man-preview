@@ -594,6 +594,7 @@ async function loadDesktopReturnOriginal(kind,invoiceId) {
     if(!header||!items.length)throw new Error('original_invoice_items_not_available');
     if(items.some(function(item){return !Number.isSafeInteger(Number(item.line_total_toman))||!Number.isSafeInteger(Number(item.unit_price_toman));}))throw new Error('original_invoice_snapshots_incomplete');
     const discountShares=Number(header.discount_toman||0)>0?core().allocateProportionally(Number(header.discount_toman),items.map(function(item){return Number(item.line_total_toman);})):items.map(function(){return 0;});
+    if(items.some(function(item){return item.cost_amount_toman==null;}))throw new Error('original_cost_snapshot_missing');
     const originalForCalculation={
       id:header.id,type:header.invoice_kind,total:Number(header.total_toman),
       items:items.map(function(item,index){return {
@@ -603,7 +604,7 @@ async function loadDesktopReturnOriginal(kind,invoiceId) {
       };})
     };
     const invoices=await core().listLocalInvoices(context());
-    const returnHeaders=invoices.filter(function(invoice){return invoice.original_invoice_id===header.id;});
+    const returnHeaders=invoices.filter(function(invoice){return invoice.original_invoice_id===header.id&&['posted','partially_paid','settled'].includes(invoice.status);});
     const previousReturns=[];
     for(const returned of returnHeaders){
       const returnItems=records.map(function(record){return record.payload;}).filter(function(item){return String(item.invoice_id)===String(returned.id);});
