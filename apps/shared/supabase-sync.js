@@ -13,6 +13,7 @@ import {
   getSyncCursor,
   saveSyncCursor
 } from './sync-queue.js';
+import { markLocalEntitySynced, markLocalEntityConflict, markLocalEntityFailed } from './offline-repository.js';
 
 const SUPPORTED_ENTITIES = new Set([
   'products',
@@ -136,11 +137,12 @@ async function pushBatch({ supabase, context, commands, queue, queueOptions, pro
     }
     if (row.status === 'applied') {
       await queue.acknowledgeSyncCommand(command.commandId, queueOptions);
+      if (queue.markLocalEntitySynced) await queue.markLocalEntitySynced(command.commandId, queueOptions);
       outcomes.push({ commandId: command.commandId, status: 'applied' });
     } else if (row.status === 'conflict') {
       const conflict = conflictByInbox.get(row.id);
       if (conflict) {
-        await queue.recordSyncConflict(command.commandId, {
+        const localConflict = {
           conflictId: conflict.id,
           entityTable: conflict.entity_table,
           entityId: conflict.entity_id,
@@ -149,11 +151,15 @@ async function pushBatch({ supabase, context, commands, queue, queueOptions, pro
           clientPayload: conflict.client_payload,
           serverPayload: conflict.server_payload,
           status: conflict.status
-        }, queueOptions);
+        };
+        await queue.recordSyncConflict(command.commandId, localConflict, queueOptions);
+        if (queue.markLocalEntityConflict) await queue.markLocalEntityConflict(command.commandId, localConflict, queueOptions);
       }
       outcomes.push({ commandId: command.commandId, status: 'conflict', conflictId: conflict?.id || null });
     } else if (row.status === 'rejected') {
-      await queue.markSyncCommandFailed(command.commandId, row.result?.reason || row.result?.error_code || 'server_rejected', queueOptions);
+      const reason = row.result?.reason || row.result?.error_code || 'server_rejected';
+      await queue.markSyncCommandFailed(command.commandId, reason, queueOptions);
+      if (queue.markLocalEntityFailed) await queue.markLocalEntityFailed(command.commandId, reason, queueOptions);
       outcomes.push({ commandId: command.commandId, status: 'rejected' });
     } else {
       outcomes.push({ commandId: command.commandId, status: row.status || 'queued' });
@@ -227,7 +233,10 @@ export async function syncWithSupabase({
     recordSyncConflict,
     markSyncCommandFailed,
     getSyncCursor,
-    saveSyncCursor
+    saveSyncCursor,
+    markLocalEntitySynced,
+    markLocalEntityConflict,
+    markLocalEntityFailed
   },
   db,
   batchSize = 50,
