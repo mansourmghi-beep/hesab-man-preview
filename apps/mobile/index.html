@@ -875,7 +875,7 @@
 
     // ========== Database (IndexedDB) ==========
     const DB_NAME = 'HesabManDB';
-    const DB_VERSION = 6;
+    const DB_VERSION = 7;
     let db;
 
     function openDB() {
@@ -924,6 +924,12 @@
             transitions.createIndex('by_store', 'storeId', { unique: false });
             transitions.createIndex('by_check', 'checkId', { unique: false });
             transitions.createIndex('by_status', 'status', { unique: false });
+          }
+          if (!database.objectStoreNames.contains('payment_reversal_commands')) {
+            const reversals = database.createObjectStore('payment_reversal_commands', { keyPath: 'commandId' });
+            reversals.createIndex('by_store', 'storeId', { unique: false });
+            reversals.createIndex('by_payment', 'paymentId', { unique: false });
+            reversals.createIndex('by_status', 'status', { unique: false });
           }
           if (!database.objectStoreNames.contains('device_settings')) database.createObjectStore('device_settings', { keyPath: 'key' });
           if (!database.objectStoreNames.contains('local_entities')) {
