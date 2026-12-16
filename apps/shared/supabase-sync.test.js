@@ -176,15 +176,24 @@ test('does not acknowledge a pull page when local application fails', async () =
   assert.equal(supabase.calls.some(call => call[0] === 'ack_device_sync'), false);
 });
 
-test('requires an authenticated store role and durable pull applier', async () => {
-  const queue = queueMock([]);
+test('read-only viewer pulls changes but does not push local commands', async () => {
+  const queue = queueMock([command]);
   const supabase = fakeSupabase();
-  await assert.rejects(() => syncWithSupabase({
+  const result = await syncWithSupabase({
     supabase,
     context: { ...context, role: 'viewer' },
     queue,
     applyRemoteChanges: async () => {}
-  }), /store_role_cannot_sync_commands/);
+  });
+  assert.equal(result.pushedCommands, 0);
+  assert.equal(result.skippedLocalCommands, 1);
+  assert.equal(supabase.calls.some(call => call[0] === 'receive_sync_batch'), false);
+  assert.ok(supabase.calls.some(call => call[0] === 'pull_device_sync_page'));
+});
+
+test('requires a durable pull applier before any page can be acknowledged', async () => {
+  const queue = queueMock([]);
+  const supabase = fakeSupabase();
   await assert.rejects(() => syncWithSupabase({
     supabase, context, queue
   }), /durable_remote_change_applier_required/);
