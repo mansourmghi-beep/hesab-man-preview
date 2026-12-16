@@ -286,6 +286,11 @@ function desktopAddProductToInvoice(kind) {
 function initializeDesktopLiveApp() {
   const originalSetPage = window.setPage;
   window.setPage = desktopSetPage;
+  const actionButtons = document.querySelectorAll('#overlay .action');
+  if (actionButtons[0]) actionButtons[0].onclick = viewDesktopLiveProductDetails;
+  if (actionButtons[1]) actionButtons[1].onclick = desktopOpenProductEditorFromModal;
+  if (actionButtons[2]) actionButtons[2].onclick = function() { desktopAddProductToInvoice('sale'); };
+  if (actionButtons[3]) actionButtons[3].onclick = function() { desktopAddProductToInvoice('purchase'); };
   window.openProduct = openDesktopLiveProduct;
   window.viewDesktopProductDetails = viewDesktopLiveProductDetails;
   window.openProductEditorFromModal = desktopOpenProductEditorFromModal;
