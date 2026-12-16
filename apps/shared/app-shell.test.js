@@ -59,7 +59,7 @@ test('both offline caches include the shared bridge and every core module', asyn
     'accounting-core/payments.js', 'accounting-core/inventory.js',
     'accounting-core/returns.js', 'accounting-core/suppliers.js',
     'accounting-core/expenses.js', 'accounting-core/staff.js',
-    'accounting-core/reports.js'
+    'accounting-core/reports.js', 'reports-service.js'
   ];
   for (const asset of assets) {
     assert.ok(mobileSw.includes(asset), 'mobile cache missing ' + asset);
