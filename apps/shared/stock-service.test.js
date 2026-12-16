@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseStockQuantity, prepareStockCommand } from './stock-service.js';
+import { parseStockQuantity, prepareStockCommand, mapPendingStockCommand } from './stock-service.js';
 
 const context = { storeId: 'a2b3c4d5-1111-4222-8333-123456789abc' };
 const productId = 'd2b3c4d5-1111-4222-8333-123456789abc';
@@ -65,4 +65,27 @@ test('rejects unsupported action, invalid cost and excessive notes', () => {
     context, productId, action: 'adjustment_in', quantity: 1,
     unitCostToman: 10, notes: 'x'.repeat(1001), commandId
   }), /too_long/);
+});
+
+
+test('includes pending offline stock commands in provisional inventory', () => {
+  const opening = mapPendingStockCommand({
+    pendingSync: true,
+    syncState: 'pending',
+    payload: { action: 'opening', quantity: 3, unit_cost_toman: 1_500 }
+  });
+  assert.deepEqual(opening, { type: 'opening', quantity: 3, costAmount: 4_500 });
+
+  const outgoing = mapPendingStockCommand({
+    pendingSync: true,
+    syncState: 'pending',
+    payload: { action: 'adjustment_out', quantity: 1 }
+  });
+  assert.deepEqual(outgoing, { type: 'adjustment_out', quantity: 1 });
+
+  assert.equal(mapPendingStockCommand({
+    pendingSync: false,
+    syncState: 'synced',
+    payload: { action: 'opening', quantity: 3, unit_cost_toman: 1_500 }
+  }), null);
 });
