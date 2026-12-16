@@ -5,7 +5,7 @@
  */
 import { openSyncDatabase, createSyncCommand, createSyncUuid, canonicalizePayload } from './sync-queue.js';
 
-export const SYNCABLE_COMMAND_TABLES = new Set(['products', 'suppliers', 'staff', 'store_expenses', 'invoices', 'invoice_items', 'payment_commands', 'independent_payment_commands', 'stock_commands', 'staff_transaction_commands']);
+export const SYNCABLE_COMMAND_TABLES = new Set(['products', 'suppliers', 'staff', 'store_expenses', 'invoices', 'invoice_items', 'payment_commands', 'independent_payment_commands', 'stock_commands', 'staff_transaction_commands', 'staff_transaction_commands']);
 
 export const SYNCED_ENTITY_TABLES = new Set([
   'checks',
@@ -271,7 +271,7 @@ function prepareLocalRecord({ context, entityTable, entityId, operation, baseRev
       String(payload.store_id).toLowerCase() !== storeId.toLowerCase()) {
     throw new Error('local_payload_identity_mismatch');
   }
-  if (['stock_commands', 'payment_commands', 'independent_payment_commands'].includes(entityTable) &&
+  if (['stock_commands', 'payment_commands', 'independent_payment_commands', 'staff_transaction_commands'].includes(entityTable) &&
       (operation !== 'insert' || baseRevision !== 0)) {
     throw new Error('local_command_entity_requires_insert');
   }
