@@ -134,3 +134,19 @@ test('offline caches include Supabase auth modules and optional pinned SDK', asy
   assert.match(mobileSw, /https:\/\/esm\.sh\/@supabase\/supabase-js@2\.120\.1\?bundle/);
   assert.match(desktopSw, /https:\/\/esm\.sh\/@supabase\/supabase-js@2\.120\.1\?bundle/);
 });
+
+
+test('mobile auth gate requests email and password and offers registration', async () => {
+  const mobile = await read(mobilePath);
+  assert.match(mobile, /id="authEmail" type="email"/);
+  assert.match(mobile, /id="authPassword" type="password"/);
+  assert.match(mobile, /id="authModeToggle"/);
+  assert.match(mobile, /auth\.signInWithEmail\(email, password\)/);
+  assert.match(mobile, /auth\.signUpWithEmail\(email, password\)/);
+});
+
+test('app does not retain the old device-only password verifier flow', async () => {
+  const mobile = await read(mobilePath);
+  assert.doesNotMatch(mobile, /hesabManAuthV1/);
+  assert.doesNotMatch(mobile, /authDerive\(password/);
+});
