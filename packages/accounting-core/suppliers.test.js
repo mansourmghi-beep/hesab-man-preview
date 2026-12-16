@@ -91,3 +91,15 @@ test('validates required supplier and array inputs', () => {
   assert.throws(() => calculateSupplierBalance({ purchaseInvoices: [] }), /supplier_id_required/);
   assert.throws(() => calculateSupplierBalance({ supplierId: 'SUP1', payments: {} }), /must_be_array/);
 });
+
+
+test('caps cumulative returns against each original purchase invoice', () => {
+  assert.throws(() => calculateSupplierBalance({
+    supplierId: 'SUP1',
+    purchaseInvoices: purchases.slice(0, 2),
+    purchaseReturns: [
+      { supplierId: 'SUP1', originalInvoiceId: 'P1', total: 700 },
+      { supplierId: 'SUP1', originalInvoiceId: 'P1', total: 400 }
+    ]
+  }), /exceed_original_invoice/);
+});
