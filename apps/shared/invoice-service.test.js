@@ -10,8 +10,8 @@ const context={storeId:'a2b3c4d5-1111-4222-8333-123456789abc',deviceId:'b2c3d4e5
 let idCounter=1;
 const createId=()=>`10000000-0000-4000-8000-${String(idCounter++).padStart(12,'0')}`;
 const saleCalculation={
-  type:'sale',subtotal:360000,totalDiscount:20000,total:340000,
-  lines:[{productId:'123e4567-e89b-42d3-a456-426614174000',productNameSnapshot:'کالای آزمایشی',quantity:2,unitPriceSnapshot:180000,lineDiscount:0,invoiceDiscountShare:20000,finalAmount:340000,costPriceSnapshot:90000,costAmountSnapshot:180000}]
+  type:'sale',subtotal:360000,lineDiscountTotal:0,invoiceDiscount:20000,totalDiscount:20000,total:340000,
+  lines:[{productId:'123e4567-e89b-42d3-a456-426614174000',productNameSnapshot:'کالای آزمایشی',quantity:2,unitPriceSnapshot:180000,grossAmount:360000,lineDiscount:0,netBeforeInvoiceDiscount:360000,invoiceDiscountShare:20000,finalAmount:340000,costPriceSnapshot:90000,costAmountSnapshot:180000}]
 };
 
 test('prepares an atomic invoice header and item batch with historical cost and discount snapshots',()=>{
@@ -22,10 +22,11 @@ test('prepares an atomic invoice header and item batch with historical cost and 
   },{createId});
   assert.equal(prepared.mutations.length,2);
   assert.equal(prepared.header.status,'draft');
+  assert.equal(prepared.header.discount_toman,20000);
   assert.equal(prepared.header.total_toman,340000);
   const item=prepared.mutations[1].payload;
-  assert.equal(item.line_discount_toman,20000);
-  assert.equal(item.line_total_toman,340000);
+  assert.equal(item.line_discount_toman,0);
+  assert.equal(item.line_total_toman,360000);
   assert.equal(item.unit_cost_toman,90000);
   assert.equal(item.cost_amount_toman,180000);
   assert.equal(item.sku_snapshot,'SKU-1');
@@ -35,7 +36,9 @@ test('purchase drafts require a supplier and preserve discounted acquisition cos
   const calculation={...saleCalculation,type:'purchase',lines:[{...saleCalculation.lines[0],costPriceSnapshot:undefined,costAmountSnapshot:340000}]};
   assert.throws(()=>prepareInvoiceDraft(context,{invoiceKind:'purchase',calculation,issuedAt:'2026-12-16T08:00:00.000Z'},{createId}),/purchase_supplier_id_required/);
   const prepared=prepareInvoiceDraft(context,{invoiceKind:'purchase',calculation,issuedAt:'2026-12-16T08:00:00.000Z',supplierId:'a3b4c5d6-1111-4222-8333-123456789abc'},{createId});
+  assert.equal(prepared.header.discount_toman,20000);
   assert.equal(prepared.mutations[1].payload.unit_cost_toman,null);
+  assert.equal(prepared.mutations[1].payload.line_total_toman,360000);
   assert.equal(prepared.mutations[1].payload.cost_amount_toman,340000);
 });
 
@@ -89,11 +92,11 @@ test('prepares sale return drafts linked to the original sale and preserves retu
   const originalInvoice={
     id:'223e4567-e89b-42d3-a456-426614174000',
     type:'sale',
-    counterparty_name_snapshot:'مشتری گذری',
+    counterparty_name_snapshot:'مشتری گذری',discount_toman:20000,
     items:[{
       product_id:productId,product_name_snapshot:'کالای آزمایشی',
       quantity:2,unit_price_toman:100000,unit_cost_toman:50000,
-      line_total_toman:180000,cost_amount_toman:100000,
+      line_total_toman:200000,cost_amount_toman:100000,
       sku_snapshot:'SKU-1',unit_name_snapshot:'عدد'
     }]
   };
@@ -117,11 +120,11 @@ test('prepares purchase return drafts with the original supplier and acquisition
   const productId='123e4567-e89b-42d3-a456-426614174000';
   const originalInvoice={
     id:'323e4567-e89b-42d3-a456-426614174000',
-    type:'purchase',supplier_id:'423e4567-e89b-42d3-a456-426614174000',
+    type:'purchase',supplier_id:'423e4567-e89b-42d3-a456-426614174000',discount_toman:20000,
     items:[{
       product_id:productId,product_name_snapshot:'کالای آزمایشی',
       quantity:2,unit_price_toman:100000,unit_cost_toman:null,
-      line_total_toman:180000,cost_amount_toman:180000,
+      line_total_toman:200000,cost_amount_toman:180000,
       sku_snapshot:'SKU-1',unit_name_snapshot:'عدد'
     }]
   };
