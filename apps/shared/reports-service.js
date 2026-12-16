@@ -10,6 +10,7 @@ import { listLocalEntities } from './offline-repository.js';
 import { listLocalInvoices } from './invoice-service.js';
 import { listProducts } from './product-service.js';
 import { calculateSalesProfit, calculateCashFlow } from '../../packages/accounting-core/reports.js';
+import { calculateInvoiceDiscount } from '../../packages/accounting-core/discounts.js';
 
 function requiredStoreId(context) {
   const value = String(context?.storeId ?? '').trim();
@@ -150,6 +151,124 @@ async function localSalesGrossProfitReport(context, startDate, endDate, options 
     items: itemRows.map(row => row.payload),
     startDate,
     endDate
+  });
+}
+
+
+export function buildLocalSalesProfitByProductReport({ invoices = [], items = [], products = [], startDate, endDate } = {}) {
+  const period = reportPeriod(startDate, endDate);
+  const inPeriod = invoices.filter(invoice =>
+    !invoice.deleted && withinReportPeriod(invoice.issued_at, period.p_from, period.p_to)
+  );
+  const itemsByInvoice = new Map();
+  for (const item of items) {
+    const key = String(item.invoice_id || '');
+    if (!itemsByInvoice.has(key)) itemsByInvoice.set(key, []);
+    itemsByInvoice.get(key).push(item);
+  }
+  const settledSales = inPeriod.filter(invoice => invoice.invoice_kind === 'sale' && invoice.status === 'settled');
+  const includedSaleIds = new Set(settledSales.map(invoice => String(invoice.id)));
+  const returns = inPeriod.filter(invoice =>
+    invoice.invoice_kind === 'sale_return' && includedSaleIds.has(String(invoice.original_invoice_id)) &&
+    ['posted', 'partially_paid', 'settled'].includes(invoice.status)
+  );
+  const productsById = new Map(products.map(product => [String(product.id), product]));
+  const aggregate = new Map();
+  const getRow = (item) => {
+    const id = String(item.product_id);
+    const product = productsById.get(id);
+    if (!aggregate.has(id)) aggregate.set(id, {
+      product_id: id,
+      product_name: item.product_name_snapshot || product?.name || 'کالای نامشخص',
+      category_name: product?.categoryName || 'بدون دسته‌بندی',
+      sales_toman: 0,
+      returns_toman: 0,
+      cost_of_goods_sold_toman: 0,
+      returned_cost_toman: 0,
+      quantity_sold: 0,
+      quantity_returned: 0,
+      missing_cost_lines: 0
+    });
+    return aggregate.get(id);
+  };
+  for (const invoice of settledSales) {
+    const lines = itemsByInvoice.get(String(invoice.id)) || [];
+    if (!lines.length) continue;
+    const calculation = calculateInvoiceDiscount({
+      items: lines.map(line => ({
+        quantity: line.quantity,
+        unitPrice: line.unit_price_toman,
+        lineDiscount: line.line_discount_toman || 0
+      })),
+      invoiceDiscount: invoice.discount_toman || 0
+    });
+    lines.forEach((line, index) => {
+      const row = getRow(line);
+      const calculated = calculation.lines[index];
+      row.sales_toman += calculated.finalAmount;
+      row.quantity_sold += Number(line.quantity);
+      const cost = line.cost_amount_toman;
+      if (cost === null || cost === undefined || !Number.isSafeInteger(Number(cost)) || Number(cost) < 0) {
+        row.missing_cost_lines++;
+      } else row.cost_of_goods_sold_toman += Number(cost);
+    });
+  }
+  for (const invoice of returns) {
+    const lines = itemsByInvoice.get(String(invoice.id)) || [];
+    for (const line of lines) {
+      const row = getRow(line);
+      row.returns_toman += Number(line.line_total_toman || 0);
+      row.quantity_returned += Number(line.quantity || 0);
+      const cost = line.cost_amount_toman;
+      if (cost === null || cost === undefined || !Number.isSafeInteger(Number(cost)) || Number(cost) < 0) {
+        row.missing_cost_lines++;
+      } else row.returned_cost_toman += Number(cost);
+    }
+  }
+  return Object.freeze([...aggregate.values()].map(row => Object.freeze({
+    ...row,
+    net_sales_toman: row.sales_toman - row.returns_toman,
+    gross_profit_toman: row.missing_cost_lines
+      ? null
+      : row.sales_toman - row.returns_toman - row.cost_of_goods_sold_toman + row.returned_cost_toman,
+    report_source: 'local_device'
+  })));
+}
+
+export function buildLocalSalesProfitByCategoryReport(productRows = []) {
+  const groups = new Map();
+  for (const product of productRows) {
+    const name = product.category_name || 'بدون دسته‌بندی';
+    const current = groups.get(name) || {
+      category_name: name, sales_toman: 0, returns_toman: 0,
+      net_sales_toman: 0, cost_of_goods_sold_toman: 0,
+      returned_cost_toman: 0, gross_profit_toman: 0,
+      product_count: 0, missing_cost_lines: 0
+    };
+    current.sales_toman += product.sales_toman;
+    current.returns_toman += product.returns_toman;
+    current.net_sales_toman += product.net_sales_toman;
+    current.cost_of_goods_sold_toman += product.cost_of_goods_sold_toman;
+    current.returned_cost_toman += product.returned_cost_toman;
+    current.product_count++;
+    current.missing_cost_lines += product.missing_cost_lines;
+    if (product.gross_profit_toman === null) current.gross_profit_toman = null;
+    else if (current.gross_profit_toman !== null) current.gross_profit_toman += product.gross_profit_toman;
+    groups.set(name, current);
+  }
+  return Object.freeze([...groups.values()].map(row => Object.freeze({
+    ...row, report_source: 'local_device'
+  })));
+}
+
+async function localSalesProfitByProduct(context, startDate, endDate, options = {}) {
+  const [invoices, itemRows, products] = await Promise.all([
+    listLocalInvoices(context, { db: options.db }),
+    listLocalEntities({ storeId: requiredStoreId(context), entityTable: 'invoice_items' }, { db: options.db }),
+    localInventoryProducts(context, options)
+  ]);
+  return buildLocalSalesProfitByProductReport({
+    invoices, items: itemRows.map(row => row.payload), products, startDate, endDate
   });
 }
 
@@ -449,10 +568,12 @@ export async function loadSalesGrossProfitReport(context, startDate, endDate, op
 }
 
 export async function loadSalesProfitByProductReport(context, startDate, endDate, options = {}) {
+  if (isOffline(options)) return localSalesProfitByProduct(context, startDate, endDate, options);
   return callReport('sales_profit_by_product_report', argsForPeriod(context, startDate, endDate), options);
 }
 
 export async function loadSalesProfitByCategoryReport(context, startDate, endDate, options = {}) {
+  if (isOffline(options)) return buildLocalSalesProfitByCategoryReport(await localSalesProfitByProduct(context, startDate, endDate, options));
   return callReport('sales_profit_by_category_report', argsForPeriod(context, startDate, endDate), options);
 }
 
