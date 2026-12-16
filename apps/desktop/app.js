@@ -113,6 +113,8 @@ async function renderDesktopLivePage(name) {
   if (name === 'طرف‌حساب‌ها') { await renderDesktopSuppliers(); return; }
   if (name === 'هزینه‌های فروشگاه') { await renderDesktopExpenses(); return; }
   if (name === 'فروشنده‌ها') { await renderDesktopStaff(); return; }
+  if (name === 'اسناد پرداختی') { await renderDesktopPaymentsPage(); return; }
+  if (name === 'چک‌ها') { await renderDesktopChecksPage(); return; }
   if (name === 'گزارش فروش') {
     host.innerHTML = '<section class="panel"><h3>گزارش سود فروش</h3><p class="desktop-muted">فقط فاکتورهای فروش تسویه‌شده در سود قطعی محاسبه می‌شوند.</p><div class="desktop-toolbar"><input id="desktopLiveReportFrom" placeholder="از تاریخ شمسی · ۱۴۰۵/۰۱/۰۱"><input id="desktopLiveReportTo" placeholder="تا تاریخ شمسی · ۱۴۰۵/۱۲/۲۹"><button class="btn primary" id="desktopLiveReportRun">دریافت گزارش</button></div><div id="desktopLiveReportResult"></div></section>';
     document.getElementById('desktopLiveReportRun').addEventListener('click', loadDesktopLiveSalesReport);
@@ -133,6 +135,89 @@ async function renderDesktopLivePage(name) {
     'تنظیمات':'تنظیمات فروشگاه و تنظیمات محرمانه محلی در مرحله بعد تکمیل می‌شود.'
   };
   host.innerHTML = '<section class="panel"><h3>' + esc(name) + '</h3><p class="desktop-muted">' + esc(descriptions[name] || 'این بخش در حال آماده‌سازی است.') + '</p></section>';
+}
+
+
+async function renderDesktopPaymentsPage() {
+  const host=document.getElementById('desktopPageContent');
+  try {
+    const storeId=context().storeId;
+    const [paymentRows,allocationRows,invoices]=await Promise.all([
+      core().listLocalEntities({storeId,entityTable:'payments'}),
+      core().listLocalEntities({storeId,entityTable:'payment_allocations'}),
+      core().listLocalInvoices(context())
+    ]);
+    const payments=paymentRows.filter(function(row){return !row.deleted;}).map(function(row){return row.payload;});
+    const allocations=allocationRows.filter(function(row){return !row.deleted;}).map(function(row){return row.payload;});
+    const invoiceMap=new Map(invoices.map(function(invoice){return [String(invoice.id),invoice];}));
+    const rows=payments.sort(function(a,b){return String(b.paid_at||'').localeCompare(String(a.paid_at||''));}).map(function(payment){
+      const linked=allocations.filter(function(item){return String(item.payment_id)===String(payment.id);});
+      const invoiceNames=linked.map(function(item){return invoiceMap.get(String(item.invoice_id));})
+        .filter(Boolean).map(function(invoice){return invoice.internal_number||invoice.external_number||invoice.id;});
+      const methodLabels={cash:'نقدی',card:'کارت‌خوان',transfer:'کارت‌به‌کارت',cheque:'چک',credit:'اعتباری',other:'سایر'};
+      const kindLabels={receipt:'دریافت فروش',debt_collection:'وصول طلب',supplier_payment:'پرداخت خرید',refund_out:'بازپرداخت فروش',refund_in:'دریافت برگشت خرید',expense_payment:'پرداخت هزینه',staff_payment:'پرداخت حقوق',reversal:'سند معکوس'};
+      const state=payment.reversal_of_payment_id?'معکوس‌شده':payment.method==='cheque'&&!payment.is_cleared?'در انتظار وصول':payment.is_cleared?'قطعی':'در انتظار';
+      const paidAt=payment.paid_at&&Number.isFinite(Date.parse(payment.paid_at))?new Date(payment.paid_at).toLocaleDateString('fa-IR'):'—';
+      return '<tr><td>'+esc(kindLabels[payment.payment_kind]||payment.payment_kind||'—')+'</td><td>'+esc(invoiceNames.join('، ')||'—')+'</td><td>'+esc(methodLabels[payment.method]||payment.method||'—')+'</td><td>'+money(payment.amount_toman)+' تومان</td><td>'+esc(paidAt)+'</td><td>'+esc(state)+'</td><td>'+esc(payment.reference_number||payment.notes||'—')+'</td></tr>';
+    }).join('');
+    host.innerHTML='<section class="panel"><div class="section-head"><h3>اسناد پرداختی و دریافتی</h3><span>فقط سوابق ثبت‌شده در دفتر مشترک</span></div><div style="overflow:auto"><table class="table"><thead><tr><th>نوع سند</th><th>فاکتور مرتبط</th><th>روش</th><th>مبلغ</th><th>تاریخ</th><th>وضعیت</th><th>شرح</th></tr></thead><tbody>'+ (rows||'') +'</tbody></table></div>'+(payments.length?'':'<div class="desktop-empty">هنوز سند پرداخت یا دریافتی همگام‌شده‌ای وجود ندارد.</div>')+'</section>';
+  } catch(error) {
+    host.innerHTML='<section class="panel">بارگذاری اسناد پرداختی انجام نشد: '+esc(error.message)+'</section>';
+  }
+}
+
+async function renderDesktopChecksPage() {
+  const host=document.getElementById('desktopPageContent');
+  try {
+    const storeId=context().storeId;
+    const [checks,invoices,paymentRows,allocationRows]=await Promise.all([
+      core().listChecks(context()),
+      core().listLocalInvoices(context()),
+      core().listLocalEntities({storeId,entityTable:'payments'}),
+      core().listLocalEntities({storeId,entityTable:'payment_allocations'})
+    ]);
+    const payments=paymentRows.map(function(row){return row.payload;});
+    const allocations=allocationRows.map(function(row){return row.payload;});
+    const invoiceMap=new Map(invoices.map(function(invoice){return [String(invoice.id),invoice];}));
+    const paymentMap=new Map(payments.map(function(payment){return [String(payment.id),payment];}));
+    const manager=['owner','admin','manager'].includes(context().role);
+    const statusLabels={pending:'در انتظار وصول',cleared:'وصول‌شده',bounced:'برگشت‌خورده',returned:'عودت‌شده',cancelled:'باطل‌شده'};
+    const rows=checks.sort(function(a,b){return String(a.due_date||'').localeCompare(String(b.due_date||''));}).map(function(check){
+      const payment=paymentMap.get(String(check.payment_id));
+      const allocationsForPayment=allocations.filter(function(item){return String(item.payment_id)===String(check.payment_id);});
+      const invoice=invoiceMap.get(String(check.invoice_id||payment?.invoice_id||allocationsForPayment[0]?.invoice_id||''));
+      const invoiceNumber=invoice?(invoice.internal_number||invoice.external_number||invoice.id):'—';
+      const actions=check.status==='pending'&&manager
+        ? '<div class="desktop-actions"><button class="btn soft" data-check-id="'+esc(check.id)+'" data-check-status="cleared">وصول شد</button><button class="btn" data-check-id="'+esc(check.id)+'" data-check-status="bounced">برگشت خورد</button><button class="btn" data-check-id="'+esc(check.id)+'" data-check-status="returned">عودت شد</button><button class="btn" data-check-id="'+esc(check.id)+'" data-check-status="cancelled">باطل شد</button></div>'
+        : '—';
+      const due=check.due_date||'—';
+      const direction=check.check_direction==='received'?'دریافتی':'پرداختی';
+      return '<tr><td>'+esc(direction)+'</td><td>'+esc(check.serial_number||'—')+'</td><td>'+esc(check.bank_name||'—')+'</td><td>'+esc(invoiceNumber)+'</td><td>'+money(check.amount_toman)+' تومان</td><td>'+esc(due)+'</td><td>'+esc(statusLabels[check.status]||check.status||'—')+'</td><td>'+actions+'</td></tr>';
+    }).join('');
+    host.innerHTML='<section class="panel"><div class="section-head"><h3>دفتر چک‌ها</h3><span>تغییر وضعیت فقط برای مدیر و با اتصال اینترنت</span></div><div style="overflow:auto"><table class="table"><thead><tr><th>جهت</th><th>شناسه چک</th><th>بانک</th><th>فاکتور</th><th>مبلغ</th><th>سررسید</th><th>وضعیت</th><th>اقدام</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+(checks.length?'':'<div class="desktop-empty">هنوز چکی در دفتر مشترک ثبت نشده است.</div>')+'</section>';
+    host.querySelectorAll('[data-check-status]').forEach(function(button){
+      button.addEventListener('click',function(){
+        transitionDesktopCheck(button.getAttribute('data-check-id'),button.getAttribute('data-check-status'));
+      });
+    });
+  } catch(error) {
+    host.innerHTML='<section class="panel">بارگذاری دفتر چک‌ها انجام نشد: '+esc(error.message)+'</section>';
+  }
+}
+
+async function transitionDesktopCheck(checkId,newStatus) {
+  if(!['owner','admin','manager'].includes(context().role))return notice('تغییر وضعیت چک فقط برای مدیر مجاز است.');
+  if(!navigator.onLine)return notice('برای تغییر وضعیت چک، ابتدا اتصال اینترنت را برقرار کنید.');
+  const labels={cleared:'وصول‌شده',bounced:'برگشت‌خورده',returned:'عودت‌شده',cancelled:'باطل‌شده'};
+  if(!window.confirm('وضعیت این چک به «'+labels[newStatus]+'» تغییر کند؟ این عملیات در سوابق مالی ثبت می‌شود.'))return;
+  try {
+    await core().transitionCheckStatus(context(),{checkId,newStatus});
+    await core().syncNow(context());
+    notice('وضعیت چک ثبت شد و مانده فاکتور دوباره محاسبه شد.');
+    await renderDesktopChecksPage();
+  } catch(error) {
+    notice('تغییر وضعیت چک انجام نشد: '+error.message);
+  }
 }
 
 async function renderDesktopLiveProducts() {
