@@ -400,3 +400,10 @@ test('mobile background invoice posting refreshes legacy stock after server stoc
   const mobile = await read(mobilePath);
   assert.match(mobile, /if\(postedAny\)await syncProductsFromCloud\(\{skipNetworkSync:true\}\)/);
 });
+
+
+test('shared bridge exports cloud invoice mirror mapper', async () => {
+  const bridge = await read(fileURLToPath(new URL('./core-bridge.js', import.meta.url)));
+  assert.match(bridge, /import \* as LegacyInvoiceMirror from '.\/legacy-invoice-mirror.js'/);
+  assert.match(bridge, /\.\.\.LegacyInvoiceMirror/);
+});
