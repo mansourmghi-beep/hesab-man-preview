@@ -347,3 +347,12 @@ test('mobile retries queued invoice drafts automatically only from manager devic
   assert.match(mobile, /!\['owner','admin','manager'\]\.includes\(context\.role\)/);
   assert.match(mobile, /core\.postInvoiceDraft\(context,invoice\.id\)/);
 });
+
+
+test('desktop manager login and reconnect retry queued invoice drafts', async () => {
+  const controllerPath = fileURLToPath(new URL('../desktop/app.js', import.meta.url));
+  const controller = await read(controllerPath);
+  assert.match(controller, /async function syncPendingDesktopInvoices/);
+  assert.match(controller, /core\(\)\.listLocalInvoices\(context\(\)\)/);
+  assert.match(controller, /core\(\)\.postInvoiceDraft\(context\(\),invoice\.id\)/);
+});
