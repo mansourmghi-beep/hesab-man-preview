@@ -204,6 +204,23 @@ export function parseBackupText(text, options = {}) {
   return validateBackupEnvelope(value, options);
 }
 
+export async function previewLocalBackup(text, { context, db } = {}) {
+  if (!context?.storeId) fail('backup_store_id_required');
+  const backup = parseBackupText(text, { expectedStoreId: context.storeId });
+  const database = db || await openSyncDatabase();
+  const targetStores = await readAllStores(database);
+  const plan = buildBackupMergePlan(backup, targetStores);
+  return Object.freeze({
+    sourceDeviceId: backup.sourceDeviceId,
+    createdAt: backup.createdAt,
+    additions: plan.additions,
+    cursorUpdates: plan.cursorUpdates,
+    identical: plan.identical,
+    skippedDeviceMetadata: plan.skippedDeviceMetadata,
+    conflicts: plan.conflicts
+  });
+}
+
 export async function restoreLocalBackup(text, { context, db } = {}) {
   if (!context?.storeId) fail('backup_store_id_required');
   const backup = parseBackupText(text, { expectedStoreId: context.storeId });
