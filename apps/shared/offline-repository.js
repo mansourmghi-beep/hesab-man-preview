@@ -392,14 +392,14 @@ export async function markLocalEntitySynced(commandId, { db } = {}) {
 
 export async function markLocalEntityConflict(commandId, conflict, { db } = {}) {
   const database = db || await openSyncDatabase();
-  const tx = database.transaction(['local_entities'], 'readwrite');
+  const tx = database.transaction(['local_entities', 'sync_commands', 'local_conflicts'], 'readwrite');
   const done = new Promise((resolve, reject) => {
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error || new Error('local_conflict_mark_transaction_failed'));
     tx.onabort = () => reject(tx.error || new Error('local_conflict_mark_transaction_aborted'));
   });
   const command = await new Promise((resolve, reject) => {
-    const request = database.transaction(['sync_commands'], 'readonly').objectStore('sync_commands').get(commandId);
+    const request = tx.objectStore('sync_commands').get(commandId);
     request.onsuccess = () => resolve(request.result || null);
     request.onerror = () => reject(request.error || new Error('local_conflict_command_read_failed'));
   });
@@ -416,11 +416,23 @@ export async function markLocalEntityConflict(commandId, conflict, { db } = {}) 
     request.onerror = () => reject(request.error || new Error('local_conflict_entity_read_failed'));
   });
   if (entity) {
+    const conflictId = conflict?.conflictId || createSyncUuid();
+    const createdAt = new Date().toISOString();
     entity.syncState = 'conflict';
     entity.pendingSync = true;
     entity.remoteConflict = safeClone(conflict);
-    entity.lastConflictAt = new Date().toISOString();
+    entity.lastConflictAt = createdAt;
     entities.put(entity);
+    tx.objectStore('local_conflicts').put({
+      ...safeClone(conflict || {}),
+      conflictId,
+      storeId: command.storeId,
+      entityTable: command.entityType,
+      entityId: command.entityId,
+      commandId,
+      createdAt,
+      status: 'unresolved'
+    });
   }
   await done;
   return Boolean(entity);
