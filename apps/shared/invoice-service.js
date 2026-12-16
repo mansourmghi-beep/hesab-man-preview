@@ -239,6 +239,7 @@ export function summarizeInvoicePaymentBalance(invoice, {
   let confirmedClearedToman=0;
   let pendingChequeToman=0;
   const seenAllocations=new Set();
+  const canonicalAllocatedPaymentIds=new Set();
   for(const record of allocationRecords) {
     if(record?.deleted||record?.payload?.deleted_at)continue;
     const allocation=paymentRecordPayload(record);
@@ -246,6 +247,7 @@ export function summarizeInvoicePaymentBalance(invoice, {
     const paymentId=String(allocation?.payment_id||'');
     const payment=payments.get(paymentId);
     if(!payment||reversedPaymentIds.has(paymentId))continue;
+    canonicalAllocatedPaymentIds.add(paymentId);
     const amount=safePaymentAmount(allocation.amount_toman);
     if(!amount)continue;
     const allocationKey=String(allocation.id||record?.entityId||paymentId+'|'+invoiceId+'|'+amount);
@@ -265,7 +267,7 @@ export function summarizeInvoicePaymentBalance(invoice, {
     const payment=paymentRecordPayload(record);
     if(!payment||String(payment.invoice_id||'')!==invoiceId||record?.deleted||payment.deleted_at)continue;
     const paymentId=String(payment.id||record.entityId||'');
-    if(!paymentId||seenCommands.has(paymentId)||payments.has(paymentId))continue;
+    if(!paymentId||seenCommands.has(paymentId)||canonicalAllocatedPaymentIds.has(paymentId))continue;
     seenCommands.add(paymentId);
     const amount=safePaymentAmount(payment.amount_toman);
     if(!amount)continue;
@@ -281,8 +283,10 @@ export function summarizeInvoicePaymentBalance(invoice, {
       // Acknowledged payment commands are server-applied. This fallback covers
       // the short interval before the canonical payment/allocation changes arrive.
       confirmedPaymentCount+=1;
-      if(isCheque)pendingChequeToman+=amount;
-      else if(payment.is_cleared!==false)confirmedCommandFallbackToman+=amount;
+      if(isCheque) {
+        if(clearedCheckPaymentIds.has(paymentId))confirmedCommandFallbackToman+=amount;
+        else pendingChequeToman+=amount;
+      } else if(payment.is_cleared!==false)confirmedCommandFallbackToman+=amount;
     }
   }
 
