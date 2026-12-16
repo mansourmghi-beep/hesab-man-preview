@@ -947,6 +947,16 @@
       return new Date(gy, gm, days + 1).getTime();
     }
     function parseJalaliDate(value) {
+      const core=globalThis.HesabManCore;
+      if(core?.parseJalaliDate&&core?.jalaliToGregorian) {
+        try {
+          const parsed=core.parseJalaliDate(value);
+          const gregorian=core.jalaliToGregorian(parsed.iso);
+          return new Date(gregorian.year,gregorian.month-1,gregorian.day).getTime();
+        } catch(error) {
+          return null;
+        }
+      }
       const normalized = String(value||'').replace(/[۰-۹]/g, ch => '۰۱۲۳۴۵۶۷۸۹'.indexOf(ch)).replace(/[٠-٩]/g, ch => '٠١٢٣٤٥٦٧٨٩'.indexOf(ch)).trim();
       const m = normalized.match(/^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})$/);
       if (!m) return null;
