@@ -153,7 +153,7 @@ export async function applyRemoteChanges(changes, context, { db } = {}) {
           }
           if (current?.pendingSync) {
             if (current.syncState === 'conflict' &&
-                Number(current.remoteConflict?.serverRevision || 0) >= record.serverRevision) {
+                Number(current.remoteConflict?.globalRevision || 0) >= record.serverRevision) {
               ignored += 1;
               continue;
             }
@@ -164,6 +164,7 @@ export async function applyRemoteChanges(changes, context, { db } = {}) {
               entityId: record.entityId,
               baseRevision: current.serverRevision,
               serverRevision: record.serverRevision,
+              globalRevision: record.serverRevision,
               localPayload: safeClone(current.payload),
               remotePayload: safeClone(record.payload),
               remoteOperation: record.operation,
@@ -250,10 +251,11 @@ function commandIdentity(command) {
   });
 }
 
-function prepareLocalRecord({ context, entityTable, entityId, operation, baseRevision, payload, commandId, currentRecord }) {
+function prepareLocalRecord({ context, entityTable, entityId, operation, baseRevision, payload, commandId, currentRecord, inputCommand, inputCreatedAt }) {
   const storeId = requiredString(context?.storeId, 'context_store_id');
   const deviceId = requiredString(context?.deviceId, 'context_device_id');
   const actorId = requiredString(context?.userId, 'context_user_id');
+  if (!['owner', 'admin', 'manager', 'cashier'].includes(context?.role)) throw new Error('store_role_cannot_write');
   if (!SYNCABLE_COMMAND_TABLES.has(entityTable)) throw new TypeError('unsupported_local_sync_entity');
   if (!['insert', 'update', 'delete'].includes(operation)) throw new TypeError('invalid_local_operation');
   if (!Number.isSafeInteger(baseRevision) || baseRevision < 0) throw new RangeError('invalid_local_base_revision');
@@ -283,7 +285,7 @@ function prepareLocalRecord({ context, entityTable, entityId, operation, baseRev
     if (currentRecord.entityRevision !== baseRevision) throw new Error('local_entity_revision_mismatch');
   }
 
-  const command = createSyncCommand({
+  const command = inputCommand || createSyncCommand({
     commandId: stableCommandId,
     storeId,
     deviceId,
@@ -292,6 +294,7 @@ function prepareLocalRecord({ context, entityTable, entityId, operation, baseRev
     entityId: stableEntityId,
     operation,
     baseRevision,
+    createdAt: inputCreatedAt,
     payload
   });
   const entity = Object.freeze({
@@ -324,16 +327,21 @@ export async function saveLocalEntity(input, { db } = {}) {
   const stableCommandId = input.commandId || createSyncUuid();
   const stableEntityId = entityTable === 'stock_commands' ? stableCommandId : entityId;
   const key = entityKey(storeId, entityTable, stableEntityId);
-  const expectedCommand = createSyncCommand({
-    ...input,
+  const database = db || await openSyncDatabase();
+  const actorId = requiredString(input?.context?.userId, 'context_user_id');
+  const command = createSyncCommand({
     commandId: stableCommandId,
     storeId,
-    deviceId: input.context.deviceId,
-    actorId: input.context.userId,
+    deviceId: requiredString(input?.context?.deviceId, 'context_device_id'),
+    actorId,
     entityType: entityTable,
-    entityId: stableEntityId
+    entityId: stableEntityId,
+    operation: input.operation,
+    baseRevision: input.baseRevision,
+    createdAt: input.createdAt,
+    schemaVersion: input.schemaVersion ?? 1,
+    payload: input.payload
   });
-  const database = db || await openSyncDatabase();
 
   return new Promise((resolve, reject) => {
     let tx;
@@ -347,14 +355,12 @@ export async function saveLocalEntity(input, { db } = {}) {
     const commands = tx.objectStore('sync_commands');
     let result = null;
     let settled = false;
-
     const fail = error => {
       if (settled) return;
       settled = true;
       try { tx.abort(); } catch {}
       reject(error);
     };
-
     tx.oncomplete = () => {
       if (settled) return;
       settled = true;
@@ -377,16 +383,14 @@ export async function saveLocalEntity(input, { db } = {}) {
       try {
         const existingCommand = commandRequest.result || null;
         if (existingCommand) {
-          if (commandIdentity(existingCommand) !== commandIdentity(expectedCommand)) {
+          if (commandIdentity(existingCommand) !== commandIdentity(command)) {
             throw new Error('idempotency_key_payload_mismatch');
           }
-          const existingEntityRequest = entities.get(key);
-          existingEntityRequest.onerror = () => fail(existingEntityRequest.error || new Error('local_save_entity_read_failed'));
-          existingEntityRequest.onsuccess = () => {
-            const existingEntity = existingEntityRequest.result || null;
-            if (!existingEntity) return fail(new Error('idempotent_command_entity_missing'));
+          const entityRequest = entities.get(key);
+          entityRequest.onerror = () => fail(entityRequest.error || new Error('local_save_entity_read_failed'));
+          entityRequest.onsuccess = () => {
             result = Object.freeze({
-              entity: existingEntity,
+              entity: entityRequest.result || null,
               command: existingCommand,
               duplicate: true
             });
@@ -398,12 +402,12 @@ export async function saveLocalEntity(input, { db } = {}) {
         currentRequest.onerror = () => fail(currentRequest.error || new Error('local_save_entity_read_failed'));
         currentRequest.onsuccess = () => {
           try {
-            const currentRecord = currentRequest.result || null;
             const plan = prepareLocalRecord({
               ...input,
               commandId: stableCommandId,
               entityId: stableEntityId,
-              currentRecord
+              currentRecord: currentRequest.result || null,
+              inputCommand: command
             });
             entities.put(plan.entity);
             commands.add({ ...plan.command, status: 'pending', attempts: 0 });
@@ -539,6 +543,7 @@ export async function markLocalEntityConflict(commandId, conflict, { db } = {}) 
           entityId: command.entityId,
           commandId,
           ...safeClone(conflict || {}),
+          globalRevision: Number(conflict?.globalRevision || 0),
           createdAt: conflict?.createdAt || new Date().toISOString()
         });
         entity.syncState = 'conflict';
