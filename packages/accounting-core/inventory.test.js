@@ -183,7 +183,7 @@ test('purchase return requires a cost snapshot and cannot remove more value than
   const opening = [{ type: 'purchase', quantity: 2, costAmount: 200 }];
   assert.throws(() => calculateInventoryState({
     movements: [...opening, { type: 'purchase_return', quantity: 1 }]
-  }), /movement_cost_amount/);
+  }), /cost_snapshot_required/);
   assert.throws(() => calculateInventoryState({
     movements: [...opening, { type: 'purchase_return', quantity: 1, costAmount: 250 }]
   }), /exceeds_inventory_value/);
