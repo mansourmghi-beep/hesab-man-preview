@@ -735,7 +735,17 @@ async function renderDesktopInvoiceRegister() {
         if(queuedPayments.queuedClearedToman>0)queuedPaymentParts.push('پرداخت '+money(queuedPayments.queuedClearedToman));
         if(queuedPayments.queuedChequeToman>0)queuedPaymentParts.push('چک '+money(queuedPayments.queuedChequeToman));
         const paymentQueueLabel=queuedPaymentParts.length?' · '+queuedPaymentParts.join('، ')+' در صف ثبت':'';
-        const status=(statusLabel[invoice.status]||esc(invoice.status||'نامشخص'))+(invoice.pendingSync?' · در صف همگام‌سازی':'')+paymentQueueLabel;
+        const balance=invoice.localPaymentBalance||{};
+        const balanceParts=[];
+        if(balance.confirmedClearedToman>0)balanceParts.push('پرداخت قطعی '+money(balance.confirmedClearedToman));
+        const hasPaymentActivity=balance.confirmedClearedToman>0||balance.queuedClearedToman>0||balance.pendingChequeToman>0||balance.queuedChequeToman>0;
+        if(balance.totalToman!==null&&balance.totalToman!==undefined&&(invoice.status!=='draft'||hasPaymentActivity)){
+          balanceParts.push('مانده قطعی '+money(balance.confirmedRemainingToman));
+          if(balance.queuedClearedToman>0)balanceParts.push('مانده پس از ثبت صف '+money(balance.projectedRemainingToman));
+        }
+        if(balance.pendingChequeToman>0)balanceParts.push('چک وصول‌نشده '+money(balance.pendingChequeToman));
+        const paymentBalanceLabel=balanceParts.length?' · '+balanceParts.join('، '):'';
+        const status=(statusLabel[invoice.status]||esc(invoice.status||'نامشخص'))+(invoice.pendingSync?' · در صف همگام‌سازی':'')+paymentQueueLabel+paymentBalanceLabel;
         return '<tr><td>'+esc(kindLabel[invoice.invoice_kind]||invoice.invoice_kind)+'</td><td>'+esc(invoice.internal_number||invoice.external_number||invoice.id)+'</td><td>'+new Date(invoice.issued_at).toLocaleDateString('fa-IR')+'</td><td>'+esc(invoice.counterparty_name_snapshot||'مشتری گذری')+'</td><td>'+names+'</td><td>'+money(invoice.total_toman)+'</td><td>'+esc(status)+'</td><td>'+action+'</td></tr>';
       }).join(''):'<tr><td colspan="8">هنوز فاکتوری ثبت نشده است.</td></tr>';
       body.querySelectorAll('[data-retry-invoice]').forEach(function(button){
