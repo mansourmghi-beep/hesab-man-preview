@@ -69,3 +69,10 @@ test('rejects customer payment targets, unsupported methods and malformed IDs', 
     targetType:'staff',targetId:' ',amount:100,method:'cash'
   }),/payment_target_id_required/);
 });
+
+test('rejects impossible cheque dates rather than rolling them into another month', () => {
+  assert.throws(() => prepareIndependentPayment(context, {
+    targetType:'staff', targetId:target, amount:100, method:'cheque',
+    checkDueDate:'2026-02-31'
+  }, {commandId}), /check_due_date_invalid/);
+});
