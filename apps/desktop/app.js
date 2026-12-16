@@ -107,6 +107,7 @@ async function renderDesktopLivePage(name) {
     openDesktopLiveProductEditor();
     return;
   }
+  if (name === 'دسته‌بندی کالاها') { await renderDesktopCategories(); return; }
   if (name === 'نمای کلی' || name === 'موجودی انبار' || name === 'گردش کالا') {
     host.innerHTML = [
       name === 'نمای کلی' ? '<section class="desktop-welcome"><div><span class="desktop-eyebrow">GALLERY PERSIAN · WORKSPACE</span><h1>فضای کاری گالری پرشین</h1><p>مدیریت یکپارچه فروشگاه، موجودی و امور مالی</p></div><div class="desktop-welcome-mark">گ</div></section>' : '',
@@ -1010,6 +1011,50 @@ function openDesktopStaffPersonalExpense(staffId,staff) {
   });
 }
 
+
+
+async function renderDesktopCategories() {
+  const host=document.getElementById('desktopPageContent');
+  try {
+    const [categories,products]=await Promise.all([core().listProductCategories(context()),core().listProducts(context())]);
+    host.innerHTML='<div class="desktop-toolbar"><span class="desktop-muted">دسته‌بندی‌ها برای مرتب‌سازی کالاهای انبار استفاده می‌شوند.</span><button class="btn primary" id="desktopAddCategory">＋ دسته‌بندی جدید</button></div><section class="panel"><table class="table"><thead><tr><th>نام دسته‌بندی</th><th>تعداد کالا</th><th>همگام‌سازی</th><th>عملیات</th></tr></thead><tbody id="desktopCategoryRows"></tbody></table></section>';
+    const body=document.getElementById('desktopCategoryRows');
+    body.innerHTML=categories.length?categories.map(function(category){
+      const count=products.filter(function(product){return String(product.category_id||'')===String(category.id)||String(product.categoryName||'')===String(category.name);}).length;
+      return '<tr><td>'+esc(category.name)+'</td><td>'+money(count)+'</td><td>'+(category.pendingSync?'در صف ارسال':'ذخیره‌شده')+'</td><td><button class="btn" data-category-edit="'+esc(category.id)+'">تغییر نام</button> <button class="btn" data-category-archive="'+esc(category.id)+'" '+(count?'disabled title="ابتدا کالاهای این دسته را جابه‌جا کنید"':'')+'>بایگانی</button></td></tr>';
+    }).join(''):'<tr><td colspan="4">هنوز دسته‌بندی‌ای ثبت نشده است.</td></tr>';
+    document.getElementById('desktopAddCategory').onclick=function(){openDesktopCategoryEditor(null,categories);};
+    host.querySelectorAll('[data-category-edit]').forEach(function(button){button.onclick=function(){openDesktopCategoryEditor(button.dataset.categoryEdit,categories);};});
+    host.querySelectorAll('[data-category-archive]').forEach(function(button){button.onclick=function(){archiveDesktopCategory(button.dataset.categoryArchive,categories,products);};});
+  } catch(error) {
+    host.innerHTML='<section class="panel">دریافت دسته‌بندی‌ها انجام نشد: '+esc(error.message)+'</section>';
+  }
+}
+function openDesktopCategoryEditor(id,categories) {
+  const current=id?categories.find(function(item){return String(item.id)===String(id);}):null;
+  openDesktopLiveForm(current?'تغییر نام دسته‌بندی':'افزودن دسته‌بندی',[
+    ['نام دسته‌بندی','name',current?current.name:'']
+  ],async function(values){
+    try {
+      if(current)await core().renameProductCategory(context(),current.id,values.name);
+      else await core().ensureProductCategory(context(),values.name);
+      await syncDesktopIfOnline();
+      await renderDesktopCategories();
+    } catch(error) { notice('ذخیره دسته‌بندی انجام نشد: '+error.message); }
+  });
+}
+async function archiveDesktopCategory(id,categories,products) {
+  const category=categories.find(function(item){return String(item.id)===String(id);});
+  if(!category)return;
+  const used=products.some(function(product){return String(product.category_id||'')===String(id)||String(product.categoryName||'')===String(category.name);});
+  if(used)return notice('این دسته هنوز به کالا متصل است. ابتدا کالاها را به دسته دیگری منتقل کنید.');
+  if(!confirm('دسته‌بندی «'+category.name+'» بایگانی شود؟'))return;
+  try {
+    await core().archiveProductCategory(context(),id);
+    await syncDesktopIfOnline();
+    await renderDesktopCategories();
+  } catch(error) { notice('بایگانی دسته‌بندی انجام نشد: '+error.message); }
+}
 
 async function renderDesktopPurchaseReport() {
   const host=document.getElementById('desktopPageContent');
