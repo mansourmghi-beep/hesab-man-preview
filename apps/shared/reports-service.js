@@ -228,8 +228,9 @@ export function buildLocalStaffPositionReport({ staff = [], transactions = [], p
     }
     // Unsynced independent payments have not yet produced a staff_transactions
     // payment row, so include only their pending outbox commands here.
+    const linkedPaymentIds = new Set(entries.filter(row => row.entry_type === 'payment').map(row => String(row.payment_id || '')));
     const queuedStaffPayments = payments.filter(row =>
-      !row.deleted && row.pendingSync && row.target_type === 'staff' && String(row.target_id) === id
+      !row.deleted && row.pendingSync && row.target_type === 'staff' && String(row.target_id) === id && !linkedPaymentIds.has(String(row.id))
     );
     for (const payment of queuedStaffPayments) {
       const amount = Number(payment.amount_toman || 0);
