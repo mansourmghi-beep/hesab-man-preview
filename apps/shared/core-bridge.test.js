@@ -69,7 +69,9 @@ test('bridge exposes required financial modules through one entry point', () => 
     'prepareIndependentPayment',
     'recordIndependentPayment',
     'prepareStaffTransaction',
-    'recordStaffTransaction'
+    'recordStaffTransaction',
+    'prepareStaffPersonalExpense',
+    'recordStaffPersonalExpense'
   ]) {
     assert.equal(typeof api[name], 'function', name + '_must_be_exported');
   }
