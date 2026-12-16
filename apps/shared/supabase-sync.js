@@ -17,6 +17,7 @@ import {
 import { markLocalEntitySynced, markLocalEntityConflict, markLocalEntityFailed } from './offline-repository.js';
 
 const SUPPORTED_ENTITIES = new Set([
+  'product_categories',
   'products',
   'suppliers',
   'staff',
