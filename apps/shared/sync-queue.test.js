@@ -57,7 +57,7 @@ test('rejects non-JSON, undefined, non-finite and circular payload values', () =
 
 test('uses a separate versioned database name for the offline queue', () => {
   assert.equal(SYNC_DB_NAME, 'HesabManCoreStagingDB');
-  assert.equal(SYNC_DB_VERSION, 1);
+  assert.equal(SYNC_DB_VERSION, 2);
 });
 
 
