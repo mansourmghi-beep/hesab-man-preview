@@ -128,7 +128,7 @@ test('offline caches include Supabase auth modules and optional pinned SDK', asy
   const [mobileSw, desktopSw] = await Promise.all([read(mobileSwPath), read(desktopSwPath)]);
   for (const asset of [
     'supabase-config.js', 'supabase-client.js',
-    'supabase-auth.js', 'supabase-auth-bridge.js', 'supabase-sync.js', 'offline-repository.js', 'product-service.js'
+    'supabase-auth.js', 'supabase-auth-bridge.js', 'supabase-sync.js', 'offline-repository.js', 'product-service.js', 'stock-service.js'
   ]) {
     assert.ok(mobileSw.includes(asset));
     assert.ok(desktopSw.includes(asset));
