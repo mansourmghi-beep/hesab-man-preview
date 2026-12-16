@@ -58,7 +58,7 @@ test('maps cleared payments, pending cheques and reversals without overstating s
   assert.equal(cheque.status,'pending');
   assert.equal(cheque.method,'check');
   assert.equal(cheque.checkNum,'CHK-2');
-  assert.equal(cheque.checkDue,'۱۴۰۵/۱۰/۰۴');
+  assert.equal(cheque.checkDue,'1405/10/04');
 });
 
 test('maps return invoice types and local original invoice link',()=>{
