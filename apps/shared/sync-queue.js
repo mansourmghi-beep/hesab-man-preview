@@ -304,6 +304,8 @@ function createUuid() {
     '-' + hex.slice(16, 20) + '-' + hex.slice(20);
 }
 
+export function createSyncUuid() { return createUuid(); }
+
 export function createDeviceIdentity({ deviceId = createUuid(), createdAt = new Date().toISOString() } = {}) {
   const id = requiredString(deviceId, 'device_id');
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
