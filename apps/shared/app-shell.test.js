@@ -338,3 +338,12 @@ test('mobile sale posting uses current weighted-average cost and shared invoice 
   assert.match(mobile, /state\.averageCost/);
   assert.match(mobile, /موجودی .* کافی نیست/);
 });
+
+
+test('mobile retries queued invoice drafts automatically only from manager devices', async () => {
+  const mobile = await read(mobilePath);
+  assert.match(mobile, /async function syncPendingInvoicesToCloud/);
+  assert.match(mobile, /core\.listLocalInvoices\(context\)/);
+  assert.match(mobile, /!\['owner','admin','manager'\]\.includes\(context\.role\)/);
+  assert.match(mobile, /core\.postInvoiceDraft\(context,invoice\.id\)/);
+});
