@@ -2351,17 +2351,50 @@
       const rows=(inv.items||[]).map((it,n)=>{const returned=invoices.filter(x=>x.originalInvoiceId===id).flatMap(x=>x.items||[]).filter(x=>x.productId===it.productId).reduce((a,x)=>a+x.qty,0);const remaining=Math.max(0,it.qty-returned);return `<div class="card" style="padding:10px"><b>${it.name}</b><div class="text-muted">تعداد اولیه: ${it.qty} · باقی‌مانده قابل برگشت: ${remaining}</div><label>تعداد برگشتی</label><input type="number" min="0" max="${remaining}" id="ret-q-${n}" value="0"></div>`;}).join('');
       showModal(`<h3>${inv.type==='sale'?'برگشت از فروش':'برگشت از خرید'}</h3><p class="text-muted mb-2">تعداد برگشتی هر کالا را وارد کنید.</p>${rows}<label>تاریخ شمسی</label><input id="ret-date" value="${jalaliToday()}"><label>توضیحات</label><input id="ret-note"><button class="btn btn-primary btn-block" onclick="saveReturn(${id})">ثبت برگشت</button><button class="btn btn-outline btn-block mt-2" onclick="closeModal()">انصراف</button>`);
     }
-    async function saveReturn(id) {
+    async async function saveReturn(id) {
       const original=invoices.find(x=>x.id===id); if(!original)return;
-      const originalSubtotal=Number(original.subtotal||((original.items||[]).reduce((s,it)=>s+Number(it.price||0)*Number(it.qty||0),0)));
-      const discountRatio=originalSubtotal>0?Math.min(1,Math.max(0,Number(original.discountAmount||0)/originalSubtotal)):0;
-      const items=(original.items||[]).map((it,n)=>({...it,price:Number(it.price||0)*(1-discountRatio),qty:Number(document.getElementById(`ret-q-${n}`).value)||0})).filter(it=>it.qty>0);
-      if(!items.length)return toast('تعداد برگشتی را وارد کنید');
-      for(let n=0;n<items.length;n++){const originalItem=original.items.find(x=>x.productId===items[n].productId);const already=invoices.filter(x=>x.originalInvoiceId===id).flatMap(x=>x.items||[]).filter(x=>x.productId===items[n].productId).reduce((a,x)=>a+x.qty,0);if(items[n].qty>originalItem.qty-already)return toast('تعداد برگشتی بیشتر از مانده فاکتور است');}
       const date=parseJalaliDate(document.getElementById('ret-date').value);if(!date)return toast('تاریخ شمسی معتبر وارد کنید');
-      const type=original.type==='sale'?'saleReturn':'purchaseReturn';
-      for(const it of items){const p=products.find(x=>x.id===it.productId);if(p){p.stock=(p.stock||0)+(type==='saleReturn'?it.qty:-it.qty);await put('products',p);}}
-      const ret={type,originalInvoiceId:id,date,partyId:original.partyId,partyName:invoicePartyName(original),items,subtotal:items.reduce((a,it)=>a+it.qty*it.price,0),total:items.reduce((a,it)=>a+it.qty*it.price,0),profitAmount:items.reduce((a,it)=>a+(it.price-(it.costPrice??products.find(p=>p.id===it.productId)?.buyPrice??0))*it.qty,0),note:document.getElementById('ret-note').value,payMethod:'credit'};
+      const requestedItems=(original.items||[]).map((it,lineIndex)=>({
+        lineIndex,
+        quantity:Number(document.getElementById(`ret-q-${lineIndex}`).value)||0
+      })).filter(item=>item.quantity>0);
+      if(!requestedItems.length)return toast('تعداد برگشتی را وارد کنید');
+      const core=globalThis.HesabManCore;
+      if(!core?.prepareLegacyReturn)return toast('هسته محاسباتی هنوز بارگذاری نشده؛ چند لحظه بعد دوباره تلاش کنید');
+      let calculation;
+      try {
+        calculation=core.prepareLegacyReturn({
+          originalInvoice:original,
+          previousReturns:invoices.filter(x=>x.originalInvoiceId===id&&['saleReturn','purchaseReturn'].includes(x.type)),
+          requestedItems
+        });
+      } catch(error) {
+        console.error('Return calculation failed',error);
+        return toast(error?.message==='historical_sale_cost_snapshot_missing'
+          ? 'بهای تمام‌شده تاریخی این فاکتور مشخص نیست؛ برای جلوگیری از گزارش سود اشتباه، برگشت خودکار متوقف شد'
+          : 'تعداد یا مبلغ برگشتی معتبر نیست؛ فاکتور اصلی و برگشت‌های قبلی را بررسی کنید');
+      }
+      const type=calculation.type;
+      for(const it of calculation.items){
+        const p=products.find(x=>String(x.id)===String(it.productId));
+        if(!p) return toast('یکی از کالاهای فاکتور اصلی در انبار پیدا نشد');
+        if(type==='purchaseReturn'&&Number(p.stock||0)<it.qty) {
+          return toast('موجودی کالا برای برگشت از خرید کافی نیست');
+        }
+      }
+      for(const it of calculation.items){
+        const p=products.find(x=>String(x.id)===String(it.productId));
+        p.stock=(p.stock||0)+(type==='saleReturn'?it.qty:-it.qty);
+        await put('products',p);
+      }
+      const ret={
+        ...calculation,
+        date,
+        partyId:original.partyId,
+        partyName:invoicePartyName(original),
+        note:document.getElementById('ret-note').value,
+        payMethod:'credit'
+      };
       await add('invoices',ret);await loadAll();closeModal();toast('برگشت ثبت و موجودی اصلاح شد');showPage('reports');
     }
 
