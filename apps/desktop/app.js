@@ -730,7 +730,12 @@ async function renderDesktopInvoiceRegister() {
         const names=invoiceItems.map(function(item){return esc(item.product_name_snapshot)+' × '+money(item.quantity);}).join('، ')||'اقلام در دسترس نیست';
         const pending=invoice.status==='draft'||invoice.pendingSync;
         const action=pending?'<button class="btn primary" data-retry-invoice="'+esc(invoice.id)+'">تلاش مجدد برای نهایی‌سازی</button>':'—';
-        const status=(statusLabel[invoice.status]||esc(invoice.status||'نامشخص'))+(invoice.pendingSync?' · در صف همگام‌سازی':'');
+        const queuedPayments=invoice.localPaymentSummary||{};
+        const queuedPaymentParts=[];
+        if(queuedPayments.queuedClearedToman>0)queuedPaymentParts.push('پرداخت '+money(queuedPayments.queuedClearedToman));
+        if(queuedPayments.queuedChequeToman>0)queuedPaymentParts.push('چک '+money(queuedPayments.queuedChequeToman));
+        const paymentQueueLabel=queuedPaymentParts.length?' · '+queuedPaymentParts.join('، ')+' در صف ثبت':'';
+        const status=(statusLabel[invoice.status]||esc(invoice.status||'نامشخص'))+(invoice.pendingSync?' · در صف همگام‌سازی':'')+paymentQueueLabel;
         return '<tr><td>'+esc(kindLabel[invoice.invoice_kind]||invoice.invoice_kind)+'</td><td>'+esc(invoice.internal_number||invoice.external_number||invoice.id)+'</td><td>'+new Date(invoice.issued_at).toLocaleDateString('fa-IR')+'</td><td>'+esc(invoice.counterparty_name_snapshot||'مشتری گذری')+'</td><td>'+names+'</td><td>'+money(invoice.total_toman)+'</td><td>'+esc(status)+'</td><td>'+action+'</td></tr>';
       }).join(''):'<tr><td colspan="8">هنوز فاکتوری ثبت نشده است.</td></tr>';
       body.querySelectorAll('[data-retry-invoice]').forEach(function(button){
