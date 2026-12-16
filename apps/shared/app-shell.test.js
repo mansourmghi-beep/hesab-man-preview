@@ -218,3 +218,14 @@ test('all inline desktop scripts remain syntactically valid', async () => {
     assert.doesNotThrow(() => new vm.Script(script[2]));
   }
 });
+
+
+test('mobile product create, update and archive queue through the shared cloud service', async () => {
+  const mobile = await read(mobilePath);
+  const bridge = await read(new URL('./core-bridge.js', import.meta.url).pathname);
+  assert.match(mobile, /core\.upsertLegacyProduct\(context, data\)/);
+  assert.match(mobile, /core\.archiveProduct\(context, cloud\.productId\)/);
+  assert.match(mobile, /syncProductsFromCloud/);
+  assert.match(bridge, /async function syncNow/);
+  assert.match(bridge, /getSupabaseClient/);
+});
