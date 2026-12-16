@@ -142,21 +142,25 @@ async function renderDesktopPaymentsPage() {
   const host=document.getElementById('desktopPageContent');
   try {
     const storeId=context().storeId;
-    const [paymentRows,allocationRows,invoices]=await Promise.all([
+    const [paymentRows,allocationRows,invoices,checks]=await Promise.all([
       core().listLocalEntities({storeId,entityTable:'payments'}),
       core().listLocalEntities({storeId,entityTable:'payment_allocations'}),
-      core().listLocalInvoices(context())
+      core().listLocalInvoices(context()),
+      core().listChecks(context())
     ]);
     const payments=paymentRows.filter(function(row){return !row.deleted;}).map(function(row){return row.payload;});
     const allocations=allocationRows.filter(function(row){return !row.deleted;}).map(function(row){return row.payload;});
     const invoiceMap=new Map(invoices.map(function(invoice){return [String(invoice.id),invoice];}));
+    const checkByPayment=new Map(checks.map(function(check){return [String(check.payment_id),check];}));
     const rows=payments.sort(function(a,b){return String(b.paid_at||'').localeCompare(String(a.paid_at||''));}).map(function(payment){
       const linked=allocations.filter(function(item){return String(item.payment_id)===String(payment.id);});
       const invoiceNames=linked.map(function(item){return invoiceMap.get(String(item.invoice_id));})
         .filter(Boolean).map(function(invoice){return invoice.internal_number||invoice.external_number||invoice.id;});
       const methodLabels={cash:'نقدی',card:'کارت‌خوان',transfer:'کارت‌به‌کارت',cheque:'چک',credit:'اعتباری',other:'سایر'};
       const kindLabels={receipt:'دریافت فروش',debt_collection:'وصول طلب',supplier_payment:'پرداخت خرید',refund_out:'بازپرداخت فروش',refund_in:'دریافت برگشت خرید',expense_payment:'پرداخت هزینه',staff_payment:'پرداخت حقوق',reversal:'سند معکوس'};
-      const state=payment.reversal_of_payment_id?'معکوس‌شده':payment.method==='cheque'&&!payment.is_cleared?'در انتظار وصول':payment.is_cleared?'قطعی':'در انتظار';
+      const linkedCheck=checkByPayment.get(String(payment.id));
+      const checkStates={pending:'در انتظار وصول',cleared:'وصول‌شده',bounced:'برگشت‌خورده',returned:'عودت‌شده',cancelled:'باطل‌شده'};
+      const state=payment.reversal_of_payment_id?'معکوس‌شده':payment.method==='cheque'?(checkStates[linkedCheck?.status]||'وضعیت چک نامشخص'):payment.is_cleared?'قطعی':'در انتظار';
       const paidAt=payment.paid_at&&Number.isFinite(Date.parse(payment.paid_at))?new Date(payment.paid_at).toLocaleDateString('fa-IR'):'—';
       return '<tr><td>'+esc(kindLabels[payment.payment_kind]||payment.payment_kind||'—')+'</td><td>'+esc(invoiceNames.join('، ')||'—')+'</td><td>'+esc(methodLabels[payment.method]||payment.method||'—')+'</td><td>'+money(payment.amount_toman)+' تومان</td><td>'+esc(paidAt)+'</td><td>'+esc(state)+'</td><td>'+esc(payment.reference_number||payment.notes||'—')+'</td></tr>';
     }).join('');
