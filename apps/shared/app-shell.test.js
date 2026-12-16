@@ -53,7 +53,7 @@ test('mobile classic inline script remains syntactically valid', async () => {
 test('both offline caches include the shared bridge and every core module', async () => {
   const [mobileSw, desktopSw] = await Promise.all([read(mobileSwPath), read(desktopSwPath)]);
   const assets = [
-    'core-bridge.js', 'legacy-adapter.js', 'legacy-return-adapter.js', 'sync-queue.js', 'accounting-core/index.js',
+    'core-bridge.js', 'legacy-adapter.js', 'legacy-return-adapter.js', 'sync-queue.js', 'checks-service.js', 'accounting-core/index.js',
     'accounting-core/money.js', 'accounting-core/dates.js',
     'accounting-core/discounts.js', 'accounting-core/invoices.js',
     'accounting-core/payments.js', 'accounting-core/inventory.js',
