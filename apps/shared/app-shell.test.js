@@ -426,6 +426,24 @@ test('mobile cloud return snapshot maps each original line using its matching in
   assert.match(mobile, /finalAmount:original\.items\[index\]\.finalAmount/);
 });
 
+test('product categories use the revisioned offline sync path and are shared by both interfaces', async () => {
+  const service=await read(fileURLToPath(new URL('./product-service.js',import.meta.url)));
+  const repository=await read(fileURLToPath(new URL('./offline-repository.js',import.meta.url)));
+  const transport=await read(fileURLToPath(new URL('./supabase-sync.js',import.meta.url)));
+  const mobile=await read(mobilePath);
+  const desktop=await read(fileURLToPath(new URL('../desktop/app.js',import.meta.url)));
+  assert.match(repository,/\['product_categories', 'products'/);
+  assert.match(transport,/'product_categories'/);
+  assert.match(service,/export async function listProductCategories/);
+  assert.match(service,/export async function ensureProductCategory/);
+  assert.match(service,/export async function renameProductCategoryByName/);
+  assert.match(service,/export async function archiveProductCategoryByName/);
+  assert.match(service,/category_id: categoryId/);
+  assert.match(mobile,/core\.renameProductCategoryByName\(context,oldName,name\)/);
+  assert.match(mobile,/core\.archiveProductCategoryByName\(context,name\)/);
+  assert.match(desktop,/categoryName: document\.getElementById\('desktopLiveCategory'\)/);
+});
+
 test('desktop exposes payment history and manager-protected check status screens', async () => {
   const controller = await read(fileURLToPath(new URL('../desktop/app.js', import.meta.url)));
   assert.match(controller, /async function renderDesktopPaymentsPage/);
