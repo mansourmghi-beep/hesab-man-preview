@@ -19,7 +19,9 @@ import {
   buildLocalCashflowBreakdownReport,
   buildLocalCashflowPeriodReport,
   buildLocalExpenseCategoryReport,
-  buildLocalCashflowExpenseStatusReport
+  buildLocalCashflowExpenseStatusReport,
+  buildLocalSalesProfitByProductReport,
+  buildLocalSalesProfitByCategoryReport
 } from './reports-service.js';
 
 const context = { storeId: 'a2b3c4d5-1111-4222-8333-123456789abc' };
@@ -228,4 +230,44 @@ test('builds offline expense status without treating pending cheques as paid', (
   assert.equal(rows[0].pending_cheques_toman, 10000);
   assert.equal(rows[0].outstanding_toman, 10000);
   assert.equal(rows[0].status, 'pending_cheque');
+});
+
+
+test('builds offline sales profit by product with invoice discount allocation and linked returns', () => {
+  const invoices = [
+    { id: 'S1', invoice_kind: 'sale', status: 'settled', issued_at: '2026-03-25T10:00:00Z', total_toman: 1800, discount_toman: 200 },
+    { id: 'S2', invoice_kind: 'sale', status: 'draft', issued_at: '2026-03-25T10:00:00Z', total_toman: 9000, discount_toman: 0 },
+    { id: 'R1', invoice_kind: 'sale_return', status: 'posted', issued_at: '2026-03-27T10:00:00Z', original_invoice_id: 'S1', total_toman: 450, discount_toman: 0 }
+  ];
+  const items = [
+    { invoice_id: 'S1', product_id: 'P1', product_name_snapshot: 'کالای ۱', quantity: 1, unit_price_toman: 1000, line_discount_toman: 0, cost_amount_toman: 500 },
+    { invoice_id: 'S1', product_id: 'P2', product_name_snapshot: 'کالای ۲', quantity: 1, unit_price_toman: 1000, line_discount_toman: 0, cost_amount_toman: 600 },
+    { invoice_id: 'R1', product_id: 'P1', product_name_snapshot: 'کالای ۱', quantity: 0.5, line_total_toman: 450, cost_amount_toman: 250 }
+  ];
+  const products = [
+    { id: 'P1', name: 'کالای ۱', categoryName: 'دسته الف' },
+    { id: 'P2', name: 'کالای ۲', categoryName: 'دسته ب' }
+  ];
+  const rows = buildLocalSalesProfitByProductReport({ invoices, items, products, startDate: from, endDate: to });
+  const first = rows.find(row => row.product_id === 'P1');
+  const second = rows.find(row => row.product_id === 'P2');
+  assert.equal(first.sales_toman, 900);
+  assert.equal(first.returns_toman, 450);
+  assert.equal(first.gross_profit_toman, 200);
+  assert.equal(second.sales_toman, 900);
+  assert.equal(second.gross_profit_toman, 300);
+  const categories = buildLocalSalesProfitByCategoryReport(rows);
+  assert.equal(categories.length, 2);
+  assert.equal(categories.reduce((sum, row) => sum + row.gross_profit_toman, 0), 500);
+});
+
+test('withholds offline product profit when any historical cost snapshot is missing', () => {
+  const rows = buildLocalSalesProfitByProductReport({
+    invoices: [{ id: 'S1', invoice_kind: 'sale', status: 'settled', issued_at: '2026-03-25T10:00:00Z', total_toman: 1000, discount_toman: 0 }],
+    items: [{ invoice_id: 'S1', product_id: 'P1', product_name_snapshot: 'کالا', quantity: 1, unit_price_toman: 1000, line_discount_toman: 0, cost_amount_toman: null }],
+    startDate: from,
+    endDate: to
+  });
+  assert.equal(rows[0].gross_profit_toman, null);
+  assert.equal(rows[0].missing_cost_lines, 1);
 });
