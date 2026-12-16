@@ -136,7 +136,7 @@ export function findDuplicateProductIdentity(products, candidate = {}, excludeId
   for (const record of Array.isArray(products) ? products : []) {
     const row = record?.payload || record;
     const id = record?.entityId ?? row?.id;
-    if (!row || record?.deleted || row.deleted_at || row.is_active === false || String(id) === String(excludeId ?? '')) continue;
+    if (!row || record?.deleted || row.deleted_at || String(id) === String(excludeId ?? '')) continue;
     if (barcode && optionalText(row.barcode) === barcode) return Object.freeze({ kind: 'barcode', product: record });
     if (sku && optionalText(row.sku) === sku) return Object.freeze({ kind: 'sku', product: record });
   }
