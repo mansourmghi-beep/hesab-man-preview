@@ -277,7 +277,7 @@ export async function syncWithSupabase({
         p_cleared_at: transition.clearedAt
       });
       if (!error) {
-        await queue.acknowledgeCheckTransitionCommand(transition.commandId,{result:data},queueOptions);
+        await queue.acknowledgeCheckTransitionCommand(transition.commandId,{result:data,...queueOptions});
         checkTransitionResults.push({commandId:transition.commandId,status:'applied'});
       } else if (error.code === '42883' || error.code === 'PGRST202') {
         // The staging RPC migration has not been installed yet. Keep the durable
