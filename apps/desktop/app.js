@@ -528,6 +528,19 @@ function desktopAddProductToInvoice(kind) {
   notice('کالا انتخاب شد. فرم فاکتور ' + (kind === 'sale' ? 'فروش' : 'خرید') + ' در مرحله بعدی اتصال داده می‌شود.');
 }
 
+
+async function syncPendingDesktopInvoices() {
+  if(!core()||!context()||!navigator.onLine||!['owner','admin','manager'].includes(context().role))return;
+  try {
+    const drafts=await core().listLocalInvoices(context());
+    for(const invoice of drafts){
+      if(invoice.status!=='draft'||invoice.deleted)continue;
+      try{await core().postInvoiceDraft(context(),invoice.id);}
+      catch(error){console.warn('Desktop invoice remains queued for manager retry:',invoice.id,error);}
+    }
+  } catch(error) { console.warn('Desktop pending invoice scan deferred:',error); }
+}
+
 function initializeDesktopLiveApp() {
   const originalSetPage = window.setPage;
   window.setPage = desktopSetPage;
@@ -546,7 +559,7 @@ function initializeDesktopLiveApp() {
       originalOpen(userContext);
       if (userContext && userContext.offline && typeof window.setDesktopAuthMessage === 'function') window.setDesktopAuthMessage('در حالت آفلاین هستید؛ تغییرات در صف محلی ذخیره می‌شوند و پس از اتصال همگام خواهند شد.');
       if (userContext && navigator.onLine && core()) {
-        core().syncNow(userContext).then(function(){renderDesktopLivePage(desktopLivePage);}).catch(function(error){console.warn('Initial desktop sync deferred; local queue preserved',error);renderDesktopLivePage(desktopLivePage);});
+        core().syncNow(userContext).then(async function(){await syncPendingDesktopInvoices();renderDesktopLivePage(desktopLivePage);}).catch(function(error){console.warn('Initial desktop sync deferred; local queue preserved',error);renderDesktopLivePage(desktopLivePage);});
       } else renderDesktopLivePage(desktopLivePage);
     };
   }
@@ -559,7 +572,8 @@ function initializeDesktopLiveApp() {
     if (context()) renderDesktopLivePage(desktopLivePage);
   });
   document.addEventListener('online', function() {
-    if (core() && context()) core().syncNow(context()).then(function() {
+    if (core() && context()) core().syncNow(context()).then(async function() {
+      await syncPendingDesktopInvoices();
       if (desktopLivePage === 'موجودی انبار' || desktopLivePage === 'نمای کلی') renderDesktopLiveProducts();
     }).catch(function(error) { console.warn('Desktop sync will retry', error); });
   });
