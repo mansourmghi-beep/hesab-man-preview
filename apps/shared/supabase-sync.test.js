@@ -51,6 +51,7 @@ function fakeSupabase({ inboxRows = [], pullPage = { next_revision: 0, has_more:
     async rpc(name, args) {
       calls.push([name, args]);
       if (name === 'transition_check_idempotent') return {data:{check_id:args.p_check_id,status:args.p_new_status},error:null};
+      if (name === 'reverse_invoice_payment_idempotent') return {data:{original_payment_id:args.p_payment_id,reversal_payment_id:'fa3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',status:'reversed'},error:null};
       if (name === 'receive_sync_batch') return { data: { received: args.p_changes.length, conflicts: 0 }, error: null };
       if (name === 'process_sync_inbox_batch') return { data: { processed: args.p_limit, applied: args.p_limit }, error: null };
       if (name === 'pull_device_sync_page') return { data: pullPage, error: null };
@@ -374,5 +375,37 @@ test('does not lose queued check transitions when staging RPC is not installed',
   };
   const result=await syncWithSupabase({supabase,context,queue,applyRemoteChanges:async()=>{}});
   assert.equal(result.checkTransitionResults[0].status,'awaiting_server_support');
+  assert.ok(supabase.calls.some(([name])=>name==='pull_device_sync_page'));
+});
+
+
+test('replays queued payment reversals through the idempotent secure RPC before pull',async()=>{
+  const reversal={commandId:'da3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',storeId:context.storeId,deviceId:context.deviceId,actorId:context.userId,paymentId:'ea3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',reason:'ثبت اشتباه',status:'pending'};
+  const queue=queueMock([]);
+  queue.listPaymentReversalCommands=async()=>[reversal];
+  queue.markPaymentReversalSending=async id=>queue.calls.push(['reversal-sending',id]);
+  queue.acknowledgePaymentReversalCommand=async(id,options)=>queue.calls.push(['reversal-ack',id,options.result]);
+  queue.failPaymentReversalCommand=async(id,reason)=>queue.calls.push(['reversal-failed',id,reason]);
+  const supabase=fakeSupabase();
+  const result=await syncWithSupabase({supabase,context,queue,applyRemoteChanges:async()=>{}});
+  assert.equal(result.paymentReversalResults[0].status,'applied');
+  assert.ok(supabase.calls.some(([name,args])=>name==='reverse_invoice_payment_idempotent'&&args.p_command_id===reversal.commandId));
+  assert.ok(queue.calls.some(([name])=>name==='reversal-ack'));
+});
+
+test('retains queued payment reversals when the idempotent staging RPC is not installed',async()=>{
+  const reversal={commandId:'fa3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',storeId:context.storeId,deviceId:context.deviceId,actorId:context.userId,paymentId:'fb3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',reason:'اصلاح سند',status:'pending'};
+  const queue=queueMock([]);
+  queue.listPaymentReversalCommands=async()=>[reversal];
+  queue.markPaymentReversalSending=async()=>{};
+  queue.acknowledgePaymentReversalCommand=async()=>{throw new Error('must_not_acknowledge');};
+  const supabase=fakeSupabase();
+  const original=supabase.rpc.bind(supabase);
+  supabase.rpc=async(name,args)=>{
+    if(name==='reverse_invoice_payment_idempotent')return {data:null,error:{code:'42883',message:'function_not_found'}};
+    return original(name,args);
+  };
+  const result=await syncWithSupabase({supabase,context,queue,applyRemoteChanges:async()=>{}});
+  assert.equal(result.paymentReversalResults[0].status,'awaiting_server_support');
   assert.ok(supabase.calls.some(([name])=>name==='pull_device_sync_page'));
 });
