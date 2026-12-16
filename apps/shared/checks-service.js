@@ -3,6 +3,7 @@
  * Check records are immutable; the server RPC owns every status transition.
  */
 import { listLocalEntities } from './offline-repository.js';
+import { enqueueCheckTransition, listCheckTransitionCommands, createSyncUuid } from './sync-queue.js';
 import { getSupabaseClient } from './supabase-client.js';
 
 const TERMINAL_STATUSES = new Set(['cleared','bounced','returned','cancelled']);
@@ -21,19 +22,27 @@ export async function listChecks(context,{db,includeDeleted=false}={}) {
   const rows=await listLocalEntities({
     storeId:storeId(context),entityTable:'checks',includeDeleted
   },{db});
-  return Object.freeze(rows.map(row=>Object.freeze({
-    ...row.payload,
-    entityRevision:row.entityRevision,
-    syncState:row.syncState,
-    pendingSync:row.pendingSync,
-    deleted:row.deleted
-  })));
+  const transitions=await listCheckTransitionCommands({storeId:storeId(context)}, {db});
+  const pendingByCheck=new Map();
+  for(const item of transitions) if(!pendingByCheck.has(String(item.checkId))) pendingByCheck.set(String(item.checkId),item);
+  return Object.freeze(rows.map(row=>{
+    const pending=pendingByCheck.get(String(row.payload?.id));
+    return Object.freeze({
+      ...row.payload,
+      entityRevision:row.entityRevision,
+      syncState:row.syncState,
+      pendingSync:row.pendingSync,
+      deleted:row.deleted,
+      pendingTransitionStatus:pending?.newStatus||null,
+      pendingTransitionState:pending?.status||null
+    });
+  }));
 }
 
 /**
  * A check can transition once from pending to a terminal state.
- * This is intentionally online-only: the RPC atomically updates settlement
- * and audit history. Cashier/viewer roles cannot change check status.
+ * Offline requests are durably queued and shown as pending synchronization;
+ * only the server RPC changes the financial settlement and audit history.
  */
 export async function transitionCheckStatus(context,{
   checkId,newStatus,clearedAt=null
@@ -48,6 +57,26 @@ export async function transitionCheckStatus(context,{
     const parsed=Date.parse(value);
     if(!Number.isFinite(parsed))throw new TypeError('check_cleared_at_invalid');
     timestamp=new Date(parsed).toISOString();
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    if (!context?.deviceId || !context?.userId) throw new Error('offline_check_transition_identity_required');
+    const existing=(await listCheckTransitionCommands({storeId:context.storeId,checkId:id},{db})).find(item=>['pending','sending'].includes(item.status));
+    if (existing) throw new Error('check_transition_already_queued');
+    const checks=await listChecks(context);
+    const check=checks.find(item=>String(item.id)===id);
+    if (!check) throw new Error('check_not_found_locally');
+    if (check.status!=='pending') throw new Error('invalid_check_status_transition');
+    const command=await enqueueCheckTransition({
+      commandId:createSyncUuid(),
+      storeId:context.storeId,
+      deviceId:context.deviceId,
+      actorId:context.userId,
+      checkId:id,
+      newStatus,
+      clearedAt:timestamp,
+      createdAt:new Date().toISOString()
+    },{db});
+    return Object.freeze({check_id:id,status:'pending',pending_status:newStatus,queued:true,command_id:command.commandId});
   }
   const client=supabase||await getSupabaseClient();
   if(!client||typeof client.rpc!=='function')throw new Error('authenticated_supabase_client_required');
