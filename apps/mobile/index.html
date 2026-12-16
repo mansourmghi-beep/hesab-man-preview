@@ -2297,7 +2297,7 @@
             <div style="font-weight:600">${it.name}</div>
             <div class="text-muted text-sm">${it.qty} × ${formatMoney(it.price)}</div>
           </div>
-          <div style="font-weight:600">${formatMoney(it.qty * it.price)}</div>
+          <div style="font-weight:600">${formatMoney(Number.isSafeInteger(Number(it.finalAmount)) ? Number(it.finalAmount) : Number(it.qty) * Number(it.price))}</div>
         </div>
       `).join('');
       showModal(`
@@ -2366,7 +2366,7 @@
       const rows=(inv.items||[]).map((it,n)=>{const returned=invoices.filter(x=>x.originalInvoiceId===id).flatMap(x=>x.items||[]).filter(x=>x.productId===it.productId).reduce((a,x)=>a+x.qty,0);const remaining=Math.max(0,it.qty-returned);return `<div class="card" style="padding:10px"><b>${it.name}</b><div class="text-muted">تعداد اولیه: ${it.qty} · باقی‌مانده قابل برگشت: ${remaining}</div><label>تعداد برگشتی</label><input type="number" min="0" max="${remaining}" id="ret-q-${n}" value="0"></div>`;}).join('');
       showModal(`<h3>${inv.type==='sale'?'برگشت از فروش':'برگشت از خرید'}</h3><p class="text-muted mb-2">تعداد برگشتی هر کالا را وارد کنید.</p>${rows}<label>تاریخ شمسی</label><input id="ret-date" value="${jalaliToday()}"><label>توضیحات</label><input id="ret-note"><button class="btn btn-primary btn-block" onclick="saveReturn(${id})">ثبت برگشت</button><button class="btn btn-outline btn-block mt-2" onclick="closeModal()">انصراف</button>`);
     }
-    async async function saveReturn(id) {
+    async function saveReturn(id) {
       const original=invoices.find(x=>x.id===id); if(!original)return;
       const date=parseJalaliDate(document.getElementById('ret-date').value);if(!date)return toast('تاریخ شمسی معتبر وارد کنید');
       const requestedItems=(original.items||[]).map((it,lineIndex)=>({
