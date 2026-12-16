@@ -100,37 +100,62 @@ export async function applyRemoteChanges(changes, context, { db } = {}) {
   if (!prepared.length) return Object.freeze({ applied: 0, ignored: 0 });
 
   const database = db || await openSyncDatabase();
-  const tx = database.transaction(['local_entities'], 'readwrite');
-  const done = new Promise((resolve, reject) => {
-    tx.oncomplete = () => resolve();
-    tx.onabort = () => reject(tx.error || new Error('local_sync_transaction_aborted'));
-    tx.onerror = () => reject(tx.error || new Error('local_sync_transaction_failed'));
-  });
-  const store = tx.objectStore('local_entities');
-  let applied = 0;
-  let ignored = 0;
-
-  try {
-    for (const record of prepared) {
-      const request = store.get(record.key);
-      const current = await new Promise((resolve, reject) => {
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error || new Error('local_entity_read_failed'));
-      });
-      if (current && current.serverRevision >= record.serverRevision) {
-        ignored += 1;
-        continue;
-      }
-      store.put(record);
-      applied += 1;
+  return new Promise((resolve, reject) => {
+    let tx;
+    try {
+      tx = database.transaction(['local_entities'], 'readwrite');
+    } catch (error) {
+      reject(error);
+      return;
     }
-    await done;
-    return Object.freeze({ applied, ignored });
-  } catch (error) {
-    try { tx.abort(); } catch {}
-    try { await done; } catch {}
-    throw error;
-  }
+    const store = tx.objectStore('local_entities');
+    let applied = 0;
+    let ignored = 0;
+    let settled = false;
+
+    const fail = error => {
+      if (settled) return;
+      settled = true;
+      try { tx.abort(); } catch {}
+      reject(error);
+    };
+
+    tx.oncomplete = () => {
+      if (settled) return;
+      settled = true;
+      resolve(Object.freeze({ applied, ignored }));
+    };
+    tx.onabort = () => {
+      if (settled) return;
+      settled = true;
+      reject(tx.error || new Error('local_sync_transaction_aborted'));
+    };
+    tx.onerror = () => {
+      if (settled) return;
+      settled = true;
+      reject(tx.error || new Error('local_sync_transaction_failed'));
+    };
+
+    const request = store.getAll();
+    request.onerror = () => fail(request.error || new Error('local_entity_list_failed'));
+    request.onsuccess = () => {
+      try {
+        const currentByKey = new Map((request.result || []).map(record => [record.key, record]));
+        for (const record of prepared) {
+          const current = currentByKey.get(record.key);
+          if (current && current.serverRevision >= record.serverRevision) {
+            ignored += 1;
+            continue;
+          }
+          store.put(record);
+          currentByKey.set(record.key, record);
+          applied += 1;
+        }
+      } catch (error) {
+        fail(error);
+      }
+    };
+  });
 }
 
 export async function getLocalEntity({ storeId, entityTable, entityId, includeDeleted = false } = {}, { db } = {}) {
