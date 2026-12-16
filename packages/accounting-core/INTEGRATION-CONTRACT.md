@@ -101,3 +101,24 @@
 - این قرارداد برای شروع اتصال UI و آداپتور داده آماده است.
 - در این مرحله هیچ اتصال زنده‌ای از برنامه موبایل یا ویندوز به Supabase انجام نشده است.
 - هیچ داده واقعی فروشگاه وارد پروژه آزمایشی نشده است.
+
+
+## ۱۲. صف فرمان آفلاین پیاده‌سازی‌شده در staging
+
+ماژول `apps/shared/sync-queue.js` یک پایگاه IndexedDB مستقل با نام `HesabManCoreStagingDB` و نسخه ۲ ایجاد می‌کند. این پایگاه با `HesabManDB` نسخه ۴ برنامه قدیمی تداخل ندارد.
+
+Object storeها:
+- `sync_commands`: فرمان‌های pending/sending/acknowledged/conflict/failed با کلید idempotency.
+- `sync_cursors`: آخرین cursor تأییدشده برای هر فروشگاه.
+- `sync_conflicts`: تعارض‌های نیازمند رسیدگی.
+- `device_settings`: شناسه پایدار دستگاه و زمان آخرین فعالیت.
+
+توابع اصلی:
+- `createSyncCommand` و `validateSyncCommand`
+- `enqueueSyncCommand` با کنترل تکرار commandId و جلوگیری از payload متفاوت با همان کلید
+- `listSyncCommands` و `markSyncCommandSending`
+- `acknowledgeSyncCommand` که تأیید فرمان و cursor را در یک تراکنش ثبت می‌کند
+- `recordSyncConflict`
+- `getOrCreateDeviceIdentity` و `touchDeviceIdentity`
+
+محدودیت فعلی: این زیرساخت هنوز از فرم‌های ثبت قدیمی فرمان تولید نمی‌کند و به RPCهای Supabase متصل نشده است. تا زمان فراهم شدن نشست احراز هویت و شناسه واقعی فروشگاه، ارسال شبکه‌ای غیرفعال می‌ماند. آزمون‌های فعلی منطق اعتبارسنجی را پوشش می‌دهند؛ تراکنش‌های IndexedDB باید در آزمون مرورگر واقعی نیز بررسی شوند.
