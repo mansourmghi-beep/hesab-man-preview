@@ -2367,50 +2367,60 @@
       showModal(`<h3>${inv.type==='sale'?'برگشت از فروش':'برگشت از خرید'}</h3><p class="text-muted mb-2">تعداد برگشتی هر کالا را وارد کنید.</p>${rows}<label>تاریخ شمسی</label><input id="ret-date" value="${jalaliToday()}"><label>توضیحات</label><input id="ret-note"><button class="btn btn-primary btn-block" onclick="saveReturn(${id})">ثبت برگشت</button><button class="btn btn-outline btn-block mt-2" onclick="closeModal()">انصراف</button>`);
     }
     async function saveReturn(id) {
-      const original=invoices.find(x=>x.id===id); if(!original)return;
-      const date=parseJalaliDate(document.getElementById('ret-date').value);if(!date)return toast('تاریخ شمسی معتبر وارد کنید');
-      const requestedItems=(original.items||[]).map((it,lineIndex)=>({
-        lineIndex,
-        quantity:Number(document.getElementById(`ret-q-${lineIndex}`).value)||0
-      })).filter(item=>item.quantity>0);
-      if(!requestedItems.length)return toast('تعداد برگشتی را وارد کنید');
-      const core=globalThis.HesabManCore;
-      if(!core?.prepareLegacyReturn)return toast('هسته محاسباتی هنوز بارگذاری نشده؛ چند لحظه بعد دوباره تلاش کنید');
+      const original = invoices.find(x => x.id === id);
+      if (!original) return;
+      const core = globalThis.HesabManCore;
+      if (!core?.prepareLegacyReturn) return toast('هسته محاسباتی هنوز بارگذاری نشده؛ چند لحظه بعد دوباره تلاش کنید');
+
+      const requestedItems = (original.items || []).flatMap((item, lineIndex) => {
+        const quantity = Number(document.getElementById(`ret-q-${lineIndex}`)?.value || 0);
+        return quantity > 0 ? [{ lineIndex, quantity }] : [];
+      });
+      if (!requestedItems.length) return toast('تعداد برگشتی را وارد کنید');
+
+      const date = parseJalaliDate(document.getElementById('ret-date')?.value);
+      if (!date) return toast('تاریخ شمسی معتبر وارد کنید');
+
       let calculation;
       try {
-        calculation=core.prepareLegacyReturn({
-          originalInvoice:original,
-          previousReturns:invoices.filter(x=>x.originalInvoiceId===id&&['saleReturn','purchaseReturn'].includes(x.type)),
+        calculation = core.prepareLegacyReturn({
+          originalInvoice: original,
+          previousReturns: invoices.filter(item => item.originalInvoiceId === id),
           requestedItems
         });
-      } catch(error) {
-        console.error('Return calculation failed',error);
-        return toast(error?.message==='historical_sale_cost_snapshot_missing'
-          ? 'بهای تمام‌شده تاریخی این فاکتور مشخص نیست؛ برای جلوگیری از گزارش سود اشتباه، برگشت خودکار متوقف شد'
-          : 'تعداد یا مبلغ برگشتی معتبر نیست؛ فاکتور اصلی و برگشت‌های قبلی را بررسی کنید');
+      } catch (error) {
+        console.error('Return calculation failed', error);
+        const message = String(error?.message || '');
+        if (message.includes('exceeds_original') || message.includes('exceeds_original_line')) {
+          return toast('تعداد برگشتی بیشتر از مانده فاکتور است');
+        }
+        if (message.includes('cost_snapshot_missing')) {
+          return toast('برای این فاکتور قدیمی بهای تمام‌شده تاریخی موجود نیست؛ برگشت خودکار متوقف شد');
+        }
+        return toast('محاسبه برگشت معتبر نیست؛ اطلاعات فاکتور را بررسی کنید');
       }
-      const type=calculation.type;
-      for(const it of calculation.items){
-        const p=products.find(x=>String(x.id)===String(it.productId));
-        if(!p) return toast('یکی از کالاهای فاکتور اصلی در انبار پیدا نشد');
-        if(type==='purchaseReturn'&&Number(p.stock||0)<it.qty) {
-          return toast('موجودی کالا برای برگشت از خرید کافی نیست');
+
+      for (const item of calculation.items) {
+        const product = products.find(p => String(p.id) === String(item.productId));
+        if (product) {
+          product.stock = (product.stock || 0) + (calculation.type === 'saleReturn' ? item.qty : -item.qty);
+          await put('products', product);
         }
       }
-      for(const it of calculation.items){
-        const p=products.find(x=>String(x.id)===String(it.productId));
-        p.stock=(p.stock||0)+(type==='saleReturn'?it.qty:-it.qty);
-        await put('products',p);
-      }
-      const ret={
+
+      const ret = {
         ...calculation,
         date,
-        partyId:original.partyId,
-        partyName:invoicePartyName(original),
-        note:document.getElementById('ret-note').value,
-        payMethod:'credit'
+        partyId: original.partyId,
+        partyName: invoicePartyName(original),
+        note: document.getElementById('ret-note')?.value || '',
+        payMethod: 'credit'
       };
-      await add('invoices',ret);await loadAll();closeModal();toast('برگشت ثبت و موجودی اصلاح شد');showPage('reports');
+      await add('invoices', ret);
+      await loadAll();
+      closeModal();
+      toast('برگشت با محاسبه دقیق تخفیف و بهای تاریخی ثبت شد');
+      showPage('reports');
     }
 
     async function deleteInvoice(id) {
