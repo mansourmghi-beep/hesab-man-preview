@@ -30,7 +30,7 @@ export function prepareStockCommand({ context, productId, action, quantity, unit
   if (![...INCOMING, ...OUTGOING].includes(action)) throw new TypeError('invalid_stock_action');
   const qty = parseStockQuantity(quantity);
   const reason = String(notes ?? '').trim();
-  if (OUTGOING.has(action) && !reason) throw new TypeError('adjustment_reason_required');
+  if (action !== 'opening' && !reason) throw new TypeError('adjustment_reason_required');
   if (reason.length > 1000) throw new RangeError('adjustment_reason_too_long');
 
   let cost = null;
