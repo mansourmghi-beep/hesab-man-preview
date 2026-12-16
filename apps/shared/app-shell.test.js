@@ -200,12 +200,16 @@ test('offline caches include the canonical sync queue, engine and local mirror',
 
 
 test('desktop preview uses the same Supabase sign-in and sign-up gate', async () => {
-  const desktop = await read(desktopPath);
+  const [desktop, auth] = await Promise.all([
+    read(desktopPath),
+    read(fileURLToPath(new URL('../desktop/auth.js', import.meta.url)))
+  ]);
   assert.match(desktop, /id="desktopAuthGate"/);
   assert.match(desktop, /id="desktopShell" hidden/);
-  assert.match(desktop, /auth\.signInWithEmail/);
-  assert.match(desktop, /auth\.signUpWithEmail/);
-  assert.match(desktop, /lockDesktopAuth/);
+  assert.ok(desktop.includes('<script type="module" src="./auth.js"></script>'));
+  assert.match(auth, /Auth\.signInWithEmail/);
+  assert.match(auth, /Auth\.signUpWithEmail/);
+  assert.match(auth, /globalThis\.lockDesktopAuth = lockAuth/);
   assert.match(desktop, /همگام‌سازی اطلاعات حسابداری هنوز فعال نشده است/);
 });
 
