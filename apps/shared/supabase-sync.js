@@ -7,6 +7,10 @@
 import { getLocalEntity } from './offline-repository.js';
 import {
   listSyncCommands,
+  listCheckTransitionCommands,
+  markCheckTransitionSending,
+  acknowledgeCheckTransitionCommand,
+  failCheckTransitionCommand,
   markSyncCommandSending,
   acknowledgeSyncCommand,
   recordSyncConflict,
@@ -232,6 +236,10 @@ export async function syncWithSupabase({
   applyRemoteChanges,
   queue = {
     listSyncCommands,
+    listCheckTransitionCommands,
+    markCheckTransitionSending,
+    acknowledgeCheckTransitionCommand,
+    failCheckTransitionCommand,
     markSyncCommandSending,
     acknowledgeSyncCommand,
     recordSyncConflict,
@@ -256,6 +264,35 @@ export async function syncWithSupabase({
   if (!Number.isInteger(maxPullPages) || maxPullPages < 1 || maxPullPages > 50) throw new RangeError('invalid_max_pull_pages');
 
   const queueOptions = db ? { db } : {};
+  const checkTransitionResults = [];
+  if (MANAGER_ROLES.has(context.role) && queue.listCheckTransitionCommands) {
+    const transitions = await queue.listCheckTransitionCommands({storeId:context.storeId}, queueOptions);
+    for (const transition of transitions) {
+      if (!queue.markCheckTransitionSending || !queue.acknowledgeCheckTransitionCommand) break;
+      await queue.markCheckTransitionSending(transition.commandId, queueOptions);
+      const {data,error} = await supabase.rpc('transition_check_idempotent', {
+        p_command_id: transition.commandId,
+        p_check_id: transition.checkId,
+        p_new_status: transition.newStatus,
+        p_cleared_at: transition.clearedAt
+      });
+      if (!error) {
+        await queue.acknowledgeCheckTransitionCommand(transition.commandId,{result:data},queueOptions);
+        checkTransitionResults.push({commandId:transition.commandId,status:'applied'});
+      } else if (error.code === '42883' || error.code === 'PGRST202') {
+        // The staging RPC migration has not been installed yet. Keep the durable
+        // command for a later sync and continue syncing unrelated accounting data.
+        checkTransitionResults.push({commandId:transition.commandId,status:'awaiting_server_support'});
+      } else if (['42501','22023','P0001','23514','23505'].includes(error.code)) {
+        if (queue.failCheckTransitionCommand) {
+          await queue.failCheckTransitionCommand(transition.commandId,error.message||error.code,queueOptions);
+        }
+        checkTransitionResults.push({commandId:transition.commandId,status:'failed'});
+      } else {
+        throw error;
+      }
+    }
+  }
   const localCommands = await queue.listSyncCommands({
     storeId: context.storeId,
     statuses: ['pending', 'sending']
@@ -310,6 +347,7 @@ export async function syncWithSupabase({
   });
 
   return Object.freeze({
+    checkTransitionResults: Object.freeze(checkTransitionResults),
     pushedCommands: pending.length,
     skippedLocalCommands: localCommands.length - pending.length,
     deferredInvoicePaymentCommands,
