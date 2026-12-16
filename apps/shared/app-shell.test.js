@@ -459,7 +459,8 @@ test('desktop exposes payment history and manager-protected check status screens
   assert.match(controller, /core\(\)\.transitionCheckStatus\(context\(\)/);
   assert.match(controller, /if \(name === 'اسناد پرداختی'\)/);
   assert.match(controller, /if \(name === 'چک‌ها'\)/);
-  assert.match(controller, /if\(!navigator\.onLine\)return notice/);
+  assert.doesNotMatch(controller, /if\(!navigator\.onLine\)return notice/);
+  assert.match(controller, /result\?\.queued/);
 });
 
 test('mobile reports expose the check register and keep the balance tab reachable', async () => {
