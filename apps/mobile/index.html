@@ -2817,8 +2817,8 @@
           id:originalCloud.id,type:originalCloud.invoice_kind,total:originalCloud.total_toman,
           items:orderedOriginalItems.map(item=>({
             productId:item.product_id,productNameSnapshot:item.product_name_snapshot,
-            quantity:item.quantity,finalAmount:item.line_total_toman,
-            costAmountSnapshot:item.cost_amount_toman
+            quantity:original.items[index].qty,finalAmount:original.items[index].finalAmount,
+            costAmountSnapshot:original.items[index].costAmountSnapshot
           }))
         };
         const previousReturns=[];
