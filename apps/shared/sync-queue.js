@@ -9,7 +9,7 @@
 export const SYNC_DB_NAME = 'HesabManCoreStagingDB';
 export const SYNC_DB_VERSION = 2;
 
-const OPERATIONS = new Set(['create', 'update', 'cancel', 'reverse']);
+const OPERATIONS = new Set(['insert', 'update', 'delete']);
 const COMMAND_STATES = new Set(['pending', 'sending', 'acknowledged', 'conflict', 'failed']);
 
 function requiredString(value, field) {
@@ -220,7 +220,7 @@ export async function acknowledgeSyncCommand(commandId, {
   cursor,
   db
 } = {}) {
-  if (!Number.isSafeInteger(serverRevision) || serverRevision < 0) {
+  if (serverRevision !== undefined && (!Number.isSafeInteger(serverRevision) || serverRevision < 0)) {
     throw new RangeError('invalid_server_revision');
   }
   const database = db || await openSyncDatabase();
@@ -236,7 +236,7 @@ export async function acknowledgeSyncCommand(commandId, {
     await abortAndThrow(tx, done, 'cannot_acknowledge_conflicted_command');
   }
   record.status = 'acknowledged';
-  record.serverRevision = serverRevision;
+  if (serverRevision !== undefined) record.serverRevision = serverRevision;
   record.acknowledgedAt = new Date().toISOString();
   commands.put(record);
   if (cursor !== undefined && cursor !== null) {
