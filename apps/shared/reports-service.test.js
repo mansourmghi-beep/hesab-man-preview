@@ -193,6 +193,7 @@ test('builds offline cashflow breakdown and period rows from cleared local event
   const breakdown = buildLocalCashflowBreakdownReport(events, from, to);
   assert.equal(breakdown.find(row => row.type === 'sale_receipt').inflows_toman, 5000);
   assert.equal(breakdown.find(row => row.type === 'supplier_payment').outflows_toman, 0);
+  assert.equal(breakdown.find(row => row.type === 'supplier_payment').pending_cheques_toman, 1500);
   const daily = buildLocalCashflowPeriodReport(events, from, to, 'day');
   assert.equal(daily.length, 2);
   assert.equal(daily[0].cash_inflow_toman, 5000);
