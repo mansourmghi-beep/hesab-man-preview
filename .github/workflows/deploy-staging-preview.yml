@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - hesab-man-21-staging
+      - hesab-man-21-offline-foundation
   workflow_dispatch:
 
 permissions:
