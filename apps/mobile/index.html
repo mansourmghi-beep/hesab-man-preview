@@ -1239,7 +1239,7 @@
         if(!core||!context)throw new Error('سرویس همگام‌سازی آماده نیست');
         await core.ensureProductCategory(context,oldName);
         await core.renameProductCategoryByName(context,oldName,name);
-        for(const prod of products){if(String(prod.category||'').trim().normalize('NFKC').toLocaleLowerCase('fa')===oldName.normalize('NFKC').toLocaleLowerCase('fa')){prod.category=name;await put('products',prod);}}
+        for(const prod of products){if(String(prod.category||'').trim().normalize('NFKC').toLocaleLowerCase('fa')===oldName.normalize('NFKC').toLocaleLowerCase('fa')){prod.category=name;await put('products',prod);await core.upsertLegacyProduct(context,prod);}}
         if(navigator.onLine)await core.syncNow(context);
         await refreshProductCategories();await loadAll();renderProducts();await openCategoryManager();toast('نام دسته‌بندی در دفتر مشترک اصلاح شد');
       }catch(error){toast('اصلاح دسته‌بندی انجام نشد: '+error.message);}
