@@ -103,7 +103,7 @@ export function prepareInvoiceDraft(context, input, { createId = createSyncUuid 
       line_total_toman:lineTotal
     };
     if(!Number.isFinite(item.quantity)||item.quantity<=0||!Number.isSafeInteger(item.unit_price_toman)||!Number.isSafeInteger(item.line_total_toman)||!Number.isSafeInteger(item.line_discount_toman)||item.line_discount_toman<0)throw new RangeError('invoice_line_values_invalid');
-    if((kind==='sale'||kind==='sale_return')&&(!Number.isSafeInteger(item.unit_cost_toman)||!Number.isSafeInteger(item.cost_amount_toman)))throw new RangeError('sale_cost_snapshot_required');
+    if(kind==='sale'&&(!Number.isSafeInteger(item.unit_cost_toman)||!Number.isSafeInteger(item.cost_amount_toman)))throw new RangeError('sale_cost_snapshot_required');
     if(!Number.isSafeInteger(item.cost_amount_toman))throw new RangeError('invoice_cost_amount_snapshot_required');
     mutations.push({context:ctx,entityTable:'invoice_items',entityId:itemId,operation:'insert',baseRevision:0,payload:item});
   });
