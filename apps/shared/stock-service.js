@@ -116,13 +116,22 @@ export function mapPendingStockCommand(record) {
 
 function movementForInventory(record) {
   const row = record.payload;
-  const type = row.movement_type;
-  const quantity = Math.abs(Number(row.quantity_delta));
+  const rawType = row.movement_type;
+  const delta = Number(row.quantity_delta);
+  const type = rawType === 'reversal'
+    ? (delta > 0 ? 'sale_return' : 'purchase_return')
+    : rawType;
+  const quantity = Math.abs(delta);
   const unitCost = row.unit_cost_toman === null || row.unit_cost_toman === undefined
     ? null
     : parseToman(row.unit_cost_toman);
+  const exactCost = row.cost_amount_toman === null || row.cost_amount_toman === undefined
+    ? null
+    : parseToman(row.cost_amount_toman);
   const movement = { type, quantity };
-  if (INCOMING.has(type) || type === 'purchase' || type === 'sale_return' || type === 'purchase_return') {
+  if (exactCost !== null) {
+    movement.costAmount = exactCost;
+  } else if (INCOMING.has(type) || type === 'purchase' || type === 'sale_return' || type === 'purchase_return') {
     if (unitCost === null) throw new Error('stock_movement_cost_history_missing');
     movement.costAmount = Math.round(quantity * unitCost);
   }
