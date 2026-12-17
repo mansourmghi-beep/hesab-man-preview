@@ -482,7 +482,8 @@ async function scanDesktopBarcodeForInvoice(kind) {
     const code=await core().scanBarcode({title:'اسکن بارکد و افزودن کالا به فاکتور'});
     if(!code)return;
     if(!desktopLiveProducts.length)desktopLiveProducts=await core().listProducts(context());
-    const product=desktopLiveProducts.find(function(item){return String(item.barcode||'').trim()===String(code).trim();});
+    const normalize=core().normalizeBarcode||function(value){return String(value||'').trim();};
+    const product=desktopLiveProducts.find(function(item){return normalize(item.barcode)===normalize(code);});
     if(!product)return notice('کالایی با این بارکد ثبت نشده است؛ ابتدا کالا را تعریف کنید.');
     desktopLiveSelection=product;
     await desktopAddProductToInvoice(kind);
@@ -501,7 +502,7 @@ async function saveDesktopLiveProduct(productId) {
     name: name,
     categoryName: document.getElementById('desktopLiveCategory').value.trim() || null,
     sku: document.getElementById('desktopLiveSku').value.trim() || null,
-    barcode: document.getElementById('desktopLiveBarcode').value.trim() || null,
+    barcode: core().normalizeBarcode(document.getElementById('desktopLiveBarcode').value) || null,
     description: document.getElementById('desktopLiveDescription').value.trim() || null,
     unitName: document.getElementById('desktopLiveUnit').value.trim() || 'عدد',
     salePriceToman: salePrice
