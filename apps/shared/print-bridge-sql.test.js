@@ -16,8 +16,8 @@ test('print queue table is RLS protected and exposes no direct client writes', (
 
 test('enqueue RPC validates membership, source ownership, target Windows device and posted invoice', () => {
   assert.match(bridge, /private\.has_store_role\(p_store_id,[\s\S]*'cashier'/i);
-  assert.match(bridge, /d\.user_id = v_user_id[\s\S]*d\.id = p_source_device_id/i);
-  assert.match(bridge, /d\.platform = 'windows'[\s\S]*d\.id = p_target_device_id/i);
+  assert.match(bridge, /d\.id = p_source_device_id[\s\S]*d\.user_id = v_user_id/i);
+  assert.match(bridge, /d\.id = p_target_device_id[\s\S]*d\.platform = 'windows'/i);
   assert.match(bridge, /i\.status in \('posted', 'partially_paid', 'settled'\)/i);
   assert.match(bridge, /on conflict \(id\) do nothing[\s\S]*print_job_idempotency_payload_mismatch/i);
 });
