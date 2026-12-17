@@ -56,7 +56,7 @@ test('supports 80mm thermal paper and escapes user-controlled text', () => {
 
 test('supports A4-width paper with a fixed A4 page size', () => {
   const html = renderInvoiceReceipt({ kind: 'sale', calculation, widthMm: 210 });
-  assert.match(html, /@page\\{size:210mm 297mm;margin:3mm\\}/);
+  assert.match(html, /@page\{size:210mm 297mm;margin:3mm\}/);
 });
 
 test('rejects unsupported paper widths and missing calculation lines', () => {
