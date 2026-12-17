@@ -201,7 +201,7 @@ export async function flushLocalPrintJobs({ supabase, context, db } = {}) {
   for (const job of jobs) {
     const { data: invoice, error: invoiceError } = await supabase
       .from('invoices')
-      .select('id, status')
+      .select('id, status, internal_number, external_number')
       .eq('id', job.invoiceId)
       .eq('store_id', job.storeId)
       .maybeSingle();
@@ -219,6 +219,14 @@ export async function flushLocalPrintJobs({ supabase, context, db } = {}) {
       continue;
     }
 
+    const finalNumber = invoice.internal_number || invoice.external_number || job.payload?.meta?.invoiceNumber;
+    const finalJob = await updateLocalPrintJob(job.jobId, row => ({
+      ...row,
+      payload: {
+        ...row.payload,
+        meta: { ...(row.payload?.meta || {}), invoiceNumber: finalNumber || String(row.invoiceId) }
+      }
+    }), { db });
     await markLocalPrintJobSending(job.jobId, { db });
     const { error } = await supabase.rpc('enqueue_invoice_print_job', {
       p_job_id: job.jobId,
@@ -226,7 +234,7 @@ export async function flushLocalPrintJobs({ supabase, context, db } = {}) {
       p_invoice_id: job.invoiceId,
       p_source_device_id: job.sourceDeviceId,
       p_target_device_id: job.targetDeviceId,
-      p_payload: job.payload,
+      p_payload: finalJob?.payload || job.payload,
       p_paper_width_mm: job.paperWidthMm
     });
     if (error) {
