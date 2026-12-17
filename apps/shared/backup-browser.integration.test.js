@@ -796,3 +796,70 @@ test('offline print jobs persist in the unified local outbox and retry idempoten
   assert.equal(result.pendingStatus, 'pending');
   assert.equal(result.emptyCount, 0);
 });
+
+test('offline print outbox waits for posted invoice and uses its canonical invoice number', async t => {
+  const { server, origin } = await startStaticServer();
+  const browser = await chromium.launch({ headless: true });
+  const device = await setupDevice(browser, origin);
+  t.after(async () => {
+    await device.context.close();
+    await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  });
+
+  const ids = {
+    jobId: 'd2b3c4d5-1111-4222-8333-123456789abc',
+    invoiceId: 'e2b3c4d5-1111-4222-8333-123456789abc',
+    sourceDeviceId: 'b2b3c4d5-1111-4222-8333-123456789abc',
+    targetDeviceId: 'c2b3c4d5-1111-4222-8333-123456789abc'
+  };
+  const result = await device.page.evaluate(async ({ ids, storeId }) => {
+    const bridge = await import('/apps/shared/print-bridge-service.js');
+    const { openSyncDatabase } = await import('/apps/shared/sync-queue.js');
+    const db = await openSyncDatabase();
+    await bridge.createLocalPrintJob({
+      ...ids, storeId, paperWidthMm: 58,
+      payload: { kind: 'sale', calculation: { lines: [], total: 120000 }, meta: { invoiceNumber: 'temporary' } }
+    }, { db });
+    let invoiceStatus = 'draft';
+    let rpcCalls = 0;
+    let sentPayload = null;
+    const supabase = {
+      from() {
+        const query = {
+          select() { return this; },
+          eq() { return this; },
+          maybeSingle: async () => ({
+            data: { id: ids.invoiceId, status: invoiceStatus, internal_number: 'ف-۱۴۰۵-۰۰۲۱' },
+            error: null
+          })
+        };
+        return query;
+      },
+      rpc: async (_name, args) => {
+        rpcCalls++;
+        sentPayload = args.p_payload;
+        return { data: args.p_job_id, error: null };
+      }
+    };
+    const context = { storeId, deviceId: ids.sourceDeviceId, userId: 'c2b3c4d5-1111-4222-8333-123456789abc' };
+    const first = await bridge.flushLocalPrintJobs({ supabase, context, db });
+    invoiceStatus = 'posted';
+    const second = await bridge.flushLocalPrintJobs({ supabase, context, db });
+    const remaining = await bridge.listLocalPrintJobs({ storeId }, { db });
+    db.close();
+    return {
+      firstStatus: first[0]?.status,
+      secondStatus: second[0]?.status,
+      rpcCalls,
+      canonicalNumber: sentPayload?.meta?.invoiceNumber,
+      remaining: remaining.length
+    };
+  }, { ids, storeId });
+
+  assert.equal(result.firstStatus, 'waiting_invoice');
+  assert.equal(result.secondStatus, 'queued');
+  assert.equal(result.rpcCalls, 1);
+  assert.equal(result.canonicalNumber, 'ف-۱۴۰۵-۰۰۲۱');
+  assert.equal(result.remaining, 0);
+});
