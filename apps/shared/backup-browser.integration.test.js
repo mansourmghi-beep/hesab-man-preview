@@ -624,6 +624,11 @@ test('shared barcode scanner uses the rear camera, accepts a decoded barcode and
   const scannerOptions = await page.evaluate(() => globalThis.__mockScannerOptions);
   assert.deepEqual(camera, { facingMode: 'environment' });
   assert.deepEqual(scannerOptions.formatsToSupport, [1,2,3,4,5,6,7,8]);
+  const normalized = await page.evaluate(async () => {
+    const { normalizeBarcode } = await import('/apps/shared/barcode-scanner.js');
+    return normalizeBarcode('۶۲۶٠٠٠ ۱۲۳۴۵۶۷');
+  });
+  assert.equal(normalized, '6260001234567', 'Persian and Arabic digits normalize to scanner ASCII digits');
   await page.evaluate(() => globalThis.__mockOnBarcode('6260001234567'));
   const decoded = await page.evaluate(() => globalThis.__scanResultPromise);
   assert.equal(decoded, '6260001234567');
