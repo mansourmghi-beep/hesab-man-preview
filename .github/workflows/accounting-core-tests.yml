@@ -9,12 +9,17 @@ on:
     branches:
       - hesab-man-21-staging
 
+concurrency:
+  group: accounting-core-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   test:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - name: Checkout staging branch
         uses: actions/checkout@v4
