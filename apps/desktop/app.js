@@ -240,7 +240,6 @@ async function renderDesktopBackupPage() {
       if(!window.confirm('این اطلاعات به‌صورت ادغام غیرمخرب اضافه شود؟ داده‌های موجود جایگزین یا حذف نمی‌شوند.'))return;
       const result=await core().restoreLocalBackup(text,{context:context()});
       status.textContent='بازیابی انجام شد؛ '+money(result.added)+' رکورد اضافه و '+money(result.cursorUpdates)+' نشانگر همگام‌سازی به‌روزرسانی شد.';
-      await renderDesktopLivePage('پشتیبان‌گیری');
     }catch(error){
       status.textContent='بازیابی انجام نشد: '+(error.code==='backup_pending_sync_commands_require_source_device'?'ابتدا دستگاه مبدأ را آنلاین و کامل همگام کنید و سپس فایل پشتیبان تازه بگیرید.':(error.code||error.message||'خطای نامشخص'))+'؛ داده‌های موجود حفظ شدند.';
     }finally{fileInput.value='';}
