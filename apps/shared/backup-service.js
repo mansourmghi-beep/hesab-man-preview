@@ -101,7 +101,7 @@ export function validateBackupEnvelope(value, { expectedStoreId, maxDatabaseVers
  * targetStores shape: { [storeName]: { keyPath, records } }.
  * Device identity and migration markers are intentionally device-local.
  */
-export function buildBackupMergePlan(backup, targetStores) {
+export function buildBackupMergePlan(backup, targetStores, { targetDeviceId } = {}) {
   const writes = [];
   const conflicts = [];
   let identical = 0;
@@ -119,7 +119,21 @@ export function buildBackupMergePlan(backup, targetStores) {
     const existing = new Map(target.records.map(record => [
       recordKey(record, target.keyPath, storeName), record
     ]));
-    for (const record of source.records) {
+    for (const originalRecord of source.records) {
+      // Pending commands are delivered through the receiving device's authenticated
+      // sync session. Preserve their origin for audit, but rebind the transport
+      // device ID so the target device can actually flush the imported outbox.
+      let record = originalRecord;
+      if (storeName === 'sync_commands' && targetDeviceId &&
+          typeof originalRecord.deviceId === 'string' &&
+          originalRecord.deviceId !== targetDeviceId) {
+        record = {
+          ...originalRecord,
+          originDeviceId: originalRecord.originDeviceId || originalRecord.deviceId,
+          deviceId: targetDeviceId,
+          status: originalRecord.status === 'sending' ? 'pending' : originalRecord.status
+        };
+      }
       const key = recordKey(record, source.keyPath, storeName);
       const current = existing.get(key);
       if (current === undefined) {
@@ -229,8 +243,9 @@ export async function previewLocalBackup(text, { context, db } = {}) {
   if (!context?.storeId) fail('backup_store_id_required');
   const backup = parseBackupText(text, { expectedStoreId: context.storeId });
   const database = db || await openSyncDatabase();
+  const targetIdentity = await getOrCreateDeviceIdentity({ db: database });
   const targetStores = await readAllStores(database);
-  const plan = buildBackupMergePlan(backup, targetStores);
+  const plan = buildBackupMergePlan(backup, targetStores, { targetDeviceId: targetIdentity.deviceId });
   return Object.freeze({
     sourceDeviceId: backup.sourceDeviceId,
     createdAt: backup.createdAt,
@@ -246,8 +261,9 @@ export async function restoreLocalBackup(text, { context, db } = {}) {
   if (!context?.storeId) fail('backup_store_id_required');
   const backup = parseBackupText(text, { expectedStoreId: context.storeId });
   const database = db || await openSyncDatabase();
+  const targetIdentity = await getOrCreateDeviceIdentity({ db: database });
   const targetStores = await readAllStores(database);
-  const plan = buildBackupMergePlan(backup, targetStores);
+  const plan = buildBackupMergePlan(backup, targetStores, { targetDeviceId: targetIdentity.deviceId });
   if (plan.conflicts.length) {
     fail('backup_merge_conflicts', {
       conflicts: plan.conflicts,
