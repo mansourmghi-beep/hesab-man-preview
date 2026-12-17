@@ -94,6 +94,13 @@ GRANT EXECUTE ON FUNCTION auth.role() TO anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION auth.jwt() TO anon, authenticated, service_role;
 SQL
 
+# Diagnostic: show schema creation/drop statements and auth references in the DDL dump.
+echo "=== schema DDL markers ==="
+grep -nE '^(CREATE|DROP) SCHEMA (auth|public)|REFERENCES auth\\.users' "$SCHEMA_DUMP" | head -80 || true
+echo "=== DDL around first auth.users foreign key ==="
+AUTH_FK_LINE="$(grep -n -m1 'REFERENCES auth.users' "$SCHEMA_DUMP" | cut -d: -f1 || true)"
+if [[ -n "$AUTH_FK_LINE" ]]; then START_LINE=$((AUTH_FK_LINE > 8 ? AUTH_FK_LINE - 8 : 1)); END_LINE=$((AUTH_FK_LINE + 4)); sed -n "${START_LINE},${END_LINE}p" "$SCHEMA_DUMP"; fi
+
 # Restore the captured DDL into the disposable local database only.
 docker run --rm --network host -v "$SCHEMA_DUMP:/tmp/schema.sql:ro" "$PG_TOOLS_IMAGE" \
   psql "$LOCAL_DATABASE_URL" -v ON_ERROR_STOP=1 -f /tmp/schema.sql
