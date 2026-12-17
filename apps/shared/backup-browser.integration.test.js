@@ -308,9 +308,16 @@ test('mobile backup screen downloads and restores a JSON file through its actual
     db.close();
   });
 
-  const download = await source.page.waitForEvent('download', () =>
-    source.page.getByRole('button', { name: 'دانلود بک‌آپ' }).click()
-  );
+  const pageErrors = [];
+  source.page.on('pageerror', error => pageErrors.push(error.message));
+  source.page.on('console', message => {
+    if (message.type() === 'error') pageErrors.push(message.text());
+  });
+  const downloadPromise = source.page.waitForEvent('download', { timeout: 8000 }).catch(() => null);
+  await source.page.getByRole('button', { name: 'دانلود بک‌آپ' }).click();
+  const download = await downloadPromise;
+  assert.ok(download, 'backup export must trigger a browser download; toast=' +
+    await source.page.locator('#toast').textContent() + '; pageErrors=' + pageErrors.join(' | '));
   const downloadPath = await download.path();
   const backupText = fs.readFileSync(downloadPath, 'utf8');
   assert.equal(JSON.parse(backupText).format, 'hesab-man-offline-backup');
