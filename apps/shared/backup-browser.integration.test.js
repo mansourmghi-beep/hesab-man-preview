@@ -863,3 +863,90 @@ test('offline print outbox waits for posted invoice and uses its canonical invoi
   assert.equal(result.canonicalNumber, 'ف-۱۴۰۵-۰۰۲۱');
   assert.equal(result.remaining, 0);
 });
+
+
+test('offline canonical invoice draft can receive a local Windows print job before server posting', async t => {
+  const { server, origin } = await startStaticServer();
+  const browser = await chromium.launch({ headless: true });
+  const device = await setupDevice(browser, origin);
+  t.after(async () => {
+    await device.context.close();
+    await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  });
+
+  const result = await device.page.evaluate(async storeId => {
+    const { openSyncDatabase, getOrCreateDeviceIdentity } = await import('/apps/shared/sync-queue.js');
+    const { createInvoiceDraft } = await import('/apps/shared/invoice-service.js');
+    const bridge = await import('/apps/shared/print-bridge-service.js');
+    const db = await openSyncDatabase();
+    const identity = await getOrCreateDeviceIdentity({ db });
+    const context = {
+      storeId, deviceId: identity.deviceId,
+      userId: 'c2b3c4d5-1111-4222-8333-123456789abc', role: 'owner'
+    };
+    const productId = '123e4567-e89b-42d3-a456-426614174000';
+    const calculation = {
+      type: 'sale', subtotal: 120000, lineDiscountTotal: 0,
+      invoiceDiscount: 0, totalDiscount: 0, total: 120000,
+      lines: [{
+        productId, productNameSnapshot: 'کالای آزمایشی',
+        quantity: 1, unitPriceSnapshot: 120000, grossAmount: 120000,
+        lineDiscount: 0, netBeforeInvoiceDiscount: 120000,
+        invoiceDiscountShare: 0, finalAmount: 120000,
+        costPriceSnapshot: 70000, costAmountSnapshot: 70000
+      }]
+    };
+    const draft = await createInvoiceDraft(context, {
+      invoiceKind: 'sale', calculation,
+      items: [{ productName: 'کالای آزمایشی', unitName: 'عدد' }],
+      issuedAt: '2026-12-17T08:00:00.000Z'
+    }, { db });
+    const localJob = await bridge.createLocalPrintJob({
+      storeId, invoiceId: draft.invoiceId,
+      sourceDeviceId: identity.deviceId,
+      targetDeviceId: 'd2b3c4d5-1111-4222-8333-123456789abc',
+      paperWidthMm: 58,
+      payload: {
+        kind: 'sale',
+        calculation: { lines: [{ productNameSnapshot: 'کالای آزمایشی', quantity: 1, unitPriceSnapshot: 120000, finalAmount: 120000 }], total: 120000 },
+        meta: { invoiceNumber: 'موقت' }
+      }
+    }, { db });
+    const supabase = {
+      from() {
+        const query = { select() { return this; }, eq() { return this; }, maybeSingle: async () => ({
+          data: { id: draft.invoiceId, status: 'draft', internal_number: null, external_number: null },
+          error: null
+        }) };
+        return query;
+      }
+    };
+    const flush = await bridge.flushLocalPrintJobs({ supabase, context, db });
+    const remaining = await bridge.listLocalPrintJobs({ storeId }, { db });
+    const invoice = await (async () => {
+      const tx = db.transaction(['invoices'], 'readonly');
+      const request = tx.objectStore('invoices').get([storeId, draft.invoiceId]);
+      return await new Promise((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    })();
+    db.close();
+    return {
+      invoiceId: draft.invoiceId,
+      invoiceStatus: invoice?.payload?.status,
+      jobInvoiceId: localJob.invoiceId,
+      flushStatus: flush[0]?.status,
+      remainingCount: remaining.length,
+      remainingStatus: remaining[0]?.status
+    };
+  }, storeId);
+
+  assert.match(result.invoiceId, /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  assert.equal(result.invoiceStatus, 'draft');
+  assert.equal(result.jobInvoiceId, result.invoiceId);
+  assert.equal(result.flushStatus, 'waiting_invoice');
+  assert.equal(result.remainingCount, 1);
+  assert.equal(result.remainingStatus, 'waiting_invoice');
+});
