@@ -148,3 +148,12 @@ A read-only inspection of the staging inbox dispatcher confirms the exact integr
 - Existing stock adjustment commands use a separate ledger operation and cannot safely stand in for invoice posting.
 
 This confirms the new protocol needs coordinated edits to the client allowlist, inbox processing order and dispatcher, durable command receipt, guarded posting core, and direct RPC wrapper. No staging DDL has been applied.
+
+
+## Durable local sequence checkpoint
+
+`saveStockPostIntent` now allocates a per-store/per-device monotonic sequence and writes the immutable intent into the canonical `sync_commands` outbox in one IndexedDB read-write transaction. The counter is stored in the existing `device_settings` store under a store+device-scoped key, avoiding a schema-version bump. A retry with the same command ID returns the original command without incrementing the counter; a reused ID with a different invoice or basis is rejected.
+
+Focused repository tests cover first allocation, next allocation, retry idempotency, and payload mismatch. The current fake IndexedDB harness verifies transaction-level behavior in a single execution context; true concurrent-tab serialization still requires a browser IndexedDB test.
+
+Important boundary: this is not yet wired into `postInvoiceDraft`, invoice creation, backup/restore export/import, or sync transport/server inbox. `stock_post_intents` is intentionally not added to the current sync allowlist, so these commands must not be sent until the server-side contract and authorization path are deployed together. The sequence allocator is groundwork, not an enabled posting workflow.
