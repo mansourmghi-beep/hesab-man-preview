@@ -14,3 +14,13 @@ test('mobile inline application script parses without syntax errors', () => {
   assert.ok(inlineScript.trim(), 'mobile inline script must be present');
   assert.doesNotThrow(() => new vm.Script(inlineScript, { filename: 'mobile-inline.js' }));
 });
+
+
+test('backup restore local refresh cannot prune legacy-only records', () => {
+  assert.match(inlineScript, /async function syncProductsFromCloud\(\{ skipNetworkSync = false, allowPrune = false \} = \{\}\)/);
+  assert.match(inlineScript, /let syncCompleted = allowPrune;/);
+  assert.match(inlineScript, /async function syncOperationsFromCloud\(\{skipNetworkSync=false,allowPrune=false\}={}\)/);
+  assert.match(inlineScript, /let syncCompleted=allowPrune;/);
+  assert.match(inlineScript, /syncProductsFromCloud\(\{skipNetworkSync:true\}\)/);
+  assert.match(inlineScript, /syncOperationsFromCloud\(\{skipNetworkSync:true\}\)/);
+});
