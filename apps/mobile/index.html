@@ -1194,7 +1194,7 @@
     function renderProducts() {
       const q = (document.getElementById('productSearch')?.value || '').trim().toLowerCase();
       let list = products;
-      if (q) list = products.filter(p => p.name.toLowerCase().includes(q) || (p.category || '').toLowerCase().includes(q));
+      if (q) list = products.filter(p => [p.name,p.category,p.barcode,p.sku].some(value => String(value || '').toLocaleLowerCase('fa').includes(q)));
       const el = document.getElementById('productsList');
       if (!list.length) {
         el.innerHTML = '<div class="empty-state" style="grid-column:1/-1"><div class="icon">📦</div>کالایی ثبت نشده</div>';
@@ -1247,7 +1247,8 @@
         <h3>${p ? 'ویرایش کالا' : 'کالای جدید'}</h3>
         <div class="form-row"><label>نام کالا</label><input id="p-name" value="${escapeCategoryHtml(p?.name || '')}" placeholder="مثال: مانتو مشکی" /></div>
         <div class="form-row"><label>دسته‌بندی (اختیاری) — همه دسته‌ها</label><select id="p-cat-select"><option value="">بدون دسته‌بندی</option>${categoryOptions}<option value="__new__">+ ثبت دسته‌بندی جدید</option></select><input id="p-cat-new" style="display:none;margin-top:6px" placeholder="نام دسته‌بندی جدید را بنویسید" /></div>
-        <div class="form-row"><label>قیمت خرید (مخفی)</label><div class="flex" style="gap:8px"><input id="p-buy" type="password" inputmode="numeric" value="${p?.buyPrice || 0}" placeholder="••••••" readonly /><button class="btn btn-outline btn-sm" type="button" onclick="unlockProductBuyPrice()" aria-label="نمایش قیمت خرید"><span id="buy-eye-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></span></button></div></div>
+        <div class="form-row"><label>بارکد</label><div class="flex" style="gap:8px"><input id="p-barcode" inputmode="numeric" value="\${escapeCategoryHtml(p?.barcode || '')}" placeholder="شماره بارکد کالا" /><button class="btn btn-outline btn-sm" type="button" onclick="scanMobileBarcode('p-barcode')">اسکن با دوربین</button></div></div>
+         <div class="form-row"><label>قیمت خرید (مخفی)</label><div class="flex" style="gap:8px"><input id="p-buy" type="password" inputmode="numeric" value="${p?.buyPrice || 0}" placeholder="••••••" readonly /><button class="btn btn-outline btn-sm" type="button" onclick="unlockProductBuyPrice()" aria-label="نمایش قیمت خرید"><span id="buy-eye-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></span></button></div></div>
         <div class="form-row"><label>قیمت فروش</label><input id="p-sale" type="number" value="${p?.salePrice || ''}" placeholder="0" /></div>
         <div class="form-row"><label>موجودی فعلی</label><input id="p-stock" type="number" value="${p?.stock ?? 0}" /></div><div class="form-row"><label>توضیحات کالا</label><textarea id="p-description" rows="2" placeholder="مثلاً ۲۰ عدد مشکی، ۱۰ عدد آبی">${escapeCategoryHtml(p?.description || '')}</textarea></div>
         <div class="flex mt-2">
@@ -1325,6 +1326,7 @@
         salePrice: Number(document.getElementById('p-sale').value) || 0,
         stock: Number(document.getElementById('p-stock').value) || 0,
         description: document.getElementById('p-description').value.trim(),
+        barcode: document.getElementById('p-barcode').value.trim() || null,
         ...(existing?.cloudId ? { cloudId: existing.cloudId } : {})
       };
       if (id) {
