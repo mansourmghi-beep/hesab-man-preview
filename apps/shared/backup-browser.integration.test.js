@@ -944,3 +944,81 @@ test('offline canonical invoice draft can receive a local Windows print job befo
   assert.equal(result.remainingCount, 1);
   assert.equal(result.remainingStatus, 'waiting_invoice');
 });
+
+
+test('desktop backup page exports and restores a JSON backup through its actual UI', async t => {
+  const { server, origin } = await startStaticServer();
+  const browser = await chromium.launch({ headless: true });
+  const context = await browser.newContext({ acceptDownloads: true });
+  const page = await context.newPage();
+  t.after(async () => {
+    await context.close();
+    await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  });
+
+  await page.goto(origin + '/apps/shared/backup-service.js');
+  await page.setContent(`
+    <main class="main">
+      <header class="topbar"><strong id="pageTitle">داشبورد</strong></header>
+      <div id="desktopPageContent"></div>
+    </main>
+    <aside><button class="navitem">پشتیبان‌گیری</button></aside>
+    <div id="overlay"><button class="action"></button><button class="action"></button><button class="action"></button><button class="action"></button></div>
+    <span id="desktopConnectionStatus"></span>
+    <button id="desktopPrintQueueButton"></button>
+    <script>
+      window.HesabManContext = {
+        storeId: 'a2b3c4d5-1111-4222-8333-123456789abc',
+        deviceId: 'b2c3d4e5-1111-4222-8333-123456789abc',
+        userId: 'c2b3d4e5-1111-4222-8333-123456789abc',
+        role: 'owner'
+      };
+      window.HesabManCore = {
+        async createLocalBackup() {
+          return JSON.stringify({
+            format: 'hesab-man-offline-backup',
+            formatVersion: 1,
+            stores: { invoices: [{ id: 'desktop-backup-invoice', total: 345000 }] }
+          });
+        },
+        async previewLocalBackup() {
+          return {
+            conflicts: [], additions: 1, cursorUpdates: 0, identical: 0,
+            skippedDeviceMetadata: 1, skippedDeviceLocalState: 0
+          };
+        },
+        async restoreLocalBackup() {
+          window.__desktopRestoreCalled = true;
+          return { added: 1, cursorUpdates: 0 };
+        },
+        async getSupabaseClient() { return {}; },
+        async listQueuedPrintJobs() { return []; }
+      };
+      window.setPage = function() {};
+      window.openDesktopShell = function(userContext) { window.HesabManContext = userContext; };
+      window.setDesktopAuthMessage = function() {};
+    </script>
+    <script type="module" src="/apps/desktop/app.js"></script>
+  `);
+  await page.waitForFunction(() => typeof window.setPage === 'function' && typeof window.HesabManCore === 'object');
+  await page.evaluate(() => window.setPage('پشتیبان‌گیری', document.querySelector('.navitem')));
+  await page.getByRole('button', { name: 'ساخت فایل پشتیبان' }).waitFor();
+
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'ساخت فایل پشتیبان' }).click();
+  const download = await downloadPromise;
+  assert.match(download.suggestedFilename(), /^hesab-man-backup-.*\.json$/);
+  const downloadPath = await download.path();
+  assert.ok(downloadPath);
+
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('#desktopBackupFile').setInputFiles({
+    name: 'phone-backup.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ format: 'hesab-man-offline-backup', formatVersion: 1 }))
+  });
+  await page.getByText('بازیابی انجام شد؛ ۱ رکورد اضافه', { exact: false }).waitFor();
+  assert.equal(await page.evaluate(() => window.__desktopRestoreCalled), true);
+  assert.match(await page.locator('#desktopBackupStatus').textContent(), /بازیابی انجام شد/);
+});
