@@ -398,10 +398,38 @@ test('saves a product and its opening stock command atomically', async () => {
   assert.equal(results.every(result => result.duplicate === false), true);
   assert.equal(db.stores.get('local_entities').size, 2);
   assert.equal(db.stores.get('sync_commands').size, 2);
+  const queuedOpening = db.stores.get('sync_commands').get(stockCommandId);
+  assert.equal(queuedOpening.stockSequence, 1);
+  assert.equal(db.stores.get('device_settings').get(
+    'stock-sequence:' + mutationContext.storeId + ':' + mutationContext.deviceId
+  ).value, 1);
   const product = await getLocalEntity({
     storeId: mutationContext.storeId, entityTable: 'products', entityId: localEntityId
   }, { db });
   assert.equal(product.localMetadata.categoryName, 'لوازم');
+});
+
+test('standalone manual stock commands share the durable sequence with post intents', async () => {
+  const db = createFakeDatabase();
+  const stockId = '9a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10';
+  const input = {
+    context: mutationContext, entityTable: 'stock_commands',
+    commandId: stockId, operation: 'insert', baseRevision: 0,
+    payload: {
+      id: stockId, store_id: mutationContext.storeId,
+      action: 'adjustment_in', product_id: localEntityId,
+      quantity: 2, unit_cost_toman: 150, notes: 'اصلاح آزمایشی'
+    }
+  };
+  const first = await saveLocalEntity(input, { db });
+  assert.equal(first.sequence, 1);
+  assert.equal(first.command.stockSequence, 1);
+  const retry = await saveLocalEntity(input, { db });
+  assert.equal(retry.duplicate, true);
+  assert.equal(retry.sequence, 1);
+  assert.equal(db.stores.get('device_settings').get(
+    'stock-sequence:' + mutationContext.storeId + ':' + mutationContext.deviceId
+  ).value, 1);
 });
 
 test('batch save is atomic when any mutation is invalid', async () => {
