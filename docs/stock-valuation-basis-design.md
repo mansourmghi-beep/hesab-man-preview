@@ -12,15 +12,59 @@ The stock journal's server revision records arrival order. A device can create a
 
 A stock-affecting invoice may be posted only if the stock basis used to calculate every affected product line is still valid at the server's serialized posting point. A mismatch must leave the invoice draft and all existing ledger rows unchanged and create an explicit, reviewable conflict. Never silently recalculate a historical sale's cost at sync time.
 
-## Proposed contract
+## Existing implementation facts verified
 
-1. At local invoice creation, capture a per-product basis token for each affected product. The token must identify the latest server stock-journal revision observed by that device, plus a deterministic chain of preceding local stock-affecting command IDs for that product.
-2. Persist this basis in first-class typed fields (not in user notes, SKU, display names, or timestamps). Include it in the offline backup envelope and the invoice sync payload.
-3. Preserve predecessor order for multiple offline invoices on one device. The server may validate a later invoice only after all declared predecessors are applied; a predecessor conflict blocks descendants.
-4. In the same transaction that posts the invoice, lock affected product rows in stable product-ID order, compare the submitted basis with the current stock-journal revision, and validate the predecessor chain. A mismatch records a conflict and leaves the invoice unposted.
-5. Apply this validation to all stock-affecting invoice kinds, not only sales. Purchases and returns also change the valuation basis and can be misordered relative to a sale.
-6. Do not use device wall-clock time, invoice issue date, or sync arrival time as a substitute for the basis token.
-7. Keep stock movements append-only. Resolution must be an explicit accounting action; never rewrite or delete prior movements.
+- `prepareInvoiceDraft` currently writes only the invoice header and invoice-item snapshots. It does not capture stock revisions or predecessor command IDs.
+- `postInvoiceDraft` marks a local invoice with device-only `localMetadata.locallyPosted/localPostedAt`; that metadata is intentionally not part of the sync payload.
+- `toSupabaseSyncChange` forwards the payload unchanged, while `private.apply_invoice_draft_sync_core` enforces a strict allowlist for both `invoices` and `invoice_items`.
+- The current invoice header RPC stores only its explicitly enumerated columns. Adding a JSON field only to the client payload will therefore be rejected or discarded; server schema and allowlists must change together.
+- The server posting path creates stock movements from invoice items. The current stock projection places all locally posted invoices after all server movements, which is not a valid cross-device ordering rule.
+
+## Proposed typed contract
+
+Add a nullable `stock_basis` JSONB column to `public.invoices` (or an equivalent normalized child table if query plans and constraints favor it). It is system-generated, not user-editable. Version the contract:
+
+```json
+{
+  "version": 1,
+  "products": [
+    {
+      "product_id": "uuid",
+      "base_stock_revision": 12345,
+      "predecessor_invoice_ids": ["uuid"],
+      "predecessor_stock_command_ids": []
+    }
+  ]
+}
+```
+
+Rules:
+
+1. One product entry per unique product in the invoice; sort entries by product UUID before serialization.
+2. `base_stock_revision` is the latest server revision of that product's stock journal observed by this device at the time the local invoice is prepared. It is not a wall-clock timestamp.
+3. Predecessor arrays contain only earlier, locally pending stock-affecting commands for that same product, in their durable local queue order. Never infer order from invoice date or local clock.
+4. An invoice created after a prior local invoice has to include that invoice ID as a predecessor for each shared product. Pending stock commands need their own predecessor IDs as well; the server must be able to prove they were applied before accepting the dependent invoice.
+5. The token must be captured atomically with the local invoice + invoice-item command batch. If a consistent local snapshot cannot be obtained, fail closed and do not mark the invoice locally posted.
+6. Existing/legacy invoices without a basis are not silently treated as having a valid basis. They need a separately reviewed compatibility policy.
+
+## Server validation and posting
+
+The server posting transaction must lock all affected product rows in stable UUID order. For every product it must:
+
+- verify the submitted base revision is a real stock-journal checkpoint for that product;
+- enumerate later stock movements and permit only movements whose originating command/invoice IDs are declared predecessors;
+- verify every declared predecessor is already applied and posted, and that predecessor dependencies are acyclic and same-store;
+- reject undeclared intervening movements as a stock valuation conflict;
+- perform all validation before inserting any movement or changing invoice status;
+- post all lines and stock movements atomically, retaining the invoice's captured cost snapshots.
+
+All invoice kinds that affect stock must be checked: sale, purchase, sale return, and purchase return. A conflict must be durable and visible, and must block dependent descendants. Retry of an already applied command must remain idempotent.
+
+## Local capture and projection
+
+The local capture code must read, in one IndexedDB read transaction, the product's latest server journal revision, all relevant pending stock commands, and prior locally posted invoice headers/items. It must build a deterministic dependency chain and store the basis in the invoice sync payload. The same basis must be included in the portable backup and restored unchanged across devices.
+
+The stock projection must merge server movements and local movements by validated dependency order, not by concatenating server rows followed by local rows. If an unresolved predecessor or valuation conflict exists, the affected product's cost projection must be marked unavailable/needs reconciliation rather than presenting a misleading average cost.
 
 ## Required regression scenarios
 
@@ -32,7 +76,9 @@ A stock-affecting invoice may be posted only if the stock basis used to calculat
 - Retry of an already applied command: idempotent, no duplicate stock movement.
 - Conflict on a predecessor: descendants remain blocked and no partial posting occurs.
 - Backup/restore to another device preserves basis and predecessor metadata.
+- Concurrent posts touching multiple products acquire locks in deterministic order and do not deadlock.
+- A legacy invoice without a basis follows the explicitly approved compatibility path.
 
 ## Implementation boundary
 
-The current invoice draft sync RPC has a strict payload allowlist and the invoice item schema has no stock-basis fields. Therefore, a correct implementation requires coordinated schema, sync payload, local repository, backup/restore, server posting, and UI conflict-state changes. A server-only comparison against the current average cost is insufficient: it misses ordering errors involving offline purchases and can create false conflicts due to legitimate rounding and predecessor movements.
+This is a coordinated change across database schema, invoice sync allowlists, local invoice creation, stock projection, backup/restore, posting RPC, conflict UI, and regression tests. A server-only comparison against current average cost is insufficient: it misses ordering errors involving offline purchases and can create false conflicts due to legitimate rounding and predecessor movements. No database migration should be applied until the complete end-to-end implementation and test plan are reviewed on the isolated work branch.
