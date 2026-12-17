@@ -9,6 +9,10 @@ on:
     branches:
       - hesab-man-21-staging
 
+concurrency:
+  group: accounting-core-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
