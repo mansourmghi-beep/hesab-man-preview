@@ -17,10 +17,10 @@ test('mobile inline application script parses without syntax errors', () => {
 
 
 test('backup restore local refresh cannot prune legacy-only records', () => {
-  assert.match(inlineScript, /async function syncProductsFromCloud\(\{ skipNetworkSync = false, allowPrune = false \} = \{\}\)/);
-  assert.match(inlineScript, /let syncCompleted = allowPrune;/);
-  assert.match(inlineScript, /async function syncOperationsFromCloud\(\{skipNetworkSync=false,allowPrune=false\}={}\)/);
-  assert.match(inlineScript, /let syncCompleted=allowPrune;/);
-  assert.match(inlineScript, /syncProductsFromCloud\(\{skipNetworkSync:true\}\)/);
-  assert.match(inlineScript, /syncOperationsFromCloud\(\{skipNetworkSync:true\}\)/);
+  assert.ok(inlineScript.includes('async function syncProductsFromCloud({ skipNetworkSync = false, allowPrune = false } = {})'));
+  assert.ok(inlineScript.includes('let syncCompleted = allowPrune;'));
+  assert.ok(inlineScript.includes('async function syncOperationsFromCloud({skipNetworkSync=false,allowPrune=false}={})'));
+  assert.ok(inlineScript.includes('let syncCompleted=allowPrune;'));
+  assert.ok(inlineScript.includes('syncProductsFromCloud({skipNetworkSync:true})'));
+  assert.ok(inlineScript.includes('syncOperationsFromCloud({skipNetworkSync:true})'));
 });
