@@ -57,9 +57,9 @@ GRANT EXECUTE ON FUNCTION auth.jwt() TO anon, authenticated, service_role;
 SQL
 
 # The stock PostgreSQL service creates public by default; pg_dump also emits CREATE SCHEMA public.
-# Recreate it in this disposable database so the schema-only dump can restore cleanly.
+# Remove the default schema in this disposable database so the dump can recreate it exactly once.
 docker run --rm --network host "$PG_TOOLS_IMAGE" psql "$LOCAL_DATABASE_URL" -v ON_ERROR_STOP=1 \
-  -c 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;'
+  -c 'DROP SCHEMA public CASCADE;'
 
 # Restore the captured DDL into the disposable local database only.
 docker run --rm --network host -v "$SCHEMA_DUMP:/tmp/schema.sql:ro" "$PG_TOOLS_IMAGE" \
