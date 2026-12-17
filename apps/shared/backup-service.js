@@ -121,7 +121,33 @@ export function buildBackupMergePlan(backup, targetStores, { targetDeviceId } = 
     const target = targetStores[storeName];
     if (target.keyPath !== source.keyPath) fail('backup_key_path_mismatch', { storeName });
     if (storeName === 'device_settings') {
-      skippedDeviceMetadata += source.records.length;
+      // Device identity and arbitrary settings are never restored. A same-device
+      // backup may, however, restore its monotonic stock sequence checkpoints.
+      // Merge by max so restoring an older backup can never roll a counter back.
+      if (sameDevice) {
+        const existingSettings = new Map(target.records.map(record => [record.key, record]));
+        for (const record of source.records) {
+          if (typeof record.key !== 'string' || !record.key.startsWith('stock-sequence:')) {
+            skippedDeviceMetadata += 1;
+            continue;
+          }
+          const current = existingSettings.get(record.key);
+          const nextValue = Number(record.value);
+          const currentValue = Number(current?.value ?? 0);
+          if (!Number.isSafeInteger(nextValue) || nextValue < 0 ||
+              !Number.isSafeInteger(currentValue) || currentValue < 0) {
+            fail('backup_stock_sequence_invalid', { key: record.key });
+          }
+          if (!current || nextValue > currentValue) {
+            writes.push({ storeName, operation: current ? 'put' : 'add', record });
+            existingSettings.set(record.key, record);
+          } else {
+            identical += 1;
+          }
+        }
+      } else {
+        skippedDeviceMetadata += source.records.length;
+      }
       continue;
     }
     // A pull cursor belongs to one device. Importing another device's cursor
