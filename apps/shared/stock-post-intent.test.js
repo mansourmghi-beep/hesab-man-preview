@@ -40,6 +40,6 @@ test('rejects invalid identities, sequence and basis',()=>{
 test('normalizes UUID identities and timestamps without deriving sequence from time',()=>{
   const intent=prepareStockPostIntent({...input,sequence:9,createdAt:'2026-12-18T03:00:00+03:30'});
   assert.equal(intent.payload.device_sequence,9);
-  assert.equal(intent.createdAt,'2026-12-18T00:00:00.000Z');
+  assert.equal(intent.createdAt,'2026-12-17T23:30:00.000Z');
   assert.equal(intent.payload.store_id,storeId);
 });
