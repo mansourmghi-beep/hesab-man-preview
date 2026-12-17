@@ -177,3 +177,20 @@ path locally marks a draft as posted and then uses the existing server
 `post_invoice` RPC; stock-basis capture, predecessor sequencing, server-side
 validation, durable conflict handling, and coordinated invoice/intent
 persistence remain prerequisites before replacing that path.
+
+
+## Manual stock-adjustment ordering audit — 2026-12-18
+
+A client-code audit found that the current per-device sequence allocator covers only the new `stock_post_intents` contract. Existing manual inventory operations are created by `createStockCommand` and saved through the generic `saveLocalEntity` path. They do not receive a durable stock sequence or predecessor metadata.
+
+This means the current allocator alone cannot yet produce a complete predecessor chain for a product. In particular, a local invoice must not claim that its basis is complete while an earlier offline opening/adjustment command is still pending.
+
+Required extension before capture is enabled:
+
+1. Introduce one shared per-store/per-device stock operation sequence for both invoice-post intents and manual stock commands.
+2. Assign sequence numbers atomically with each command's outbox insert; retries must reuse the original sequence.
+3. Preserve the existing manual stock command server contract until a coordinated server validator is ready. Client-only sequence metadata must not be mistaken for server-enforced ordering.
+4. Capture predecessor IDs from the durable sequence, not from timestamps, array iteration order, or `localUpdatedAt`.
+5. Add regression tests for offline adjustment → invoice, invoice → adjustment, two adjustments, and backup/restore with mixed command types.
+
+Until this shared sequencing protocol and server enforcement exist, do not calculate or post a supposedly validated stock basis from the current local queue. This audit is a blocker clarification, not a change to live posting behavior.
