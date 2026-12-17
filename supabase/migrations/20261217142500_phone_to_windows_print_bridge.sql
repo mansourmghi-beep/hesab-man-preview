@@ -384,25 +384,11 @@ for select
 to authenticated
 using (
   case
-    when realtime.topic() ~ '^device:[0-9a-fA-F-]{36}:print-jobs
-
-revoke all on function public.enqueue_invoice_print_job(uuid, uuid, uuid, uuid, uuid, jsonb, integer) from public, anon;
-revoke all on function public.claim_invoice_print_job(uuid, uuid, uuid) from public, anon;
-revoke all on function public.start_invoice_print_job(uuid, uuid, uuid) from public, anon;
-revoke all on function public.finish_invoice_print_job(uuid, uuid, uuid, text, text) from public, anon;
-revoke all on function private.broadcast_print_job_insert() from public, anon, authenticated;
-
-grant execute on function public.enqueue_invoice_print_job(uuid, uuid, uuid, uuid, uuid, jsonb, integer) to authenticated;
-grant execute on function public.claim_invoice_print_job(uuid, uuid, uuid) to authenticated;
-grant execute on function public.start_invoice_print_job(uuid, uuid, uuid) to authenticated;
-grant execute on function public.finish_invoice_print_job(uuid, uuid, uuid, text, text) to authenticated;
-
-commit;
- then
+    when realtime.topic() ~ '^device:[0-9a-fA-F-]{36}:print-jobs$' then
       exists (
         select 1
         from public.devices d
-        where d.id = split_part(realtime.topic(), ':', 2)::uuid
+        where d.id = cast(split_part(realtime.topic(), ':', 2) as uuid)
           and d.deleted_at is null
           and private.is_store_member(d.store_id)
           and (
