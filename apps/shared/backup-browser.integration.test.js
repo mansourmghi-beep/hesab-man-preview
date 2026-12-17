@@ -878,6 +878,7 @@ test('offline canonical invoice draft can receive a local Windows print job befo
   const result = await device.page.evaluate(async storeId => {
     const { openSyncDatabase, getOrCreateDeviceIdentity } = await import('/apps/shared/sync-queue.js');
     const { createInvoiceDraft } = await import('/apps/shared/invoice-service.js');
+    const { getLocalEntity } = await import('/apps/shared/offline-repository.js');
     const bridge = await import('/apps/shared/print-bridge-service.js');
     const db = await openSyncDatabase();
     const identity = await getOrCreateDeviceIdentity({ db });
@@ -924,14 +925,7 @@ test('offline canonical invoice draft can receive a local Windows print job befo
     };
     const flush = await bridge.flushLocalPrintJobs({ supabase, context, db });
     const remaining = await bridge.listLocalPrintJobs({ storeId }, { db });
-    const invoice = await (async () => {
-      const tx = db.transaction(['invoices'], 'readonly');
-      const request = tx.objectStore('invoices').get([storeId, draft.invoiceId]);
-      return await new Promise((resolve, reject) => {
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-      });
-    })();
+    const invoice = await getLocalEntity({ storeId, entityTable: 'invoices', entityId: draft.invoiceId }, { db });
     db.close();
     return {
       invoiceId: draft.invoiceId,
