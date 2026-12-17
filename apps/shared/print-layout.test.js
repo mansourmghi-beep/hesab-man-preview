@@ -58,3 +58,24 @@ test('rejects unsupported paper widths and missing calculation lines', () => {
   assert.throws(() => renderInvoiceReceipt({ calculation, widthMm: 72 }), /receipt_width_must_be_58_or_80_mm/);
   assert.throws(() => renderInvoiceReceipt({ kind: 'sale', widthMm: 58 }), /receipt_calculation_required/);
 });
+
+
+test('renders sale and purchase return titles and refund labels', () => {
+  const html = renderInvoiceReceipt({
+    kind: 'purchase_return',
+    calculation,
+    widthMm: 58,
+    meta: {
+      supplier: { name: 'تأمین‌کننده آزمایشی' },
+      paymentStatus: {
+        clearedAmount: calculation.total,
+        pendingChequeAmount: 0,
+        remainingToSettle: 0
+      }
+    }
+  });
+  assert.match(html, /برگشت از خرید/);
+  assert.match(html, /تأمین‌کننده/);
+  assert.match(html, /مبلغ برگشت/);
+  assert.match(html, /مانده برگشت/);
+});
