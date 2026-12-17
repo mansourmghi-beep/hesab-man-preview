@@ -77,6 +77,52 @@ test('keeps target device identity local and never imports source device setting
   assert.equal(plan.skippedDeviceMetadata, 2);
 });
 
+test('same-device backup restores stock sequence checkpoint without rolling it back', () => {
+  const key = 'stock-sequence:' + storeId + ':' + deviceA;
+  const value = backup({
+    device_settings: { keyPath: 'key', records: [
+      { key: 'primary', deviceId: deviceA },
+      { key, value: 12, updatedAt: '2026-12-18T00:00:00.000Z' }
+    ] }
+  });
+  const plan = buildBackupMergePlan(value, {
+    device_settings: { keyPath: 'key', records: [
+      { key: 'primary', deviceId: deviceA },
+      { key, value: 8 }
+    ] }
+  }, { targetDeviceId: deviceA });
+  assert.equal(plan.writes.length, 1);
+  assert.equal(plan.writes[0].storeName, 'device_settings');
+  assert.equal(plan.writes[0].operation, 'put');
+  assert.equal(plan.writes[0].record.value, 12);
+  assert.equal(plan.skippedDeviceMetadata, 1);
+
+  const newer = buildBackupMergePlan(value, {
+    device_settings: { keyPath: 'key', records: [
+      { key: 'primary', deviceId: deviceA },
+      { key, value: 20 }
+    ] }
+  }, { targetDeviceId: deviceA });
+  assert.equal(newer.writes.length, 0);
+});
+
+test('cross-device backup never imports stock sequence checkpoints', () => {
+  const key = 'stock-sequence:' + storeId + ':' + deviceA;
+  const value = backup({
+    device_settings: { keyPath: 'key', records: [
+      { key: 'primary', deviceId: deviceA },
+      { key, value: 12 }
+    ] }
+  });
+  const plan = buildBackupMergePlan(value, {
+    device_settings: { keyPath: 'key', records: [
+      { key: 'primary', deviceId: deviceB }
+    ] }
+  }, { targetDeviceId: deviceB });
+  assert.equal(plan.writes.length, 0);
+  assert.equal(plan.skippedDeviceMetadata, 2);
+});
+
 test('same-device sync cursor restore only moves forward', () => {
   const value = backup({
     sync_cursors: { keyPath: 'storeId', records: [{ storeId, cursor: 15 }] }
