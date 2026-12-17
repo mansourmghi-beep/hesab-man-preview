@@ -1508,12 +1508,15 @@
       return true;
     }
 
-    async function flushMobilePrintOutbox() {
+    async function flushMobilePrintOutbox(notifyFailure=false) {
       const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
       if(!navigator.onLine||!core||!context)return [];
       try{
         const supabase=await core.getSupabaseClient();
-        return await core.flushLocalPrintJobs({supabase,context});
+        const results=await core.flushLocalPrintJobs({supabase,context});
+        const failed=results.filter(result=>result.status==='failed');
+        if(notifyFailure&&failed.length)toast('یک درخواست چاپ ارسال نشد؛ فاکتور حفظ شده است. جزئیات: '+(failed[0].error?.message||'خطای مجوز یا داده'));
+        return results;
       }catch(error){
         console.warn('Mobile print jobs remain safely queued:',error);
         return [];
@@ -3562,7 +3565,7 @@
           await syncInvoicesFromCloud();
           await syncPendingInvoicesToCloud();
           await syncInvoicesFromCloud();
-          await flushMobilePrintOutbox();
+          await flushMobilePrintOutbox(true);
         });
         window.addEventListener('online', async () => {
           const completed = await syncProductsFromCloud();
@@ -3570,7 +3573,7 @@
           await syncInvoicesFromCloud();
           await syncPendingInvoicesToCloud();
           await syncInvoicesFromCloud();
-          await flushMobilePrintOutbox();
+          await flushMobilePrintOutbox(true);
         });
       } catch (error) {
         hesabManStarted = false;
