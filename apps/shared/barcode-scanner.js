@@ -18,7 +18,7 @@ function stopScanner(state) {
     .then(() => state.overlay?.remove());
 }
 
-export function scanBarcode({ title = 'اسکن بارکد کالا' } = {}) {
+export function scanBarcode({ title = 'اسکن بارکد کالا', facingMode = 'environment' } = {}) {
   if (activeScan) return Promise.reject(new Error('barcode_scanner_already_open'));
   if (!globalThis.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
     return Promise.reject(new Error('barcode_camera_requires_secure_context'));
@@ -86,7 +86,7 @@ export function scanBarcode({ title = 'اسکن بارکد کالا' } = {}) {
     const config = { fps: 10, qrbox: { width: 280, height: 150 }, disableFlip: false };
 
     scanner.start(
-      { facingMode: 'environment' },
+      { facingMode: facingMode === 'user' ? 'user' : 'environment' },
       config,
       decodedText => { void finish(String(decodedText || '').trim()); },
       () => {}
