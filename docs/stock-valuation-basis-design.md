@@ -87,3 +87,18 @@ This is a coordinated change across database schema, invoice sync allowlists, lo
 ## Implementation checkpoint — contract helper
 
 A pure client-side contract helper now exists at `apps/shared/stock-basis.js`, with tests in `apps/shared/stock-basis.test.js`. It validates version 1, UUID identities, nonnegative server revisions, duplicate products, and duplicate predecessor IDs. It sorts product entries deterministically but deliberately preserves predecessor order exactly as supplied. The helper does not capture revisions, infer predecessor order, alter invoice payloads, or claim server acceptance. It is groundwork only; capture and end-to-end integration remain blocked until a durable local sequence and the server allowlist/schema/posting transaction are implemented together.
+
+
+## Read-only staging verification — 2026-12-18
+
+The isolated Hesab Man staging project was queried read-only. No SQL writes or migrations were run.
+
+- `public.invoices` currently has no `stock_basis` column.
+- `private.apply_invoice_draft_sync_core` has an explicit invoice payload allowlist. It rejects every extra invoice key, and its insert/update statements enumerate the current invoice columns. A client-only `stock_basis` property cannot reach the stored invoice.
+- `private.post_invoice_core` locks affected product rows in stable product-ID order and checks that aggregate quantity will not become negative. It then inserts stock movements using the invoice line's stored cost snapshots and the invoice's `issued_at` as `occurred_at`. It does not validate the stock revision or the predecessor history represented by the local device's valuation.
+- `postInvoiceDraft` currently records local posting in `localMetadata` using `localPostedAt`. That is device-local metadata, not part of the invoice draft sync payload.
+- The draft's initial insert command is already queued before local posting. The sync queue treats command payload identity as immutable. Mutating only the local invoice entity after enqueue would create an entity/command mismatch and is not a safe integration.
+
+### Consequence
+
+Do not add a local-only capture and then allow the existing online `post_invoice` RPC to proceed: that would preserve the unsafe server behavior and give a false impression that the valuation guard is active. The safe implementation must be deployed as one coordinated protocol change: schema + invoice-draft allowlist/write path + local capture/command update strategy + atomic server post validation + conflict handling + regression tests. Until that is complete, this remains a documented risk, not a fixed behavior.
