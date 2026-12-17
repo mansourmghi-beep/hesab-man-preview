@@ -77,22 +77,36 @@ test('keeps target device identity local and never imports source device setting
   assert.equal(plan.skippedDeviceMetadata, 2);
 });
 
-test('sync cursor merge only moves forward and never rolls the target back', () => {
+test('same-device sync cursor restore only moves forward', () => {
   const value = backup({
     sync_cursors: { keyPath: 'storeId', records: [{ storeId, cursor: 15 }] }
   });
   const plan = buildBackupMergePlan(value, {
     sync_cursors: { keyPath: 'storeId', records: [{ storeId, cursor: 10 }] }
-  });
+  }, { targetDeviceId: deviceA });
+  assert.equal(plan.sameDevice, true);
   assert.equal(plan.cursorUpdates, 1);
   assert.equal(plan.writes[0].operation, 'put');
   assert.equal(plan.writes[0].record.cursor, 15);
 
   const newerTarget = buildBackupMergePlan(value, {
     sync_cursors: { keyPath: 'storeId', records: [{ storeId, cursor: 20 }] }
-  });
+  }, { targetDeviceId: deviceA });
   assert.equal(newerTarget.cursorUpdates, 0);
   assert.equal(newerTarget.writes.length, 0);
+});
+
+test('cross-device restore never imports the source device pull cursor', () => {
+  const value = backup({
+    sync_cursors: { keyPath: 'storeId', records: [{ storeId, cursor: 150 }] }
+  });
+  const plan = buildBackupMergePlan(value, {
+    sync_cursors: { keyPath: 'storeId', records: [{ storeId, cursor: 10 }] }
+  }, { targetDeviceId: deviceB });
+  assert.equal(plan.sameDevice, false);
+  assert.equal(plan.cursorUpdates, 0);
+  assert.equal(plan.skippedDeviceLocalState, 1);
+  assert.equal(plan.writes.length, 0);
 });
 
 test('rejects unknown stores and key-path mismatches rather than dropping records', () => {
@@ -127,17 +141,29 @@ test('imports the previous mobile JSON backup shape through a safe merge envelop
 });
 
 
-test('rebinds imported device-bound command queues to the receiving device while retaining origin', () => {
+test('blocks cross-device restore when main sync commands are still pending', () => {
+  const value = backup({
+    invoices: { keyPath: 'id', records: [{ id: 'invoice-1', total: 250000 }] },
+    sync_commands: { keyPath: 'commandId', records: [{
+      commandId: 'sync-cmd', storeId, deviceId: deviceA, actorId: 'user-a',
+      entityType: 'products', entityId: 'product-a', operation: 'insert',
+      baseRevision: 0, createdAt: '2026-12-17T00:00:00.000Z',
+      schemaVersion: 1, payload: { id: 'product-a', store_id: storeId },
+      status: 'pending', attempts: 0
+    }] }
+  });
+  assert.throws(() => buildBackupMergePlan(value, {
+    invoices: { keyPath: 'id', records: [] },
+    sync_commands: { keyPath: 'commandId', records: [] }
+  }, { targetDeviceId: deviceB }), /backup_pending_sync_commands_require_source_device/);
+});
+
+test('replays globally idempotent check and payment reversal queues on the receiving device', () => {
   const base = {
     storeId, deviceId: deviceA, actorId: 'user-a',
     createdAt: '2026-12-17T00:00:00.000Z', status: 'sending', attempts: 1
   };
   const stores = {
-    sync_commands: { keyPath: 'commandId', records: [{
-      ...base, commandId: 'sync-cmd', entityType: 'products', entityId: 'product-a',
-      operation: 'insert', baseRevision: 0, schemaVersion: 1,
-      payload: { id: 'product-a', store_id: storeId }
-    }] },
     check_transition_commands: { keyPath: 'commandId', records: [{
       ...base, commandId: 'check-cmd', checkId: 'check-a', newStatus: 'cleared'
     }] },
@@ -150,10 +176,10 @@ test('rebinds imported device-bound command queues to the receiving device while
     name, { keyPath: source.keyPath, records: [] }
   ]));
   const plan = buildBackupMergePlan(value, target, { targetDeviceId: deviceB });
-  assert.equal(plan.additions, 3);
+  assert.equal(plan.additions, 2);
   for (const write of plan.writes) {
     assert.equal(write.record.deviceId, deviceB, write.storeName + ' must sync as target device');
     assert.equal(write.record.originDeviceId, deviceA, write.storeName + ' must retain origin');
-    assert.equal(write.record.status, 'pending', write.storeName + ' must safely retry after interrupted send');
+    assert.equal(write.record.status, 'pending', write.storeName + ' must safely retry idempotently');
   }
 });
