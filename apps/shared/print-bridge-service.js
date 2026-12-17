@@ -128,7 +128,7 @@ export async function createLocalPrintJob(input, { db } = {}) {
   return result;
 }
 export async function listLocalPrintJobs(
-  { storeId, statuses = ['pending', 'sending', 'failed'] } = {},
+  { storeId, statuses = ['pending', 'sending', 'waiting_invoice', 'failed'] } = {},
   { db } = {}
 ) {
   const database = db || await openSyncDatabase();
@@ -193,9 +193,32 @@ export async function flushLocalPrintJobs({ supabase, context, db } = {}) {
   if (!supabase || !context?.storeId || !context?.deviceId || !context?.userId) {
     fail('print_sync_context_required');
   }
-  const jobs = await listLocalPrintJobs({ storeId: context.storeId, statuses: ['pending', 'sending'] }, { db });
+  const jobs = await listLocalPrintJobs({
+    storeId: context.storeId,
+    statuses: ['pending', 'sending', 'waiting_invoice']
+  }, { db });
   const results = [];
   for (const job of jobs) {
+    const { data: invoice, error: invoiceError } = await supabase
+      .from('invoices')
+      .select('id, status')
+      .eq('id', job.invoiceId)
+      .eq('store_id', job.storeId)
+      .maybeSingle();
+    if (invoiceError) {
+      const networkFailure = !globalThis.navigator?.onLine
+        || /fetch|network|timeout|offline|connection/i.test(invoiceError.message || '');
+      await failLocalPrintJob(job.jobId, invoiceError.message, { retryable: true, db });
+      results.push({ jobId: job.jobId, status: 'waiting_invoice', error: invoiceError });
+      if (networkFailure) break;
+      continue;
+    }
+    if (!invoice || !['posted', 'partially_paid', 'settled'].includes(invoice.status)) {
+      await updateLocalPrintJob(job.jobId, row => ({ ...row, status: 'waiting_invoice' }), { db });
+      results.push({ jobId: job.jobId, status: 'waiting_invoice' });
+      continue;
+    }
+
     await markLocalPrintJobSending(job.jobId, { db });
     const { error } = await supabase.rpc('enqueue_invoice_print_job', {
       p_job_id: job.jobId,
@@ -219,7 +242,6 @@ export async function flushLocalPrintJobs({ supabase, context, db } = {}) {
   }
   return results;
 }
-
 export async function listQueuedPrintJobs(supabase, targetDeviceId) {
   requiredUuid(targetDeviceId, 'target_device_id');
   const { data, error } = await supabase
