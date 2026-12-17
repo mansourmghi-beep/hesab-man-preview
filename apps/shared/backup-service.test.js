@@ -183,3 +183,25 @@ test('replays globally idempotent check and payment reversal queues on the recei
     assert.equal(write.record.status, 'pending', write.storeName + ' must safely retry idempotently');
   }
 });
+
+
+test('same-device restore retains its pending sync outbox and can restore its cursor', () => {
+  const value = backup({
+    sync_commands: { keyPath: 'commandId', records: [{
+      commandId: 'same-device-command', storeId, deviceId: deviceA, actorId: 'user-a',
+      entityType: 'products', entityId: 'product-a', operation: 'insert',
+      baseRevision: 0, createdAt: '2026-12-17T00:00:00.000Z',
+      schemaVersion: 1, payload: { id: 'product-a', store_id: storeId },
+      status: 'pending', attempts: 0
+    }] },
+    sync_cursors: { keyPath: 'storeId', records: [{ storeId, cursor: 15 }] }
+  });
+  const plan = buildBackupMergePlan(value, {
+    sync_commands: { keyPath: 'commandId', records: [] },
+    sync_cursors: { keyPath: 'storeId', records: [{ storeId, cursor: 10 }] }
+  }, { targetDeviceId: deviceA });
+  assert.equal(plan.sameDevice, true);
+  assert.equal(plan.additions, 1);
+  assert.equal(plan.cursorUpdates, 1);
+  assert.equal(plan.writes.find(item => item.storeName === 'sync_commands').record.deviceId, deviceA);
+});
