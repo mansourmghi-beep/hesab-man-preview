@@ -1492,7 +1492,7 @@
         notes:inv.note||'',
         ...(inv.type==='purchase'?{supplier:{name:inv.partyName||''}}:{})
       };
-      await core.createLocalPrintJob({
+      const localJob=await core.createLocalPrintJob({
         storeId:context.storeId,
         invoiceId:inv.cloudId,
         sourceDeviceId:context.deviceId,
@@ -1500,7 +1500,11 @@
         paperWidthMm:Number(paperWidthMm||58),
         payload:{kind:inv.type,calculation,meta}
       });
-      if(navigator.onLine)await flushMobilePrintOutbox();
+      if(navigator.onLine){
+        const results=await flushMobilePrintOutbox();
+        const failed=results.find(result=>result.jobId===localJob.jobId&&result.status==='failed');
+        if(failed)throw new Error(failed.error?.message||'ثبت درخواست چاپ در سرور رد شد');
+      }
       return true;
     }
 
