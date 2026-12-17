@@ -466,7 +466,107 @@ export async function saveStockPostIntent(input, { db } = {}) {
   });
 }
 
+async function saveSequencedStockCommand(input, { db } = {}) {
+  const storeId = requiredString(input?.context?.storeId, 'context_store_id').toLowerCase();
+  const deviceId = requiredString(input?.context?.deviceId, 'context_device_id').toLowerCase();
+  const actorId = requiredString(input?.context?.userId, 'context_user_id').toLowerCase();
+  const commandId = input.commandId || createSyncUuid();
+  const entityId = commandId;
+  const key = entityKey(storeId, 'stock_commands', entityId);
+  const counterKey = 'stock-sequence:' + storeId + ':' + deviceId;
+  const database = db || await openSyncDatabase();
+  const baseCommand = createSyncCommand({
+    commandId, storeId, deviceId, actorId, entityType: 'stock_commands',
+    entityId, operation: input.operation, baseRevision: input.baseRevision,
+    createdAt: input.createdAt, schemaVersion: input.schemaVersion ?? 1,
+    payload: input.payload
+  });
+
+  return new Promise((resolve, reject) => {
+    let tx;
+    try {
+      tx = database.transaction(['local_entities', 'sync_commands', 'device_settings'], 'readwrite');
+    } catch (error) { reject(error); return; }
+    const entities = tx.objectStore('local_entities');
+    const commands = tx.objectStore('sync_commands');
+    const settings = tx.objectStore('device_settings');
+    let result = null;
+    let settled = false;
+    const fail = error => {
+      if (settled) return;
+      settled = true;
+      try { tx.abort(); } catch {}
+      reject(error);
+    };
+    tx.oncomplete = () => {
+      if (settled) return;
+      settled = true;
+      resolve(Object.freeze(result));
+    };
+    tx.onabort = () => {
+      if (settled) return;
+      settled = true;
+      reject(tx.error || new Error('stock_command_sequence_transaction_aborted'));
+    };
+    tx.onerror = () => {
+      if (settled) return;
+      settled = true;
+      reject(tx.error || new Error('stock_command_sequence_transaction_failed'));
+    };
+
+    const existingRequest = commands.get(commandId);
+    existingRequest.onerror = () => fail(existingRequest.error || new Error('stock_command_existing_read_failed'));
+    existingRequest.onsuccess = () => {
+      const existing = existingRequest.result || null;
+      if (existing) {
+        if (commandIdentity(existing) !== commandIdentity(baseCommand)) {
+          fail(new Error('idempotency_key_payload_mismatch'));
+          return;
+        }
+        const entityRequest = entities.get(key);
+        entityRequest.onerror = () => fail(entityRequest.error || new Error('stock_command_entity_read_failed'));
+        entityRequest.onsuccess = () => {
+          result = { entity: entityRequest.result || null, command: existing, duplicate: true, sequence: existing.stockSequence || null };
+        };
+        return;
+      }
+
+      const counterRequest = settings.get(counterKey);
+      counterRequest.onerror = () => fail(counterRequest.error || new Error('stock_sequence_read_failed'));
+      counterRequest.onsuccess = () => {
+        try {
+          const previous = counterRequest.result?.value ?? 0;
+          if (!Number.isSafeInteger(previous) || previous < 0 || previous >= Number.MAX_SAFE_INTEGER) {
+            throw new RangeError('stock_sequence_counter_invalid');
+          }
+          const sequence = previous + 1;
+          const currentRequest = entities.get(key);
+          currentRequest.onerror = () => fail(currentRequest.error || new Error('local_save_entity_read_failed'));
+          currentRequest.onsuccess = () => {
+            try {
+              const plan = prepareLocalRecord({
+                ...input, commandId, entityId,
+                currentRecord: currentRequest.result || null,
+                inputCommand: baseCommand,
+                localMetadata: input.localMetadata
+              });
+              const queuedCommand = { ...plan.command, stockSequence: sequence, status: 'pending', attempts: 0 };
+              entities.put(plan.entity);
+              commands.add(queuedCommand);
+              settings.put({ key: counterKey, value: sequence, updatedAt: new Date().toISOString() });
+              result = { ...plan, command: queuedCommand, duplicate: false, sequence };
+            } catch (error) { fail(error); }
+          };
+        } catch (error) { fail(error); }
+      };
+    };
+  });
+}
+
 export async function saveLocalEntity(input, { db } = {}) {
+  if (input?.entityTable === 'stock_commands') {
+    return saveSequencedStockCommand(input, { db });
+  }
   const storeId = requiredString(input?.context?.storeId, 'context_store_id');
   const entityTable = requiredString(input?.entityTable, 'entity_table');
   const entityId = entityTable === 'stock_commands' ? (input.commandId || null) : requiredString(input?.entityId, 'entity_id');
