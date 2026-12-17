@@ -1308,7 +1308,8 @@
         const code=await core.scanBarcode({title:'اسکن بارکد کالا'});
         if(!code)return;
         if(targetId){const field=document.getElementById(targetId);if(field){field.value=code;field.dispatchEvent(new Event('input',{bubbles:true}));}return;}
-        const product=products.find(item=>String(item.barcode||'').trim()===String(code).trim());
+        const normalize=core.normalizeBarcode||((value)=>String(value||'').trim());
+        const product=products.find(item=>normalize(item.barcode)===normalize(code));
         if(!product)return toast('کالایی با این بارکد ثبت نشده است؛ ابتدا کالا را تعریف کنید.');
         if(cartKind==='sale')await addToSaleCart(product.id);
         else if(cartKind==='purchase')addToPurchaseCart(product.id);
@@ -1326,7 +1327,7 @@
         salePrice: Number(document.getElementById('p-sale').value) || 0,
         stock: Number(document.getElementById('p-stock').value) || 0,
         description: document.getElementById('p-description').value.trim(),
-        barcode: document.getElementById('p-barcode').value.trim() || null,
+        barcode: globalThis.HesabManCore?.normalizeBarcode(document.getElementById('p-barcode').value) || null,
         ...(existing?.cloudId ? { cloudId: existing.cloudId } : {})
       };
       if (id) {
