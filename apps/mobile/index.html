@@ -1611,8 +1611,6 @@
       if (!core?.prepareLegacyInvoice) return toast('هسته محاسباتی هنوز بارگذاری نشده؛ چند لحظه بعد دوباره تلاش کنید');
       const printTargetId=shouldPrint?document.getElementById('sale-print-device')?.value||'': '';
       if(shouldPrint&&!printTargetId)return toast('برای ارسال چاپ، لپ‌تاپ ویندوزی را انتخاب کنید.');
-      const printTargetId=shouldPrint?document.getElementById('sale-print-device')?.value||'': '';
-      if(shouldPrint&&!printTargetId)return toast('برای ارسال چاپ، لپ‌تاپ ویندوزی را انتخاب کنید.');
       const cartSnapshot = saleCart.map(item => ({...item}));
       for(const item of cartSnapshot){
         const product=products.find(p=>Number(p.id)===Number(item.productId));
