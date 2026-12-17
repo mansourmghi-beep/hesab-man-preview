@@ -7,7 +7,7 @@
  */
 
 export const SYNC_DB_NAME = 'HesabManDB';
-export const SYNC_DB_VERSION = 7;
+export const SYNC_DB_VERSION = 8;
 export const LEGACY_SYNC_DB_NAME = 'HesabManCoreStagingDB';
 export const LEGACY_SYNC_DB_VERSION = 4;
 
@@ -142,6 +142,12 @@ function ensureUnifiedStores(db) {
     reversals.createIndex('by_store', 'storeId', { unique: false });
     reversals.createIndex('by_payment', 'paymentId', { unique: false });
     reversals.createIndex('by_status', 'status', { unique: false });
+  }
+  if (!db.objectStoreNames.contains('print_job_outbox')) {
+    const printJobs = db.createObjectStore('print_job_outbox', { keyPath: 'jobId' });
+    printJobs.createIndex('by_store', 'storeId', { unique: false });
+    printJobs.createIndex('by_status', 'status', { unique: false });
+    printJobs.createIndex('by_created_at', 'createdAt', { unique: false });
   }
   if (!db.objectStoreNames.contains('device_settings')) db.createObjectStore('device_settings', { keyPath: 'key' });
   if (!db.objectStoreNames.contains('local_entities')) {
