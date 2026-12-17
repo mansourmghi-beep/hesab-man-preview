@@ -490,6 +490,64 @@ test('desktop backup screen downloads and restores a JSON file through its actua
   assert.equal(result.deviceId, targetIdentityBefore, 'desktop UI restore must preserve destination device identity');
   assert.deepEqual(result.ids, [99, 100], 'desktop UI restore must merge source and destination invoice records');
 });
+
+test('shared barcode scanner uses the rear camera, accepts a decoded barcode and releases the camera', async t => {
+  const { server, origin } = await startStaticServer();
+  const browser = await chromium.launch({ headless: true });
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  t.after(async () => {
+    await context.close();
+    await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  });
+  await page.goto(origin + '/apps/mobile/index.html');
+  await page.setContent('<!doctype html><html><body></body></html>');
+  await page.addScriptTag({ url: origin + '/apps/shared/vendor/html5-qrcode-2.3.9.min.js' });
+  const libraryAvailable = await page.evaluate(() => typeof globalThis.Html5Qrcode === 'function');
+  assert.equal(libraryAvailable, true, 'the vendored camera scanner must load locally');
+
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: async () => ({}) }
+    });
+    class MockHtml5Qrcode {
+      constructor(elementId, options) {
+        this.elementId = elementId;
+        this.options = options;
+        globalThis.__mockScannerOptions = options;
+      }
+      async start(camera, config, onSuccess) {
+        globalThis.__mockCamera = camera;
+        globalThis.__mockScanConfig = config;
+        globalThis.__mockOnBarcode = onSuccess;
+      }
+      async stop() { globalThis.__mockScannerStopped = true; }
+      async clear() { globalThis.__mockScannerCleared = true; }
+    }
+    globalThis.Html5Qrcode = MockHtml5Qrcode;
+    globalThis.Html5QrcodeSupportedFormats = {
+      EAN_13: 1, EAN_8: 2, UPC_A: 3, UPC_E: 4,
+      CODE_128: 5, CODE_39: 6, ITF: 7, CODABAR: 8
+    };
+  });
+  await page.evaluate(async () => {
+    const { scanBarcode } = await import('/apps/shared/barcode-scanner.js');
+    globalThis.__scanResultPromise = scanBarcode();
+  });
+  await page.waitForFunction(() => typeof globalThis.__mockOnBarcode === 'function');
+  const camera = await page.evaluate(() => globalThis.__mockCamera);
+  const scannerOptions = await page.evaluate(() => globalThis.__mockScannerOptions);
+  assert.deepEqual(camera, { facingMode: 'environment' });
+  assert.deepEqual(scannerOptions.formatsToSupport, [1,2,3,4,5,6,7,8]);
+  await page.evaluate(() => globalThis.__mockOnBarcode('6260001234567'));
+  const decoded = await page.evaluate(() => globalThis.__scanResultPromise);
+  assert.equal(decoded, '6260001234567');
+  assert.equal(await page.evaluate(() => globalThis.__mockScannerStopped), true);
+  assert.equal(await page.evaluate(() => globalThis.__mockScannerCleared), true);
+  assert.equal(await page.locator('[role="dialog"][aria-label="اسکن بارکد کالا"]').count(), 0);
+});
 test('offline invoice receipt, check transition and payment reversal persist in real browser IndexedDB', async t => {
   const { server, origin } = await startStaticServer();
   const browser = await chromium.launch({ headless: true });
