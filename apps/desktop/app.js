@@ -477,6 +477,18 @@ async function scanDesktopBarcodeForSearch() {
   } catch(error) { notice(error.message==='barcode_camera_requires_secure_context'?'برای استفاده از دوربین، برنامه باید از HTTPS باز شود.':'دسترسی دوربین ممکن نشد؛ مجوز دوربین را بررسی کنید.'); }
 }
 
+async function scanDesktopBarcodeForInvoice(kind) {
+  try {
+    const code=await core().scanBarcode({title:'اسکن بارکد و افزودن کالا به فاکتور'});
+    if(!code)return;
+    if(!desktopLiveProducts.length)desktopLiveProducts=await core().listProducts(context());
+    const product=desktopLiveProducts.find(function(item){return String(item.barcode||'').trim()===String(code).trim();});
+    if(!product)return notice('کالایی با این بارکد ثبت نشده است؛ ابتدا کالا را تعریف کنید.');
+    desktopLiveSelection=product;
+    await desktopAddProductToInvoice(kind);
+  } catch(error) { notice(error.message==='barcode_camera_requires_secure_context'?'برای استفاده از دوربین، برنامه باید از HTTPS باز شود.':'دسترسی دوربین یا افزودن کالا انجام نشد: '+error.message); }
+}
+
 async function saveDesktopLiveProduct(productId) {
   if (desktopLiveBusy) return;
   const name = document.getElementById('desktopLiveName').value.trim();
@@ -587,7 +599,7 @@ async function renderDesktopInvoicePage(kind) {
     desktopInvoiceSuppliers=purchase?await core().listSuppliers(context()):[];
     const supplierOptions=desktopInvoiceSuppliers.map(function(s){return '<option value="'+esc(s.id)+'">'+esc(s.name)+'</option>';}).join('');
     host.innerHTML=[
-      '<div class="desktop-toolbar"><span class="desktop-muted">'+(purchase?'ثبت خرید و افزایش موجودی':'ثبت فروش و کنترل موجودی')+'</span>'+(purchase?'<button class="btn" id="desktopPurchasePrivacy">'+(desktopPurchasePricesUnlocked?'قفل قیمت‌ها':'نمایش قیمت‌ها')+'</button>':'')+'<button class="btn" id="desktopInvoiceBack">بازگشت به انبار</button></div>',
+      '<div class="desktop-toolbar"><span class="desktop-muted">'+(purchase?'ثبت خرید و افزایش موجودی':'ثبت فروش و کنترل موجودی')+'</span>'+(purchase?'<button class="btn" id="desktopPurchasePrivacy">'+(desktopPurchasePricesUnlocked?'قفل قیمت‌ها':'نمایش قیمت‌ها')+'</button>':'')+((!purchase||desktopPurchasePricesUnlocked)?'<button class="btn" id="desktopInvoiceScanBarcode">اسکن بارکد و افزودن کالا</button>':'')+'<button class="btn" id="desktopInvoiceBack">بازگشت به انبار</button></div>',
       '<div class="desktop-invoice-grid">',
       '<section class="desktop-invoice-panel">',
       '<div class="desktop-form">',
@@ -621,6 +633,7 @@ async function renderDesktopInvoicePage(kind) {
     restoreDesktopInvoiceFormState(kind);
     bindDesktopInvoiceFormState(kind);
     document.getElementById('desktopInvoiceBack').onclick=function(){desktopSetPage('موجودی انبار');};
+    const scanInvoiceButton=document.getElementById('desktopInvoiceScanBarcode');if(scanInvoiceButton)scanInvoiceButton.onclick=function(){scanDesktopBarcodeForInvoice(kind);};
     const privacyButton=document.getElementById('desktopPurchasePrivacy');if(privacyButton)privacyButton.onclick=toggleDesktopPurchasePriceAccess;
     document.getElementById('desktopInvoicePaymentMode').onchange=function(){renderDesktopInvoicePaymentFields();updateDesktopInvoiceTotals(kind);};
     ['desktopInvoicePaid','desktopInvoiceCash','desktopInvoiceCheque','desktopInvoiceDue'].forEach(function(id){const el=document.getElementById(id);if(el)el.addEventListener('input',function(){updateDesktopInvoiceTotals(kind);});});
