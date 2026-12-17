@@ -374,6 +374,79 @@ test('mobile backup screen downloads and restores a JSON file through its actual
   assert.deepEqual(result.ids, [77, 88], 'UI restore must merge source and destination invoice records');
 });
 
+
+test('mobile product editor scans and persists the barcode in the local product record', async t => {
+  const { server, origin } = await startStaticServer();
+  const browser = await chromium.launch({ headless: true });
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const authStub = `globalThis.HesabManAuth = {
+    resumeSignedInUser: async () => ({
+      storeId: '${storeId}',
+      deviceId: 'f2b3c4d5-1111-4222-8333-123456789abc',
+      userId: 'a2b3c4d5-1111-4222-8333-123456789abc',
+      role: 'owner',
+      offline: true
+    })
+  };
+  document.dispatchEvent(new Event('hesabman:auth-ready'));`;
+  t.after(async () => {
+    await context.close();
+    await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true, value: { getUserMedia: async () => ({}) }
+    });
+  });
+  await page.route('**/apps/shared/supabase-auth-bridge.js', route =>
+    route.fulfill({ status: 200, contentType: 'text/javascript', body: authStub })
+  );
+  await page.goto(origin + '/apps/mobile/index.html');
+  await page.waitForFunction(() =>
+    globalThis.HesabManCore && globalThis.HesabManContext &&
+    document.getElementById('appShell') && !document.getElementById('appShell').hidden
+  );
+  await page.evaluate(() => {
+    class MockHtml5Qrcode {
+      constructor() {}
+      async start(camera, config, onSuccess) { globalThis.__mobileBarcodeSuccess = onSuccess; }
+      async stop() {}
+      async clear() {}
+    }
+    globalThis.Html5Qrcode = MockHtml5Qrcode;
+    globalThis.Html5QrcodeSupportedFormats = {
+      EAN_13: 1, EAN_8: 2, UPC_A: 3, UPC_E: 4,
+      CODE_128: 5, CODE_39: 6, ITF: 7, CODABAR: 8
+    };
+    showPage('products');
+    openProductModal();
+  });
+  await page.waitForSelector('#p-barcode');
+  await page.getByRole('button', { name: 'اسکن با دوربین' }).click();
+  await page.waitForFunction(() => typeof globalThis.__mobileBarcodeSuccess === 'function');
+  await page.evaluate(() => globalThis.__mobileBarcodeSuccess('6260009876543'));
+  await page.waitForFunction(() => document.getElementById('p-barcode')?.value === '6260009876543');
+  await page.locator('#p-name').fill('کالای آزمایشی بارکددار');
+  await page.locator('#p-sale').fill('125000');
+  await page.locator('#p-stock').fill('0');
+  await page.locator('#p-description').fill('barcode test');
+  await page.getByRole('button', { name: 'ذخیره' }).click();
+  await page.waitForFunction(async () => {
+    const { openSyncDatabase } = await import('/apps/shared/sync-queue.js');
+    const db = await openSyncDatabase();
+    const tx = db.transaction(['products'], 'readonly');
+    const rows = await new Promise((resolve, reject) => {
+      const request = tx.objectStore('products').getAll();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    return rows.some(row => row.name === 'کالای آزمایشی بارکددار' && row.barcode === '6260009876543');
+  });
+});
 test('desktop backup screen downloads and restores a JSON file through its actual controls', async t => {
   const { server, origin } = await startStaticServer();
   const browser = await chromium.launch({ headless: true });
