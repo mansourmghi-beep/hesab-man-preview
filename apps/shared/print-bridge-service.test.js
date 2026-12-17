@@ -22,6 +22,7 @@ test('validates and normalizes a stable offline print job envelope', () => {
 test('rejects invalid device relationships, paper sizes and non-JSON payloads', () => {
   assert.throws(() => validatePrintJobInput({ ...base, targetDeviceId: base.sourceDeviceId }), /print_source_and_target_must_differ/);
   assert.throws(() => validatePrintJobInput({ ...base, paperWidthMm: 76 }), /print_paper_width_invalid/);
+  assert.throws(() => validatePrintJobInput({ ...base, paperWidthMm: 210 }), /print_paper_width_invalid/);
   assert.throws(() => validatePrintJobInput({ ...base, payload: { total: Infinity } }), /print_payload_number_invalid/);
   const circular = {};
   circular.self = circular;
