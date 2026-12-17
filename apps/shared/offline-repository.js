@@ -5,6 +5,7 @@
  */
 import { openSyncDatabase, createSyncCommand, createSyncUuid, canonicalizePayload } from './sync-queue.js';
 import { prepareStockPostIntent } from './stock-post-intent.js';
+import { captureStockBasisFromSnapshot } from './stock-basis.js';
 
 export const SYNCABLE_COMMAND_TABLES = new Set(['product_categories', 'products', 'suppliers', 'staff', 'store_expenses', 'invoices', 'invoice_items', 'payment_commands', 'independent_payment_commands', 'stock_commands', 'staff_transaction_commands', 'staff_personal_expense_commands']);
 
@@ -463,6 +464,135 @@ export async function saveStockPostIntent(input, { db } = {}) {
         }
       };
     };
+  });
+}
+
+
+/**
+ * Atomically capture the stock basis and persist a local stock-post intent.
+ * This is a protocol-preparation API only: it is deliberately not wired into
+ * postInvoiceDraft until the guarded server inbox/RPC path is deployed.
+ */
+export async function captureAndSaveStockPostIntent(input, { db } = {}) {
+  const context = input?.context || {};
+  const storeId = requiredString(context.storeId, 'context_store_id').toLowerCase();
+  const deviceId = requiredString(context.deviceId, 'context_device_id').toLowerCase();
+  const actorId = requiredString(context.userId, 'context_user_id').toLowerCase();
+  const invoiceId = requiredString(input.invoiceId, 'invoice_id').toLowerCase();
+  const database = db || await openSyncDatabase();
+  const counterKey = 'stock-sequence:' + storeId + ':' + deviceId;
+
+  return new Promise((resolve, reject) => {
+    let tx;
+    try {
+      tx = database.transaction(['local_entities', 'sync_commands', 'device_settings'], 'readwrite');
+    } catch (error) { reject(error); return; }
+    const entities = tx.objectStore('local_entities');
+    const commands = tx.objectStore('sync_commands');
+    const settings = tx.objectStore('device_settings');
+    let entityRows = null, commandRows = null, counterRecord = undefined;
+    let result = null, settled = false;
+    const fail = error => {
+      if (settled) return;
+      settled = true;
+      try { tx.abort(); } catch {}
+      reject(error);
+    };
+    tx.oncomplete = () => {
+      if (settled) return;
+      settled = true;
+      resolve(Object.freeze(result));
+    };
+    tx.onabort = () => {
+      if (settled) return;
+      settled = true;
+      reject(tx.error || new Error('stock_basis_capture_transaction_aborted'));
+    };
+    tx.onerror = () => {
+      if (settled) return;
+      settled = true;
+      reject(tx.error || new Error('stock_basis_capture_transaction_failed'));
+    };
+
+    const entityRequest = entities.getAll();
+    const commandRequest = commands.getAll();
+    const counterRequest = settings.get(counterKey);
+    entityRequest.onerror = () => fail(entityRequest.error || new Error('stock_basis_entity_snapshot_failed'));
+    commandRequest.onerror = () => fail(commandRequest.error || new Error('stock_basis_command_snapshot_failed'));
+    counterRequest.onerror = () => fail(counterRequest.error || new Error('stock_basis_counter_snapshot_failed'));
+    const plan = () => {
+      if (!entityRows || !commandRows || counterRecord === undefined || settled) return;
+      try {
+        const invoiceKey = entityKey(storeId, 'invoices', invoiceId);
+        const invoiceRecord = entityRows.find(row => row.key === invoiceKey && !row.deleted);
+        if (!invoiceRecord) throw new Error('stock_basis_invoice_not_found');
+        if (invoiceRecord.payload?.status !== 'draft') throw new Error('stock_basis_invoice_not_draft');
+
+        const priorIntentId = invoiceRecord.localMetadata?.stockPostCommandId;
+        if (priorIntentId) {
+          const existing = commandRows.find(row => row.commandId === priorIntentId);
+          if (!existing || existing.entityType !== 'stock_post_intents' ||
+              existing.payload?.invoice_id !== invoiceId) {
+            throw new Error('stock_basis_existing_intent_missing_or_mismatched');
+          }
+          result = { command: existing, duplicate: true, sequence: existing.payload.device_sequence,
+            stockBasis: existing.payload.stock_basis, invoiceId };
+          return;
+        }
+        if (invoiceRecord.localMetadata?.locallyPosted) {
+          throw new Error('stock_basis_invoice_already_locally_posted_without_intent');
+        }
+
+        const invoiceItems = entityRows
+          .filter(row => row.storeId === storeId && row.entityTable === 'invoice_items' &&
+            !row.deleted && row.payload?.invoice_id === invoiceId)
+          .map(row => row.payload);
+        if (!invoiceItems.length) throw new Error('invoice_items_missing');
+
+        const previous = counterRecord?.value ?? 0;
+        if (!Number.isSafeInteger(previous) || previous < 0 || previous >= Number.MAX_SAFE_INTEGER) {
+          throw new RangeError('stock_sequence_counter_invalid');
+        }
+        const sequence = previous + 1;
+        const commandId = requiredString(input.commandId || createSyncUuid(), 'stock_post_command_id').toLowerCase();
+        if (commandRows.some(row => row.commandId === commandId)) {
+          throw new Error('stock_basis_command_id_already_used');
+        }
+        const stockBasis = captureStockBasisFromSnapshot({
+          storeId, deviceId, invoiceItems,
+          localEntities: entityRows,
+          syncCommands: commandRows,
+          nextSequence: sequence
+        });
+        const intent = prepareStockPostIntent({
+          context, invoiceId, commandId, sequence, stockBasis, createdAt: input.createdAt
+        });
+        const command = createSyncCommand({
+          commandId, storeId, deviceId, actorId,
+          entityType: intent.entityType, entityId: intent.entityId,
+          operation: 'insert', baseRevision: 0,
+          createdAt: intent.createdAt, schemaVersion: 1, payload: intent.payload
+        });
+        const queuedCommand = { ...command, status: 'pending', attempts: 0 };
+        const updatedInvoice = {
+          ...invoiceRecord,
+          localMetadata: {
+            ...(invoiceRecord.localMetadata || {}),
+            locallyPosted: true,
+            localPostedAt: intent.createdAt,
+            stockPostCommandId: commandId,
+            stockBasis
+          }
+        };
+        entities.put(updatedInvoice);
+        commands.add(queuedCommand);
+        settings.put({ key: counterKey, value: sequence, updatedAt: new Date().toISOString() });
+        result = { command: queuedCommand, duplicate: false, sequence, stockBasis, invoiceId };
+      } catch (error) { fail(error); }
+    };
+    entityRequest.onsuccess = () => { entityRows = entityRequest.result || []; plan(); };
+    commandRequest.onsuccess = () => { commandRows = commandRequest.result || []; plan(); };
+    counterRequest.onsuccess = () => { counterRecord = counterRequest.result || null; plan(); };
   });
 }
 
