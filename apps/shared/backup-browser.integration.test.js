@@ -86,7 +86,7 @@ async function inspect(page) {
   });
 }
 
-test('two isolated browser devices transfer a JSON backup and safely merge local rows', async t => {
+test('two isolated browser devices restore records without importing source cursor or source-bound outbox', async t => {
   const { server, origin } = await startStaticServer();
   const browser = await chromium.launch({ headless: true });
   const a = await setupDevice(browser, origin);
@@ -101,13 +101,6 @@ test('two isolated browser devices transfer a JSON backup and safely merge local
   const sourceBefore = await inspect(a.page);
   await seed(a.page, {
     invoices: [{ id: 'invoice-from-phone', total: 250000 }],
-    commands: [{
-      commandId: 'offline-payment-1', storeId, deviceId: sourceBefore.deviceId,
-      actorId: 'test-user', entityType: 'products', entityId: 'product-from-phone',
-      operation: 'insert', baseRevision: 0, createdAt: '2026-12-17T00:00:00.000Z',
-      schemaVersion: 1, payload: { id: 'product-from-phone', store_id: storeId },
-      status: 'pending', attempts: 0, invoiceId: 'invoice-from-phone'
-    }],
     transitions: [{
       commandId: 'check-transition-1', storeId, deviceId: sourceBefore.deviceId,
       actorId: 'test-user', checkId: 'check-1', newStatus: 'cleared',
@@ -151,21 +144,66 @@ test('two isolated browser devices transfer a JSON backup and safely merge local
   assert.deepEqual(after.invoices.map(row => row.id).sort(), [
     'invoice-already-on-laptop', 'invoice-from-phone'
   ]);
-  assert.equal(after.commands.length, 1, 'unsynced payment command must travel in backup');
-  assert.equal(after.commands[0].commandId, 'offline-payment-1');
-  assert.equal(after.commands[0].deviceId, before.deviceId, 'imported outbox command must be deliverable by target device');
-  assert.equal(after.commands[0].originDeviceId, sourceDeviceId, 'original command device must remain auditable');
-  assert.equal(after.transitions[0].deviceId, before.deviceId, 'check transition must be deliverable from target device');
+  assert.equal(after.commands.length, 0, 'main sync outbox must not be copied across devices');
+  assert.equal(after.transitions[0].deviceId, before.deviceId, 'idempotent check transition can replay on target');
   assert.equal(after.transitions[0].originDeviceId, sourceDeviceId);
-  assert.equal(after.transitions[0].status, 'pending', 'interrupted check transition must retry safely');
-  assert.equal(after.reversals[0].deviceId, before.deviceId, 'payment reversal must be deliverable from target device');
+  assert.equal(after.transitions[0].status, 'pending', 'interrupted check transition must retry idempotently');
+  assert.equal(after.reversals[0].deviceId, before.deviceId, 'idempotent reversal can replay on target');
   assert.equal(after.reversals[0].originDeviceId, sourceDeviceId);
-  assert.equal(after.reversals[0].status, 'pending', 'interrupted reversal must retry safely');
-  assert.equal(after.cursors.find(row => row.storeId === storeId).cursor, 15, 'cursor must advance, not roll back');
-  assert.equal(restored.added, 4);
-  assert.equal(restored.cursorUpdates, 1);
+  assert.equal(after.reversals[0].status, 'pending', 'interrupted reversal must retry idempotently');
+  assert.equal(after.cursors.find(row => row.storeId === storeId).cursor, 10, 'source cursor must not skip target changes');
+  assert.equal(restored.added, 3);
+  assert.equal(restored.cursorUpdates, 0);
+  assert.equal(restored.skippedDeviceLocalState, 1);
 });
 
+
+test('cross-device restore blocks a pending main sync command before writing any records', async t => {
+  const { server, origin } = await startStaticServer();
+  const browser = await chromium.launch({ headless: true });
+  const a = await setupDevice(browser, origin);
+  const b = await setupDevice(browser, origin);
+  t.after(async () => {
+    await a.context.close();
+    await b.context.close();
+    await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  });
+
+  const source = await inspect(a.page);
+  await seed(a.page, {
+    invoices: [{ id: 'must-not-be-partially-restored', total: 100 }],
+    commands: [{
+      commandId: 'pending-main-sync', storeId, deviceId: source.deviceId,
+      actorId: 'test-user', entityType: 'products', entityId: 'product-1',
+      operation: 'insert', baseRevision: 0, createdAt: '2026-12-17T00:00:00.000Z',
+      schemaVersion: 1, payload: { id: 'product-1', store_id: storeId },
+      status: 'pending', attempts: 0
+    }]
+  });
+  const backupText = await a.page.evaluate(async storeId => {
+    const { createLocalBackup } = await import('/apps/shared/backup-service.js');
+    const { openSyncDatabase } = await import('/apps/shared/sync-queue.js');
+    const db = await openSyncDatabase();
+    const value = await createLocalBackup({ context: { storeId }, db });
+    db.close();
+    return value;
+  }, storeId);
+  const result = await b.page.evaluate(async ({ backupText, storeId }) => {
+    const { restoreLocalBackup } = await import('/apps/shared/backup-service.js');
+    const { openSyncDatabase } = await import('/apps/shared/sync-queue.js');
+    const db = await openSyncDatabase();
+    let code = null;
+    try { await restoreLocalBackup(backupText, { context: { storeId }, db }); }
+    catch (error) { code = error.code; }
+    db.close();
+    return code;
+  }, { backupText, storeId });
+  const after = await inspect(b.page);
+  assert.equal(result, 'backup_pending_sync_commands_require_source_device');
+  assert.equal(after.invoices.length, 0, 'restore must abort before any partial writes');
+  assert.equal(after.commands.length, 0);
+});
 test('a same-key conflict aborts the complete browser restore without partial writes', async t => {
   const { server, origin } = await startStaticServer();
   const browser = await chromium.launch({ headless: true });
