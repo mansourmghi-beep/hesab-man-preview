@@ -252,6 +252,119 @@ test('a same-key conflict aborts the complete browser restore without partial wr
 });
 
 
+
+test('mobile backup screen downloads and restores a JSON file through its actual controls', async t => {
+  const { server, origin } = await startStaticServer();
+  const browser = await chromium.launch({ headless: true });
+  const authStub = `globalThis.HesabManAuth = {
+    resumeSignedInUser: async () => ({
+      storeId: '${storeId}',
+      deviceId: 'b2b3c4d5-1111-4222-8333-123456789abc',
+      userId: 'c2b3c4d5-1111-4222-8333-123456789abc',
+      role: 'owner',
+      offline: true
+    })
+  };
+  document.dispatchEvent(new Event('hesabman:auth-ready'));`;
+  async function openMobile() {
+    const context = await browser.newContext({ acceptDownloads: true });
+    const page = await context.newPage();
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
+    });
+    await page.route('**/apps/shared/supabase-auth-bridge.js', route =>
+      route.fulfill({ status: 200, contentType: 'text/javascript', body: authStub })
+    );
+    await page.goto(origin + '/apps/mobile/index.html');
+    await page.waitForFunction(() =>
+      globalThis.HesabManCore && globalThis.HesabManContext &&
+      document.getElementById('appShell') && !document.getElementById('appShell').hidden
+    );
+    await page.evaluate(() => showPage('backup'));
+    return { context, page };
+  }
+  const source = await openMobile();
+  const target = await openMobile();
+  t.after(async () => {
+    await source.context.close();
+    await target.context.close();
+    await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  });
+
+  await source.page.evaluate(async () => {
+    const { openSyncDatabase } = await import('/apps/shared/sync-queue.js');
+    const db = await openSyncDatabase();
+    const tx = db.transaction(['invoices'], 'readwrite');
+    tx.objectStore('invoices').put({
+      id: 77, type: 'sale', total: 250000, paidAmount: 0,
+      date: 1797500000000, items: [], note: 'backup-ui-test'
+    });
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('seed_aborted'));
+    });
+    db.close();
+  });
+
+  const download = await source.page.waitForEvent('download', () =>
+    source.page.getByRole('button', { name: 'دانلود بک‌آپ' }).click()
+  );
+  const downloadPath = await download.path();
+  const backupText = fs.readFileSync(downloadPath, 'utf8');
+  assert.equal(JSON.parse(backupText).format, 'hesab-man-offline-backup');
+
+  const targetIdentityBefore = await target.page.evaluate(async () => {
+    const { openSyncDatabase, getOrCreateDeviceIdentity } = await import('/apps/shared/sync-queue.js');
+    const db = await openSyncDatabase();
+    const identity = await getOrCreateDeviceIdentity({ db });
+    db.close();
+    return identity.deviceId;
+  });
+  await target.page.evaluate(async () => {
+    const { openSyncDatabase } = await import('/apps/shared/sync-queue.js');
+    const db = await openSyncDatabase();
+    const tx = db.transaction(['invoices'], 'readwrite');
+    tx.objectStore('invoices').put({
+      id: 88, type: 'purchase', total: 90000, paidAmount: 0,
+      date: 1797500000000, items: [], note: 'target-existing'
+    });
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('seed_aborted'));
+    });
+    db.close();
+  });
+  await target.page.locator('#backupFile').setInputFiles({
+    name: 'hesab-man-backup.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(backupText, 'utf8')
+  });
+  await target.page.waitForFunction(() =>
+    document.getElementById('backupRestorePreview')?.textContent.includes('بازیابی انجام شد')
+  );
+  const result = await target.page.evaluate(async () => {
+    const { openSyncDatabase, getOrCreateDeviceIdentity } = await import('/apps/shared/sync-queue.js');
+    const db = await openSyncDatabase();
+    const identity = await getOrCreateDeviceIdentity({ db });
+    const tx = db.transaction(['invoices'], 'readonly');
+    const rows = await new Promise((resolve, reject) => {
+      const request = tx.objectStore('invoices').getAll();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+    return { deviceId: identity.deviceId, ids: rows.map(row => row.id).sort() };
+  });
+  assert.equal(result.deviceId, targetIdentityBefore, 'UI restore must preserve destination device identity');
+  assert.deepEqual(result.ids, [77, 88], 'UI restore must merge source and destination invoice records');
+});
 test('offline invoice receipt, check transition and payment reversal persist in real browser IndexedDB', async t => {
   const { server, origin } = await startStaticServer();
   const browser = await chromium.launch({ headless: true });
