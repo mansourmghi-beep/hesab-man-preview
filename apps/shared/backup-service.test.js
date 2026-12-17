@@ -127,30 +127,33 @@ test('imports the previous mobile JSON backup shape through a safe merge envelop
 });
 
 
-test('rebinds imported pending outbox commands to the receiving device while retaining origin', () => {
-  const command = {
-    commandId: 'cmd-from-phone',
-    storeId,
-    deviceId: deviceA,
-    actorId: 'user-a',
-    entityType: 'products',
-    entityId: 'product-a',
-    operation: 'insert',
-    baseRevision: 0,
-    createdAt: '2026-12-17T00:00:00.000Z',
-    schemaVersion: 1,
-    payload: { id: 'product-a', store_id: storeId },
-    status: 'sending',
-    attempts: 1
+test('rebinds imported device-bound command queues to the receiving device while retaining origin', () => {
+  const base = {
+    storeId, deviceId: deviceA, actorId: 'user-a',
+    createdAt: '2026-12-17T00:00:00.000Z', status: 'sending', attempts: 1
   };
-  const value = backup({
-    sync_commands: { keyPath: 'commandId', records: [command] }
-  });
-  const plan = buildBackupMergePlan(value, {
-    sync_commands: { keyPath: 'commandId', records: [] }
-  }, { targetDeviceId: deviceB });
-  assert.equal(plan.additions, 1);
-  assert.equal(plan.writes[0].record.deviceId, deviceB);
-  assert.equal(plan.writes[0].record.originDeviceId, deviceA);
-  assert.equal(plan.writes[0].record.status, 'pending');
+  const stores = {
+    sync_commands: { keyPath: 'commandId', records: [{
+      ...base, commandId: 'sync-cmd', entityType: 'products', entityId: 'product-a',
+      operation: 'insert', baseRevision: 0, schemaVersion: 1,
+      payload: { id: 'product-a', store_id: storeId }
+    }] },
+    check_transition_commands: { keyPath: 'commandId', records: [{
+      ...base, commandId: 'check-cmd', checkId: 'check-a', newStatus: 'cleared'
+    }] },
+    payment_reversal_commands: { keyPath: 'commandId', records: [{
+      ...base, commandId: 'reversal-cmd', paymentId: 'payment-a', reason: 'test'
+    }] }
+  };
+  const value = backup(stores);
+  const target = Object.fromEntries(Object.entries(stores).map(([name, source]) => [
+    name, { keyPath: source.keyPath, records: [] }
+  ]));
+  const plan = buildBackupMergePlan(value, target, { targetDeviceId: deviceB });
+  assert.equal(plan.additions, 3);
+  for (const write of plan.writes) {
+    assert.equal(write.record.deviceId, deviceB, write.storeName + ' must sync as target device');
+    assert.equal(write.record.originDeviceId, deviceA, write.storeName + ' must retain origin');
+    assert.equal(write.record.status, 'pending', write.storeName + ' must safely retry after interrupted send');
+  }
 });
