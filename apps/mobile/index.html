@@ -1435,6 +1435,81 @@
       document.getElementById('saleCartTotal').textContent = formatMoney(saleCart.reduce((s, c) => s + c.qty * c.price, 0));
     }
 
+    async function loadMobilePrintDevices(selectId) {
+      const select=document.getElementById(selectId);
+      const context=globalThis.HesabManContext;
+      const core=globalThis.HesabManCore;
+      if(!select||!context?.storeId)return;
+      const key='hesab-man-print-target-'+context.storeId;
+      const saved=localStorage.getItem(key)||'';
+      let devices=[];
+      if(navigator.onLine&&core?.listWindowsPrintDevices){
+        try{
+          const supabase=await core.getSupabaseClient();
+          devices=await core.listWindowsPrintDevices(supabase,context.storeId);
+        }catch(error){console.warn('Windows print device discovery deferred:',error);}
+      }
+      select.innerHTML='<option value="">انتخاب لپ‌تاپ ویندوزی</option>'+
+        devices.map(device=>'<option value="'+escapeCategoryHtml(device.id)+'">'+escapeCategoryHtml(device.device_label||'ویندوز')+' · '+escapeCategoryHtml(device.id.slice(0,8))+'</option>').join('');
+      if(saved&&!devices.some(device=>device.id===saved)){
+        select.insertAdjacentHTML('beforeend','<option value="'+escapeCategoryHtml(saved)+'">لپ‌تاپ ذخیره‌شده · '+escapeCategoryHtml(saved.slice(0,8))+'</option>');
+      }
+      if(saved)select.value=saved;
+      select.onchange=()=>{if(select.value)localStorage.setItem(key,select.value);};
+      if(!devices.length&&!saved){
+        select.innerHTML='<option value="">ابتدا لپ‌تاپ ویندوزی را آنلاین وارد حساب کنید</option>';
+      }
+    }
+
+    async function queueMobileInvoicePrint(inv,calculation,targetDeviceId,paperWidthMm) {
+      const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
+      if(!core||!context?.deviceId||!inv.cloudId)throw new Error('برای ارسال چاپ، فاکتور باید شناسه دفتر مشترک داشته باشد.');
+      const documents=await getAll('paymentDocuments');
+      const paymentStatus=core.calculateLegacyPaymentStatus({invoice:inv,paymentDocuments:documents});
+      let invoiceNumber=inv.invoiceNumber||'';
+      if(navigator.onLine){
+        try{
+          const supabase=await core.getSupabaseClient();
+          const {data}=await supabase.from('invoices').select('internal_number,external_number').eq('id',inv.cloudId).maybeSingle();
+          invoiceNumber=data?.internal_number||data?.external_number||invoiceNumber;
+        }catch(error){console.warn('Canonical invoice number lookup deferred:',error);}
+      }
+      const meta={
+        invoiceNumber:invoiceNumber||String(inv.cloudId),
+        date:jalaliParts(inv.date),
+        counterpartyName:inv.partyName||'',
+        paymentStatus:{
+          clearedAmount:paymentStatus.clearedAmount,
+          pendingChequeAmount:paymentStatus.pendingChequeAmount,
+          remainingToSettle:paymentStatus.remainingToSettle
+        },
+        notes:inv.note||'',
+        ...(inv.type==='purchase'?{supplier:{name:inv.partyName||''}}:{})
+      };
+      await core.createLocalPrintJob({
+        storeId:context.storeId,
+        invoiceId:inv.cloudId,
+        sourceDeviceId:context.deviceId,
+        targetDeviceId,
+        paperWidthMm:Number(paperWidthMm||58),
+        payload:{kind:inv.type,calculation,meta}
+      });
+      if(navigator.onLine)await flushMobilePrintOutbox();
+      return true;
+    }
+
+    async function flushMobilePrintOutbox() {
+      const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
+      if(!navigator.onLine||!core||!context)return [];
+      try{
+        const supabase=await core.getSupabaseClient();
+        return await core.flushLocalPrintJobs({supabase,context});
+      }catch(error){
+        console.warn('Mobile print jobs remain safely queued:',error);
+        return [];
+      }
+    }
+
     function openSaleCheckout() {
       if (!saleCart.length) return;
       let itemsHtml = saleCart.map((c, i) => `
@@ -1473,12 +1548,16 @@
         </div>
         <div id="sale-pay-details"></div>
         <div class="form-row"><label>توضیحات (اختیاری)</label><input id="sale-note" placeholder="..." /></div>
+        <div class="form-row"><label>ارسال چاپ به لپ‌تاپ ویندوزی</label><select id="sale-print-device"><option value="">فقط ثبت فاکتور</option></select></div>
+        <div class="form-row"><label>اندازه رسید</label><select id="sale-print-width"><option value="58">۵۸ میلی‌متر</option><option value="80">۸۰ میلی‌متر</option></select></div>
         <div class="flex">
-          <button class="btn btn-primary flex-1" onclick="saveSaleInvoice()">ثبت نهایی</button>
+          <button class="btn btn-primary flex-1" onclick="saveSaleInvoice(false)">ثبت فاکتور</button>
+          <button class="btn btn-outline flex-1" onclick="saveSaleInvoice(true)">ثبت و ارسال برای چاپ</button>
           <button class="btn btn-outline" onclick="closeModal()">انصراف</button>
         </div>
       `);
       toggleSalePayDetails();
+      void loadMobilePrintDevices('sale-print-device');
     }
 
     let salePaidManual = false;
@@ -1516,10 +1595,14 @@
       else closeModal();
     }
 
-    async function saveSaleInvoice() {
+    async function saveSaleInvoice(shouldPrint=false) {
       const requestedDiscount = Number(document.getElementById('sale-discount')?.value || 0);
       const core = globalThis.HesabManCore;
       if (!core?.prepareLegacyInvoice) return toast('هسته محاسباتی هنوز بارگذاری نشده؛ چند لحظه بعد دوباره تلاش کنید');
+      const printTargetId=shouldPrint?document.getElementById('purchase-print-device')?.value||'': '';
+      if(shouldPrint&&!printTargetId)return toast('برای ارسال چاپ، لپ‌تاپ ویندوزی را انتخاب کنید.');
+      const printTargetId=shouldPrint?document.getElementById('sale-print-device')?.value||'': '';
+      if(shouldPrint&&!printTargetId)return toast('برای ارسال چاپ، لپ‌تاپ ویندوزی را انتخاب کنید.');
       const cartSnapshot = saleCart.map(item => ({...item}));
       for(const item of cartSnapshot){
         const product=products.find(p=>Number(p.id)===Number(item.productId));
@@ -1585,12 +1668,14 @@
       inv.id = await add('invoices', inv);
       await addInvoicePaymentDocs(inv,'sale');
       const cloudResult = await syncLegacyInvoiceToCloud(inv,cartSnapshot,requestedDiscount);
+      let printMessage='';
+      if(shouldPrint){try{await queueMobileInvoicePrint(inv,calculation,printTargetId,document.getElementById('sale-print-width')?.value);printMessage=' درخواست چاپ در صف لپ‌تاپ قرار گرفت یا برای ارسال بعدی ذخیره شد.';}catch(error){console.warn('Sale print request remains local:',error);printMessage=' فاکتور ذخیره شد، اما درخواست چاپ ثبت نشد: '+error.message;}}
       saleCart = [];
       await loadAll();
       closeModal();
       updateSaleCartBar();
       renderSaleProducts();
-      toast(cloudResult.message||'فاکتور فروش ثبت شد');
+      toast((cloudResult.message||'فاکتور فروش ثبت شد')+printMessage);
       showPage('dashboard');
     }
 
@@ -1677,12 +1762,16 @@
         </div>
         <div id="purchase-pay-details"></div>
         <div class="form-row"><label>توضیحات</label><input id="purchase-note" /></div>
+        <div class="form-row"><label>ارسال چاپ به لپ‌تاپ ویندوزی</label><select id="purchase-print-device"><option value="">فقط ثبت فاکتور</option></select></div>
+        <div class="form-row"><label>اندازه رسید</label><select id="purchase-print-width"><option value="58">۵۸ میلی‌متر</option><option value="80">۸۰ میلی‌متر</option></select></div>
         <div class="flex">
-          <button class="btn btn-primary flex-1" onclick="savePurchaseInvoice()">ثبت نهایی</button>
+          <button class="btn btn-primary flex-1" onclick="savePurchaseInvoice(false)">ثبت فاکتور</button>
+          <button class="btn btn-outline flex-1" onclick="savePurchaseInvoice(true)">ثبت و ارسال برای چاپ</button>
           <button class="btn btn-outline" onclick="closeModal()">انصراف</button>
         </div>
       `);
       togglePurchasePayDetails();
+      void loadMobilePrintDevices('purchase-print-device');
     }
 
     function updatePurchaseDiscountTotal() {
@@ -1831,7 +1920,7 @@
       else { inv.paidAmount=0; await put('invoices',inv); }
     }
 
-    async function savePurchaseInvoice() {
+    async function savePurchaseInvoice(shouldPrint=false) {
       const partyId = document.getElementById('purchase-party')?.value;
       const requestedDiscount = Number(document.getElementById('purchase-discount')?.value || 0);
       const core = globalThis.HesabManCore;
@@ -1895,12 +1984,14 @@
       inv.id = await add('invoices', inv);
       await addInvoicePaymentDocs(inv,'purchase');
       const cloudResult = await syncLegacyInvoiceToCloud(inv,cartSnapshot,requestedDiscount);
+      let printMessage='';
+      if(shouldPrint){try{await queueMobileInvoicePrint(inv,calculation,printTargetId,document.getElementById('purchase-print-width')?.value);printMessage=' درخواست چاپ در صف لپ‌تاپ قرار گرفت یا برای ارسال بعدی ذخیره شد.';}catch(error){console.warn('Purchase print request remains local:',error);printMessage=' فاکتور ذخیره شد، اما درخواست چاپ ثبت نشد: '+error.message;}}
       purchaseCart = [];
       await loadAll();
       closeModal();
       updatePurchaseCartBar();
       renderPurchaseProducts();
-      toast(cloudResult.message||'فاکتور خرید ثبت شد');
+      toast((cloudResult.message||'فاکتور خرید ثبت شد')+printMessage);
       showPage('dashboard');
     }
 
@@ -3461,6 +3552,7 @@
           await syncInvoicesFromCloud();
           await syncPendingInvoicesToCloud();
           await syncInvoicesFromCloud();
+          await flushMobilePrintOutbox();
         });
         window.addEventListener('online', async () => {
           const completed = await syncProductsFromCloud();
@@ -3468,6 +3560,7 @@
           await syncInvoicesFromCloud();
           await syncPendingInvoicesToCloud();
           await syncInvoicesFromCloud();
+          await flushMobilePrintOutbox();
         });
       } catch (error) {
         hesabManStarted = false;
