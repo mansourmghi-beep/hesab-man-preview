@@ -705,16 +705,18 @@ export async function saveLocalEntityBatch(inputs, { db } = {}) {
   return new Promise((resolve, reject) => {
     let tx;
     try {
-      tx = database.transaction(['local_entities', 'sync_commands'], 'readwrite');
+      tx = database.transaction(['local_entities', 'sync_commands', 'device_settings'], 'readwrite');
     } catch (error) {
       reject(error);
       return;
     }
     const entities = tx.objectStore('local_entities');
     const commands = tx.objectStore('sync_commands');
+    const settings = tx.objectStore('device_settings');
     let settled = false;
     let entityRows = null;
     let commandRows = null;
+    let settingRows = null;
     let results = null;
 
     const fail = error => {
@@ -741,14 +743,18 @@ export async function saveLocalEntityBatch(inputs, { db } = {}) {
 
     const entityRequest = entities.getAll();
     const commandRequest = commands.getAll();
+    const settingRequest = settings.getAll();
     entityRequest.onerror = () => fail(entityRequest.error || new Error('local_batch_entity_read_failed'));
     commandRequest.onerror = () => fail(commandRequest.error || new Error('local_batch_command_read_failed'));
+    settingRequest.onerror = () => fail(settingRequest.error || new Error('local_batch_settings_read_failed'));
 
     const planBatch = () => {
-      if (!entityRows || !commandRows || settled) return;
+      if (!entityRows || !commandRows || !settingRows || settled) return;
       try {
         const entityMap = new Map(entityRows.map(record => [record.key, record]));
         const commandMap = new Map(commandRows.map(record => [record.commandId, record]));
+        const settingMap = new Map(settingRows.map(record => [record.key, record]));
+        const sequenceValues = new Map();
         const newPlans = [];
         results = [];
 
@@ -776,7 +782,19 @@ export async function saveLocalEntityBatch(inputs, { db } = {}) {
             inputCommand: item.command,
             localMetadata: item.input.localMetadata
           });
-          const queuedCommand = { ...plan.command, status: 'pending', attempts: 0 };
+          let stockSequence = null;
+          if (item.entityTable === 'stock_commands') {
+            const sequenceKey = 'stock-sequence:' + item.storeId.toLowerCase() + ':' + String(item.input.context.deviceId).toLowerCase();
+            const previous = sequenceValues.has(sequenceKey)
+              ? sequenceValues.get(sequenceKey)
+              : (settingMap.get(sequenceKey)?.value ?? 0);
+            if (!Number.isSafeInteger(previous) || previous < 0 || previous >= Number.MAX_SAFE_INTEGER) {
+              throw new RangeError('stock_sequence_counter_invalid');
+            }
+            stockSequence = previous + 1;
+            sequenceValues.set(sequenceKey, stockSequence);
+          }
+          const queuedCommand = { ...plan.command, ...(stockSequence === null ? {} : { stockSequence }), status: 'pending', attempts: 0 };
           entityMap.set(item.key, plan.entity);
           commandMap.set(item.commandId, queuedCommand);
           newPlans.push({ ...plan, queuedCommand });
@@ -787,6 +805,9 @@ export async function saveLocalEntityBatch(inputs, { db } = {}) {
           entities.put(plan.entity);
           commands.add(plan.queuedCommand);
         }
+        for (const [key, value] of sequenceValues) {
+          settings.put({ key, value, updatedAt: new Date().toISOString() });
+        }
       } catch (error) {
         fail(error);
       }
@@ -794,6 +815,7 @@ export async function saveLocalEntityBatch(inputs, { db } = {}) {
 
     entityRequest.onsuccess = () => { entityRows = entityRequest.result || []; planBatch(); };
     commandRequest.onsuccess = () => { commandRows = commandRequest.result || []; planBatch(); };
+    settingRequest.onsuccess = () => { settingRows = settingRequest.result || []; planBatch(); };
   });
 }
 
