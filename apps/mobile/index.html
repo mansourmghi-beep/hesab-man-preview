@@ -721,7 +721,7 @@
   <div class="page" id="page-backup">
     <div class="card">
       <div class="section-title" style="margin-top:0">پشتیبان‌گیری</div>
-      <p class="text-muted mb-2">تمام اطلاعات این دستگاه، سوابق مالی و عملیات همگام‌نشده در یک فایل JSON ذخیره می‌شود؛ بدون نیاز به اینترنت.</p>
+      <p class="text-muted mb-2">تمام اطلاعات این دستگاه، سوابق مالی و عملیات همگام‌نشده در یک فایل JSON ذخیره می‌شود؛ بدون نیاز به اینترنت. برای انتقال صف اصلی همگام‌سازی به دستگاه دیگر، ابتدا همین دستگاه را آنلاین و کاملاً همگام کنید و سپس فایل تازه بگیرید.</p>
       <button class="btn btn-primary btn-block" onclick="exportBackup()">دانلود بک‌آپ</button>
     </div>
     <div class="card">
@@ -3212,7 +3212,7 @@
           toast('تعارض در اطلاعات؛ فایل اعمال نشد');
           return;
         }
-        previewNode.textContent='آماده افزودن '+plan.additions+' رکورد؛ '+plan.identical+' رکورد یکسان. اطلاعات فعلی حفظ می‌شود.';
+        previewNode.textContent='آماده افزودن '+plan.additions+' رکورد؛ '+plan.identical+' رکورد یکسان. cursor اختصاصی مبدأ که منتقل نمی‌شود: '+plan.skippedDeviceLocalState+'. اطلاعات فعلی حفظ می‌شود.';
         if(!confirm('فایل معتبر است. اطلاعات جدید به‌صورت امن اضافه شود؟ هیچ داده فعلی حذف یا جایگزین نمی‌شود.'))return;
         const result=await core.restoreLocalBackup(text,{context});
         await syncProductsFromCloud({skipNetworkSync:true});
@@ -3225,7 +3225,7 @@
       } catch(err) {
         console.error('Backup restore failed:',err);
         previewNode.textContent='بازیابی انجام نشد؛ اطلاعات فعلی حفظ شدند.';
-        toast('خطا در بازیابی: '+(err.code||err.message||'فایل نامعتبر'));
+        toast(err.code==='backup_pending_sync_commands_require_source_device'?'برای انتقال امن، ابتدا دستگاه مبدأ را آنلاین و کامل همگام کنید و سپس پشتیبان تازه بگیرید.':'خطا در بازیابی: '+(err.code||err.message||'فایل نامعتبر'));
       } finally {
         e.target.value='';
       }
