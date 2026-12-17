@@ -24,7 +24,8 @@ export function renderInvoiceReceipt({
   if (!calculation || !Array.isArray(calculation.lines)) {
     throw new TypeError('receipt_calculation_required');
   }
-  const purchase = kind === 'purchase';
+  const purchase = kind === 'purchase' || kind === 'purchase_return';
+  const isReturn = kind === 'sale_return' || kind === 'purchase_return';
   const title = kind === 'sale' ? 'فاکتور فروش'
     : kind === 'purchase' ? 'فاکتور خرید'
     : kind === 'sale_return' ? 'برگشت از فروش'
@@ -95,9 +96,9 @@ export function renderInvoiceReceipt({
     '<div class="pair total"><span>مبلغ نهایی</span><b>', formatToman(total), ' تومان</b></div>',
     '<div class="rule"></div>',
     paymentDetails,
-    '<div class="pair"><span>پرداخت قطعی</span><b>', formatToman(cleared), '</b></div>',
+    '<div class="pair"><span>', isReturn ? 'مبلغ برگشت' : 'پرداخت قطعی', '</span><b>', formatToman(cleared), '</b></div>',
     '<div class="pair"><span>چک در انتظار وصول</span><b>', formatToman(pendingCheque), '</b></div>',
-    '<div class="pair total"><span>مانده تا تسویه</span><b>', formatToman(remaining), '</b></div>',
+    '<div class="pair total"><span>', isReturn ? 'مانده برگشت' : 'مانده تا تسویه', '</span><b>', formatToman(remaining), '</b></div>',
     meta.notes ? '<div class="rule"></div><p>توضیحات: ' + escapeHtml(meta.notes) + '</p>' : '',
     '<div class="rule"></div>',
     '<div class="footer">ممنون از خرید شما<br>مهر و امضا</div>',
