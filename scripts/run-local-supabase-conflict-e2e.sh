@@ -18,7 +18,7 @@ docker run --rm --network host -v "$SCHEMA_DUMP:/tmp/schema.dump:ro" "$PG_TOOLS_
 test -s "${RUNNER_TEMP:-/tmp}/hesab-man-schema-archive.list"
 
 # Create only the local test roles. No SQL below this point connects to Supabase.
-docker run --rm --network host "$PG_TOOLS_IMAGE" psql "$LOCAL_DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+docker run -i --rm --network host "$PG_TOOLS_IMAGE" psql "$LOCAL_DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
 DO $roles$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon NOLOGIN; END IF;
@@ -37,7 +37,7 @@ docker run --rm --network host "$PG_TOOLS_IMAGE" psql "$LOCAL_DATABASE_URL" -v O
 docker run --rm --network host -v "$SCHEMA_DUMP:/tmp/schema.dump:ro" "$PG_TOOLS_IMAGE" \
   pg_restore --section=pre-data --no-owner --no-acl --dbname="$LOCAL_DATABASE_URL" /tmp/schema.dump
 
-docker run --rm --network host "$PG_TOOLS_IMAGE" psql "$LOCAL_DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+docker run -i --rm --network host "$PG_TOOLS_IMAGE" psql "$LOCAL_DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
 CREATE SCHEMA IF NOT EXISTS auth;
 CREATE TABLE IF NOT EXISTS auth.users (id uuid PRIMARY KEY);
 
