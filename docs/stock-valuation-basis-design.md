@@ -157,3 +157,23 @@ This confirms the new protocol needs coordinated edits to the client allowlist, 
 Focused repository tests cover first allocation, next allocation, retry idempotency, and payload mismatch. The current fake IndexedDB harness verifies transaction-level behavior in a single execution context; true concurrent-tab serialization still requires a browser IndexedDB test.
 
 Important boundary: this is not yet wired into `postInvoiceDraft`, invoice creation, backup/restore export/import, or sync transport/server inbox. `stock_post_intents` is intentionally not added to the current sync allowlist, so these commands must not be sent until the server-side contract and authorization path are deployed together. The sequence allocator is groundwork, not an enabled posting workflow.
+
+## Durable intent sync isolation checkpoint
+
+The local `stock_post_intents` command is intentionally not part of the currently
+supported Supabase entity set. The generic sync loop now leaves unsupported
+durable command contracts pending and reports them as
+`deferredUnsupportedCommands`, while continuing to push supported accounting
+commands in the same session. This prevents a future stock-post intent from
+being passed to `receive_sync_batch` before its server contract exists, and
+prevents it from blocking ordinary invoice/product/payment synchronization.
+
+A regression test covers a pending stock-post intent alongside a supported
+product command: only the supported command is pushed; the intent remains
+queued and is not marked sending.
+
+The intent is still not wired into invoice posting. The current invoice posting
+path locally marks a draft as posted and then uses the existing server
+`post_invoice` RPC; stock-basis capture, predecessor sequencing, server-side
+validation, durable conflict handling, and coordinated invoice/intent
+persistence remain prerequisites before replacing that path.
