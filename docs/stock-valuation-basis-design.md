@@ -128,3 +128,16 @@ The implementation should separate **draft synchronization** from **stock postin
 - Backup envelope support for the new stores and cross-device restore rules that preserve sequence/dependency metadata without importing device cursors.
 
 This is the chosen implementation direction, not yet implemented. It avoids rewriting immutable draft commands and closes the direct-RPC bypass that would undermine valuation validation.
+
+
+## Server inbox integration checkpoint
+
+A read-only inspection of the staging inbox dispatcher confirms the exact integration points:
+
+- `private.process_sync_inbox_core` explicitly dispatches invoices/items, payment commands, independent payments, staff commands, and manual `stock_commands`. A new stock-post intent must have its own dispatch branch and strict payload validator.
+- `private.process_sync_inbox_batch_core` has an explicit priority order. The stock-post intent must run only after invoice and invoice-item draft commands have been applied; otherwise a valid post can arrive before its draft rows.
+- The current batch ordering applies invoice headers before invoice items, but a post-intent must be ordered after both and must verify the invoice is still an active draft.
+- The public `post_invoice(uuid)` wrapper currently calls `private.post_invoice_core` directly. Merely adding a guarded inbox handler would not be sufficient: the shared posting core must require a validated basis/receipt, and the direct wrapper must not permit bypass.
+- Existing stock adjustment commands use a separate ledger operation and cannot safely stand in for invoice posting.
+
+This confirms the new protocol needs coordinated edits to the client allowlist, inbox processing order and dispatcher, durable command receipt, guarded posting core, and direct RPC wrapper. No staging DDL has been applied.
