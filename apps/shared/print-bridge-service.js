@@ -248,7 +248,7 @@ export async function listQueuedPrintJobs(supabase, targetDeviceId) {
     .from('print_jobs')
     .select('id, store_id, invoice_id, source_device_id, target_device_id, payload, paper_width_mm, status, created_at')
     .eq('target_device_id', targetDeviceId)
-    .in('status', ['queued', 'claimed'])
+    .in('status', ['queued', 'claimed', 'print_started'])
     .order('created_at', { ascending: true })
     .limit(25);
   if (error) throw error;
