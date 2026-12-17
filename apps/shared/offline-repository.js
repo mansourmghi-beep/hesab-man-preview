@@ -4,6 +4,7 @@
  * per-device HesabManDB; legacy UI stores remain independently preserved.
  */
 import { openSyncDatabase, createSyncCommand, createSyncUuid, canonicalizePayload } from './sync-queue.js';
+import { prepareStockPostIntent } from './stock-post-intent.js';
 
 export const SYNCABLE_COMMAND_TABLES = new Set(['product_categories', 'products', 'suppliers', 'staff', 'store_expenses', 'invoices', 'invoice_items', 'payment_commands', 'independent_payment_commands', 'stock_commands', 'staff_transaction_commands', 'staff_personal_expense_commands']);
 
@@ -362,6 +363,107 @@ function prepareLocalRecord({ context, entityTable, entityId, operation, baseRev
 
 export function prepareLocalEntityMutation(input) {
   return prepareLocalRecord({ ...input, currentRecord: input.currentRecord || null });
+}
+
+
+/**
+ * Atomically allocate a per-store/per-device stock sequence and persist its
+ * immutable posting command in the canonical outbox. The sequence counter and
+ * command are committed in one IndexedDB transaction, so concurrent tabs on
+ * the same device cannot allocate the same number. Retries with the same
+ * commandId return the original command and never consume another sequence.
+ */
+export async function saveStockPostIntent(input, { db } = {}) {
+  const context = input?.context || {};
+  const storeId = requiredString(context.storeId, 'context_store_id').toLowerCase();
+  const deviceId = requiredString(context.deviceId, 'context_device_id').toLowerCase();
+  const actorId = requiredString(context.userId, 'context_user_id').toLowerCase();
+  const commandId = requiredString(input.commandId, 'stock_post_command_id').toLowerCase();
+  const invoiceId = requiredString(input.invoiceId, 'invoice_id').toLowerCase();
+  const database = db || await openSyncDatabase();
+  const counterKey = 'stock-sequence:' + storeId + ':' + deviceId;
+
+  return new Promise((resolve, reject) => {
+    let tx;
+    try {
+      tx = database.transaction(['device_settings', 'sync_commands'], 'readwrite');
+    } catch (error) {
+      reject(error);
+      return;
+    }
+    const settings = tx.objectStore('device_settings');
+    const commands = tx.objectStore('sync_commands');
+    let result = null;
+    let settled = false;
+    const fail = error => {
+      if (settled) return;
+      settled = true;
+      try { tx.abort(); } catch {}
+      reject(error);
+    };
+    tx.oncomplete = () => {
+      if (settled) return;
+      settled = true;
+      resolve(Object.freeze(result));
+    };
+    tx.onabort = () => {
+      if (settled) return;
+      settled = true;
+      reject(tx.error || new Error('stock_post_intent_transaction_aborted'));
+    };
+    tx.onerror = () => {
+      if (settled) return;
+      settled = true;
+      reject(tx.error || new Error('stock_post_intent_transaction_failed'));
+    };
+
+    const existingRequest = commands.get(commandId);
+    existingRequest.onerror = () => fail(existingRequest.error || new Error('stock_post_intent_existing_read_failed'));
+    existingRequest.onsuccess = () => {
+      const existing = existingRequest.result;
+      if (existing) {
+        if (existing.entityType !== 'stock_post_intents' ||
+            existing.storeId !== storeId || existing.deviceId !== deviceId ||
+            existing.actorId !== actorId || existing.payload?.invoice_id !== invoiceId ||
+            canonicalizePayload(existing.payload?.stock_basis) !== canonicalizePayload(input.stockBasis)) {
+          return fail(new Error('stock_post_intent_idempotency_mismatch'));
+        }
+        result = { command: existing, duplicate: true, sequence: existing.payload.device_sequence };
+        return;
+      }
+      const counterRequest = settings.get(counterKey);
+      counterRequest.onerror = () => fail(counterRequest.error || new Error('stock_sequence_read_failed'));
+      counterRequest.onsuccess = () => {
+        try {
+          const previous = counterRequest.result?.value ?? 0;
+          if (!Number.isSafeInteger(previous) || previous < 0 || previous >= Number.MAX_SAFE_INTEGER) {
+            throw new RangeError('stock_sequence_counter_invalid');
+          }
+          const sequence = previous + 1;
+          const intent = prepareStockPostIntent({
+            context, invoiceId, commandId, sequence,
+            stockBasis: input.stockBasis,
+            createdAt: input.createdAt
+          });
+          const command = createSyncCommand({
+            commandId, storeId, deviceId, actorId,
+            entityType: intent.entityType,
+            entityId: intent.entityId,
+            operation: 'insert',
+            baseRevision: 0,
+            createdAt: intent.createdAt,
+            schemaVersion: 1,
+            payload: intent.payload
+          });
+          settings.put({ key: counterKey, value: sequence, updatedAt: new Date().toISOString() });
+          commands.add({ ...command, status: 'pending', attempts: 0 });
+          result = { command, duplicate: false, sequence };
+        } catch (error) {
+          fail(error);
+        }
+      };
+    };
+  });
 }
 
 export async function saveLocalEntity(input, { db } = {}) {
