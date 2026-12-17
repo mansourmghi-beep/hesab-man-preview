@@ -133,8 +133,9 @@ export async function listLocalPrintJobs(
 ) {
   const database = db || await openSyncDatabase();
   const tx = database.transaction([STORE], 'readonly');
+  const done = txDone(tx);
   const rows = await requestValue(tx.objectStore(STORE).getAll());
-  await txDone(tx);
+  await done;
   if (!db) database.close();
   return rows.filter(row =>
     (!storeId || row.storeId === storeId) && statuses.includes(row.status)
