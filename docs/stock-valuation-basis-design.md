@@ -82,3 +82,8 @@ The stock projection must merge server movements and local movements by validate
 ## Implementation boundary
 
 This is a coordinated change across database schema, invoice sync allowlists, local invoice creation, stock projection, backup/restore, posting RPC, conflict UI, and regression tests. A server-only comparison against current average cost is insufficient: it misses ordering errors involving offline purchases and can create false conflicts due to legitimate rounding and predecessor movements. No database migration should be applied until the complete end-to-end implementation and test plan are reviewed on the isolated work branch.
+
+
+## Implementation checkpoint — contract helper
+
+A pure client-side contract helper now exists at `apps/shared/stock-basis.js`, with tests in `apps/shared/stock-basis.test.js`. It validates version 1, UUID identities, nonnegative server revisions, duplicate products, and duplicate predecessor IDs. It sorts product entries deterministically but deliberately preserves predecessor order exactly as supplied. The helper does not capture revisions, infer predecessor order, alter invoice payloads, or claim server acceptance. It is groundwork only; capture and end-to-end integration remain blocked until a durable local sequence and the server allowlist/schema/posting transaction are implemented together.
