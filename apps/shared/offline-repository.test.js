@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   prepareRemoteChanges, prepareLocalEntityMutation, saveLocalEntity,
   applyRemoteChanges, getLocalEntity, listLocalConflicts, markLocalEntitySynced,
-  saveLocalEntityBatch, saveStockPostIntent
+  saveLocalEntityBatch, saveStockPostIntent, captureAndSaveStockPostIntent
 } from './offline-repository.js';
 
 const context = { storeId: 'a2b3c4d5-1111-4222-8333-123456789abc' };
@@ -257,6 +257,90 @@ function createFakeDatabase() {
     }
   };
 }
+
+
+test('captures invoice stock basis and persists intent, local marker and sequence atomically', async () => {
+  const db = createFakeDatabase();
+  const invoiceId = 'e2b3c4d5-1111-4222-8333-123456789abc';
+  const productId = 'f2b3c4d5-1111-4222-8333-123456789abc';
+  const stockCommandId = '1a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10';
+  const invoiceCommandId = '2a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10';
+  const invoiceKey = [mutationContext.storeId,'invoices',invoiceId].join('|');
+  const itemId = '3a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10';
+  db.stores.get('local_entities').set(invoiceKey, {
+    key: invoiceKey, storeId: mutationContext.storeId, entityTable: 'invoices',
+    entityId: invoiceId, serverRevision: 0, entityRevision: 1, deleted: false,
+    payload: { id: invoiceId, store_id: mutationContext.storeId, status: 'draft', invoice_kind: 'sale' },
+    localMetadata: {}
+  });
+  const itemKey = [mutationContext.storeId,'invoice_items',itemId].join('|');
+  db.stores.get('local_entities').set(itemKey, {
+    key: itemKey, storeId: mutationContext.storeId, entityTable: 'invoice_items',
+    entityId: itemId, serverRevision: 0, entityRevision: 1, deleted: false,
+    payload: { id: itemId, store_id: mutationContext.storeId, invoice_id: invoiceId, product_id: productId, quantity: 2 }
+  });
+  const movementKey = [mutationContext.storeId,'stock_movements','4a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10'].join('|');
+  db.stores.get('local_entities').set(movementKey, {
+    key: movementKey, storeId: mutationContext.storeId, entityTable: 'stock_movements',
+    entityId: '4a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10', serverRevision: 14, deleted: false,
+    payload: { id: '4a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10', store_id: mutationContext.storeId, product_id: productId, quantity_delta: 5 }
+  });
+  db.stores.get('sync_commands').set(stockCommandId, {
+    commandId: stockCommandId, storeId: mutationContext.storeId, deviceId: mutationContext.deviceId,
+    actorId: mutationContext.userId, entityType: 'stock_commands', entityId: stockCommandId,
+    operation: 'insert', baseRevision: 0, schemaVersion: 1, stockSequence: 1, status: 'pending',
+    payload: { id: stockCommandId, store_id: mutationContext.storeId, product_id: productId, action: 'opening', quantity: 5 }
+  });
+  db.stores.get('device_settings').set('stock-sequence:' + mutationContext.storeId + ':' + mutationContext.deviceId, {
+    key: 'stock-sequence:' + mutationContext.storeId + ':' + mutationContext.deviceId, value: 1
+  });
+
+  const first = await captureAndSaveStockPostIntent({ context: mutationContext, invoiceId, commandId: invoiceCommandId }, { db });
+  assert.equal(first.duplicate, false);
+  assert.equal(first.sequence, 2);
+  assert.deepEqual(first.stockBasis.products[0], {
+    product_id: productId, base_stock_revision: 14,
+    predecessor_invoice_ids: [], predecessor_stock_command_ids: [stockCommandId]
+  });
+  const savedInvoice = db.stores.get('local_entities').get(invoiceKey);
+  assert.equal(savedInvoice.localMetadata.locallyPosted, true);
+  assert.equal(savedInvoice.localMetadata.stockPostCommandId, invoiceCommandId);
+  assert.equal(db.stores.get('sync_commands').get(invoiceCommandId).payload.device_sequence, 2);
+  assert.equal(db.stores.get('device_settings').get('stock-sequence:' + mutationContext.storeId + ':' + mutationContext.deviceId).value, 2);
+
+  const retry = await captureAndSaveStockPostIntent({ context: mutationContext, invoiceId }, { db });
+  assert.equal(retry.duplicate, true);
+  assert.equal(retry.command.commandId, invoiceCommandId);
+  assert.equal(db.stores.get('device_settings').get('stock-sequence:' + mutationContext.storeId + ':' + mutationContext.deviceId).value, 2);
+});
+
+test('fails closed without changing invoice or outbox when predecessor lacks durable sequence', async () => {
+  const db = createFakeDatabase();
+  const invoiceId = 'e2b3c4d5-1111-4222-8333-123456789abc';
+  const productId = 'f2b3c4d5-1111-4222-8333-123456789abc';
+  const stockCommandId = '1a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10';
+  const invoiceKey = [mutationContext.storeId,'invoices',invoiceId].join('|');
+  const itemId = '3a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10';
+  db.stores.get('local_entities').set(invoiceKey, {
+    key: invoiceKey, storeId: mutationContext.storeId, entityTable: 'invoices',
+    entityId: invoiceId, serverRevision: 0, entityRevision: 1, deleted: false,
+    payload: { id: invoiceId, store_id: mutationContext.storeId, status: 'draft' }, localMetadata: {}
+  });
+  const itemKey = [mutationContext.storeId,'invoice_items',itemId].join('|');
+  db.stores.get('local_entities').set(itemKey, {
+    key: itemKey, storeId: mutationContext.storeId, entityTable: 'invoice_items',
+    entityId: itemId, serverRevision: 0, entityRevision: 1, deleted: false,
+    payload: { id: itemId, store_id: mutationContext.storeId, invoice_id: invoiceId, product_id: productId, quantity: 1 }
+  });
+  db.stores.get('sync_commands').set(stockCommandId, {
+    commandId: stockCommandId, storeId: mutationContext.storeId, deviceId: mutationContext.deviceId,
+    entityType: 'stock_commands', entityId: stockCommandId, status: 'pending',
+    payload: { id: stockCommandId, product_id: productId }
+  });
+  await assert.rejects(() => captureAndSaveStockPostIntent({ context: mutationContext, invoiceId }, { db }), /stock_basis_unsequenced_predecessor/);
+  assert.equal(db.stores.get('sync_commands').size, 1);
+  assert.equal(db.stores.get('local_entities').get(invoiceKey).localMetadata.locallyPosted, undefined);
+});
 
 test('saves local entities and outbox commands atomically and retries idempotently', async () => {
   const db = createFakeDatabase();
