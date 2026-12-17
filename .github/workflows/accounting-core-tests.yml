@@ -30,12 +30,17 @@ jobs:
         run: |
           npm install --no-save playwright
           npx playwright install --with-deps chromium
-      - name: Run accounting core tests
+      - name: Run accounting core unit tests
+        working-directory: packages/accounting-core
+        run: timeout --signal=TERM --kill-after=30s 4m npm test -- --test-reporter=spec
+      - name: Run shared browser and service tests
         working-directory: packages/accounting-core
         run: |
-          npm test
-          # Browser-backed tests launch Chromium; serialize them to avoid runner exhaustion.
-          timeout --signal=TERM --kill-after=30s 12m node --test --test-concurrency=1 ../../apps/shared/*.test.js
+          # Chromium-backed integration tests are serialized and time-bounded.
+          timeout --signal=TERM --kill-after=30s 12m node --test --test-concurrency=1 --test-reporter=spec ../../apps/shared/*.test.js
+      - name: Validate application syntax
+        working-directory: packages/accounting-core
+        run: |
           node --check ../../apps/shared/sync-queue.js
           node --check ../../apps/shared/supabase-auth.js
           node --check ../../apps/shared/supabase-client.js
