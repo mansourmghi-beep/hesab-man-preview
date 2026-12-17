@@ -36,7 +36,8 @@ jobs:
         working-directory: packages/accounting-core
         run: |
           npm test
-          node --test ../../apps/shared/*.test.js
+          # Browser-backed tests launch Chromium; serialize them to avoid runner exhaustion.
+          timeout --signal=TERM --kill-after=30s 12m node --test --test-concurrency=1 ../../apps/shared/*.test.js
           node --check ../../apps/shared/sync-queue.js
           node --check ../../apps/shared/supabase-auth.js
           node --check ../../apps/shared/supabase-client.js
