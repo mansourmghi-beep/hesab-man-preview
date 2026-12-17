@@ -209,3 +209,12 @@ The durable per-device counter is now also allocated for existing manual `stock_
 Focused tests now cover standalone allocation/retry and sequence allocation in the batched opening-stock path.
 
 Important boundary: this establishes a durable local ordering number, but does not yet attach predecessor lists, establish cross-device total order, or cause the server to enforce the sequence. It is not safe to treat the number as a server-validated stock basis. Local inventory projection still has its existing ordering limitation, and the invoice posting path remains unchanged.
+
+
+## Pure predecessor-capture helper checkpoint
+
+`captureStockBasisFromSnapshot` now derives a version-1 basis from a caller-supplied, already-consistent local snapshot. It uses the latest locally observed server revision per product and orders matching earlier manual stock commands / stock-post intents by the durable per-device `stockSequence`. It rejects missing sequences for unresolved predecessors, duplicate sequence values, and sequences that are not earlier than the new intent. A legacy unsequenced command is skipped only when matching server stock-movement evidence exists for every affected product.
+
+Focused tests cover multiple products, duplicate invoice lines, mixed manual/invoice predecessors, deterministic ordering, and fail-closed cases.
+
+This helper is pure and is not yet called by `postInvoiceDraft`. It does not open IndexedDB, guarantee snapshot consistency, persist a stock basis, or authorize posting. The required next step remains one IndexedDB readwrite transaction that reads invoice/items, local stock movements, prior queue commands, and sequence counter, then persists the captured intent and local projection atomically. Server validation and direct-RPC bypass closure remain mandatory before enabling it.
