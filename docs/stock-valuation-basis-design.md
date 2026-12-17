@@ -130,6 +130,13 @@ The implementation should separate **draft synchronization** from **stock postin
 This is the chosen implementation direction, not yet implemented. It avoids rewriting immutable draft commands and closes the direct-RPC bypass that would undermine valuation validation.
 
 
+## Client intent contract checkpoint
+
+A pure helper now defines the immutable `stock_post_intents` command envelope in `apps/shared/stock-post-intent.js`, with focused tests in `apps/shared/stock-post-intent.test.js`. It validates store/device/actor/invoice/command UUIDs, a positive explicit device sequence, timestamp validity, and the versioned per-product stock basis. It emits an insert-only command with a dedicated entity type and keeps the sequence independent of timestamps.
+
+This helper intentionally does not allocate the sequence, read IndexedDB, enqueue the command, change the existing invoice posting flow, or communicate with Supabase. It is not yet safe to enable: the durable local allocator, backup semantics for its sequence state, sync transport allowlist, server inbox dispatch, guarded posting receipt, and direct-RPC bypass closure must land together. No schema or database changes have been applied.
+
+
 ## Server inbox integration checkpoint
 
 A read-only inspection of the staging inbox dispatcher confirms the exact integration points:
