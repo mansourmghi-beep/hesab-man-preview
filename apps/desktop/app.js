@@ -600,7 +600,7 @@ async function renderDesktopInvoicePage(kind) {
     desktopInvoiceSuppliers=purchase?await core().listSuppliers(context()):[];
     const supplierOptions=desktopInvoiceSuppliers.map(function(s){return '<option value="'+esc(s.id)+'">'+esc(s.name)+'</option>';}).join('');
     host.innerHTML=[
-      '<div class="desktop-toolbar"><span class="desktop-muted">'+(purchase?'ثبت خرید و افزایش موجودی':'ثبت فروش و کنترل موجودی')+'</span>'+(purchase?'<button class="btn" id="desktopPurchasePrivacy">'+(desktopPurchasePricesUnlocked?'قفل قیمت‌ها':'نمایش قیمت‌ها')+'</button>':'')+((!purchase||desktopPurchasePricesUnlocked)?'<button class="btn" id="desktopInvoiceScanBarcode">اسکن بارکد و افزودن کالا</button>':'')+'<button class="btn" id="desktopInvoiceBack">بازگشت به انبار</button></div>',
+      '<div class="desktop-toolbar"><span class="desktop-muted">'+(purchase?'ثبت خرید و افزایش موجودی':'ثبت فروش و کنترل موجودی')+'</span><select id="desktopInvoicePrintWidth" aria-label="اندازه کاغذ چاپ"><option value="58">رسید ۵۸ میلی‌متر</option><option value="80">رسید ۸۰ میلی‌متر</option><option value="210">فاکتور A4</option></select>'+(purchase?'<button class="btn" id="desktopPurchasePrivacy">'+(desktopPurchasePricesUnlocked?'قفل قیمت‌ها':'نمایش قیمت‌ها')+'</button>':'')+((!purchase||desktopPurchasePricesUnlocked)?'<button class="btn" id="desktopInvoiceScanBarcode">اسکن بارکد و افزودن کالا</button>':'')+'<button class="btn" id="desktopInvoiceBack">بازگشت به انبار</button></div>',
       '<div class="desktop-invoice-grid">',
       '<section class="desktop-invoice-panel">',
       '<div class="desktop-form">',
@@ -797,7 +797,7 @@ async function saveDesktopInvoice(kind,shouldPrint) {
     let posting;
     try{posting=await core().postInvoiceDraft(context(),draft.invoiceId);}
     catch(error){console.error('Invoice draft saved but finalization failed:',error);posting={status:'queued',error:error.cause?.message||error.message||'خطای نامشخص',code:error.code||null};}
-    if(shouldPrint)printDesktopInvoice(kind,calculation,cartSnapshot,{supplier:supplier,invoiceNumber:document.getElementById('desktopInvoiceNumber').value.trim(),date:document.getElementById('desktopInvoiceDate').value,paymentRows:paymentRows,paymentStatus:paymentStatus});
+    if(shouldPrint)printDesktopInvoice(kind,calculation,cartSnapshot,{supplier:supplier,counterpartyName:purchase?(supplier?.name||''):document.getElementById('desktopInvoiceCustomer')?.value.trim(),invoiceNumber:document.getElementById('desktopInvoiceNumber').value.trim(),date:document.getElementById('desktopInvoiceDate').value,paymentRows:paymentRows,paymentStatus:paymentStatus,notes:document.getElementById('desktopInvoiceNotes')?.value.trim(),printWidthMm:Number(document.getElementById('desktopInvoicePrintWidth')?.value||58)});
     await renderDesktopInvoicePage(kind);
     notice(posting.status==='posted'?'فاکتور ثبت و در دفتر مشترک نهایی شد.':posting.status==='awaiting_manager'?'فاکتور برای نهایی‌سازی مدیر در صف قرار گرفت.':posting.error?'فاکتور ذخیره شد اما نهایی‌سازی نشد: '+posting.error+(posting.code?' ('+posting.code+')':'')+'؛ از «فهرست فاکتورها» تلاش مجدد کنید.':'فاکتور در دستگاه ذخیره شد و پس از اتصال همگام می‌شود.');
   } catch(error) {
@@ -808,14 +808,18 @@ function printDesktopInvoice(kind,calculation,items,meta) {
   if(kind==='purchase'&&!desktopPurchasePricesUnlocked)return notice('برای چاپ فاکتور خرید ابتدا قیمت‌ها را باز کنید.');
   let area=document.getElementById('desktopPrintArea');
   if(!area){area=document.createElement('div');area.id='desktopPrintArea';document.body.appendChild(area);}
+  const width=Number(meta.printWidthMm||58);
+  if(width===58||width===80){
+    area.innerHTML=core().renderInvoiceReceipt({kind,calculation,meta,widthMm:width});
+  }else{
   const rows=calculation.lines.map(function(line,index){
     return '<tr><td>'+(index+1)+'</td><td>'+esc(line.productNameSnapshot)+'</td><td>'+money(line.quantity)+'</td><td>'+money(line.unitPriceSnapshot)+'</td><td>'+money(line.lineDiscount)+'</td><td>'+money(line.finalAmount)+'</td></tr>';
   }).join('');
   const supplier=meta.supplier?meta.supplier.name:(document.getElementById('desktopInvoiceCustomer')?.value||'مشتری گذری');
   area.innerHTML='<h2>حساب من ۲۱</h2><h3>'+(kind==='sale'?'فاکتور فروش':'فاکتور خرید')+'</h3><p>شماره: '+esc(meta.invoiceNumber||'—')+' | تاریخ: '+esc(meta.date||'')+'</p><p>طرف حساب: '+esc(supplier||'—')+'</p><table style="width:100%;border-collapse:collapse" border="1"><thead><tr><th>ردیف</th><th>شرح کالا</th><th>تعداد</th><th>قیمت واحد</th><th>تخفیف ردیف</th><th>مبلغ نهایی</th></tr></thead><tbody>'+rows+'</tbody></table><p>جمع قبل از تخفیف: '+money(calculation.subtotal)+' تومان</p><p>تخفیف ردیف: '+money(calculation.lineDiscountTotal)+' تومان</p><p>تخفیف کل فاکتور: '+money(calculation.invoiceDiscount)+' تومان</p><h3>مبلغ نهایی: '+money(calculation.total)+' تومان</h3><p>پرداخت قطعی: '+money(meta.paymentStatus.clearedAmount)+' تومان</p><p>چک در انتظار وصول: '+money(meta.paymentStatus.pendingChequeAmount)+' تومان</p><p>مانده تا تسویه قطعی: '+money(meta.paymentStatus.remainingToSettle)+' تومان</p><p>مهر و امضا</p>';
+  }
   window.print();
 }
-
 
 async function renderDesktopInvoiceRegister() {
   const host=document.getElementById('desktopPageContent');
