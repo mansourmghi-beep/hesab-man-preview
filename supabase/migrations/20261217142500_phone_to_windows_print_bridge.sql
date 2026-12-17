@@ -12,7 +12,7 @@ create table public.print_jobs (
     check (jsonb_typeof(payload) = 'object')
     check (octet_length(payload::text) <= 262144),
   paper_width_mm integer not null default 58
-    check (paper_width_mm in (58, 80, 210)),
+    check (paper_width_mm in (58, 80)),
   status text not null default 'queued'
     check (status in ('queued', 'claimed', 'print_started', 'printed', 'failed', 'cancelled')),
   claim_token uuid,
@@ -95,7 +95,7 @@ begin
      or octet_length(p_payload::text) > 262144 then
     raise exception 'invalid_print_payload' using errcode = '22023';
   end if;
-  if p_paper_width_mm not in (58, 80, 210) then
+  if p_paper_width_mm not in (58, 80) then
     raise exception 'invalid_print_width' using errcode = '22023';
   end if;
   if not private.has_store_role(p_store_id, array['owner', 'admin', 'manager', 'cashier']::text[]) then
