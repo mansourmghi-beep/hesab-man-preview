@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   prepareRemoteChanges, prepareLocalEntityMutation, saveLocalEntity,
   applyRemoteChanges, getLocalEntity, listLocalConflicts, markLocalEntitySynced,
-  saveLocalEntityBatch
+  saveLocalEntityBatch, saveStockPostIntent
 } from './offline-repository.js';
 
 const context = { storeId: 'a2b3c4d5-1111-4222-8333-123456789abc' };
@@ -174,7 +174,8 @@ function createFakeDatabase() {
     sync_commands: 'commandId',
     local_conflicts: 'conflictId',
     sync_cursors: 'storeId',
-    device_identity: 'key'
+    device_identity: 'key',
+    device_settings: 'key'
   };
   const stores = new Map(Object.keys(keyPaths).map(name => [name, new Map()]));
   return {
@@ -428,4 +429,69 @@ test('batch save is atomic when any mutation is invalid', async () => {
   await assert.rejects(() => saveLocalEntityBatch([productMutation, invalidStock], { db }), /local_payload_identity_mismatch/);
   assert.equal(db.stores.get('local_entities').size, 0);
   assert.equal(db.stores.get('sync_commands').size, 0);
+});
+
+
+const stockBasisFixture = {
+  version: 1,
+  products: [{
+    product_id: 'd2b3c4d5-1111-4222-8333-123456789abc',
+    base_stock_revision: 4,
+    predecessor_invoice_ids: [],
+    predecessor_stock_command_ids: []
+  }]
+};
+
+test('allocates durable per-device stock sequence and stores the command atomically', async () => {
+  const db = createFakeDatabase();
+  const input = {
+    context: mutationContext,
+    invoiceId: '5a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+    commandId: '6a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+    stockBasis: stockBasisFixture,
+    createdAt: '2026-12-18T00:00:00.000Z'
+  };
+  const first = await saveStockPostIntent(input, { db });
+  assert.equal(first.sequence, 1);
+  assert.equal(first.duplicate, false);
+  assert.equal(first.command.entityType, 'stock_post_intents');
+  assert.equal(first.command.payload.device_sequence, 1);
+  assert.equal(db.stores.get('sync_commands').size, 1);
+
+  const retry = await saveStockPostIntent(input, { db });
+  assert.equal(retry.sequence, 1);
+  assert.equal(retry.duplicate, true);
+  assert.equal(db.stores.get('sync_commands').size, 1);
+
+  const next = await saveStockPostIntent({
+    ...input,
+    invoiceId: '7a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+    commandId: '8a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10'
+  }, { db });
+  assert.equal(next.sequence, 2);
+  assert.equal(db.stores.get('device_settings').get(
+    'stock-sequence:' + mutationContext.storeId + ':' + mutationContext.deviceId
+  ).value, 2);
+  assert.equal(db.stores.get('sync_commands').size, 2);
+});
+
+test('rejects reusing a stock post command ID with a different basis', async () => {
+  const db = createFakeDatabase();
+  const input = {
+    context: mutationContext,
+    invoiceId: '5a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+    commandId: '6a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+    stockBasis: stockBasisFixture
+  };
+  await saveStockPostIntent(input, { db });
+  await assert.rejects(() => saveStockPostIntent({
+    ...input,
+    stockBasis: {
+      ...stockBasisFixture,
+      products: [{ ...stockBasisFixture.products[0], base_stock_revision: 5 }]
+    }
+  }, { db }), /idempotency_mismatch/);
+  assert.equal(db.stores.get('device_settings').get(
+    'stock-sequence:' + mutationContext.storeId + ':' + mutationContext.deviceId
+  ).value, 1);
 });
