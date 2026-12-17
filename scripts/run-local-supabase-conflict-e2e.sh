@@ -72,6 +72,11 @@ SQL
 docker run --rm --network host -v "$SCHEMA_DUMP:/tmp/schema.dump:ro" "$PG_TOOLS_IMAGE" \
   pg_restore --section=post-data --no-owner --no-acl --dbname="$LOCAL_DATABASE_URL" /tmp/schema.dump
 
+# pg_dump --no-acl intentionally omits Supabase's platform default grants.
+# Recreate only the API-schema/function grants needed by authenticated RPC callers in this local harness.
+docker run --rm --network host "$PG_TOOLS_IMAGE" psql "$LOCAL_DATABASE_URL" -v ON_ERROR_STOP=1 \
+  -c 'GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role; GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO authenticated, service_role;'
+
 # Build two synthetic device submissions, then process them concurrently against one row.
 docker run --rm --network host -v "$GITHUB_WORKSPACE/supabase/tests/local_sync_conflict_setup.sql:/tmp/setup.sql:ro" "$PG_TOOLS_IMAGE" \
   psql "$LOCAL_DATABASE_URL" -v ON_ERROR_STOP=1 -f /tmp/setup.sql
