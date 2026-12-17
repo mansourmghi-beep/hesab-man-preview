@@ -55,7 +55,7 @@ test('supports 80mm thermal paper and escapes user-controlled text', () => {
 });
 
 test('rejects unsupported paper widths and missing calculation lines', () => {
-  assert.throws(() => renderInvoiceReceipt({ calculation, widthMm: 72 }), /receipt_width_must_be_58_or_80_mm/);
+  assert.throws(() => renderInvoiceReceipt({ calculation, widthMm: 72 }), /receipt_width_must_be_58_80_or_210_mm/);
   assert.throws(() => renderInvoiceReceipt({ kind: 'sale', widthMm: 58 }), /receipt_calculation_required/);
 });
 
