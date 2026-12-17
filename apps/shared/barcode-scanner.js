@@ -51,8 +51,15 @@ export function scanBarcode({ title = 'اسکن بارکد کالا' } = {}) {
     const cancelButton = overlay.querySelector('[data-cancel]');
     document.body.appendChild(overlay);
 
-    const scanner = new globalThis.Html5Qrcode(id + '-reader', { verbose: false });
     reader.id = id + '-reader';
+    const formats = globalThis.Html5QrcodeSupportedFormats;
+    const supported = formats ? [
+      formats.EAN_13, formats.EAN_8, formats.UPC_A, formats.UPC_E,
+      formats.CODE_128, formats.CODE_39, formats.ITF, formats.CODABAR
+    ].filter(value => value !== undefined) : undefined;
+    const scannerOptions = { verbose: false };
+    if (supported?.length) scannerOptions.formatsToSupport = supported;
+    const scanner = new globalThis.Html5Qrcode(reader.id, scannerOptions);
     const state = {
       scanner, overlay, cancelButton, closed: false,
       onCancel: null, onKeyDown: null
@@ -76,13 +83,7 @@ export function scanBarcode({ title = 'اسکن بارکد کالا' } = {}) {
     cancelButton.addEventListener('click', state.onCancel);
     document.addEventListener('keydown', state.onKeyDown);
 
-    const formats = globalThis.Html5QrcodeSupportedFormats;
-    const supported = formats ? [
-      formats.EAN_13, formats.EAN_8, formats.UPC_A, formats.UPC_E,
-      formats.CODE_128, formats.CODE_39, formats.ITF, formats.CODABAR
-    ].filter(value => value !== undefined) : undefined;
     const config = { fps: 10, qrbox: { width: 280, height: 150 }, disableFlip: false };
-    if (supported?.length) config.formatsToSupport = supported;
 
     scanner.start(
       { facingMode: 'environment' },
