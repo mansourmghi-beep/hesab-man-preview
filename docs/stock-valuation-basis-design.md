@@ -102,3 +102,29 @@ The isolated Hesab Man staging project was queried read-only. No SQL writes or m
 ### Consequence
 
 Do not add a local-only capture and then allow the existing online `post_invoice` RPC to proceed: that would preserve the unsafe server behavior and give a false impression that the valuation guard is active. The safe implementation must be deployed as one coordinated protocol change: schema + invoice-draft allowlist/write path + local capture/command update strategy + atomic server post validation + conflict handling + regression tests. Until that is complete, this remains a documented risk, not a fixed behavior.
+
+
+## Implementation decision — preserve immutable draft commands
+
+Further inspection confirms that `saveLocalEntityBatch` writes invoice entities and sync commands in one IndexedDB transaction, and command identity includes the complete payload. The outbox intentionally rejects a second payload for the same command ID. The invoice draft may already have reached the server before the user presses “post”.
+
+Therefore, attaching `stock_basis` by mutating the already-queued invoice draft is not a valid protocol. It would either fail idempotency validation or make the local entity differ from its queued command.
+
+The implementation should separate **draft synchronization** from **stock posting intent**:
+
+1. Keep existing invoice/invoice-item draft commands immutable.
+2. On local posting, create a new idempotent stock-post command (one command per invoice) containing the invoice ID, captured versioned stock basis, and deterministic per-device sequence.
+3. In a single IndexedDB readwrite transaction, read latest server stock revisions, prior unresolved stock-post commands, and the per-device sequence counter; append the command and advance the counter atomically. Never use timestamps to determine predecessor order.
+4. Push this command through a dedicated, explicitly allowlisted sync entity/RPC path. Do not overload `stock_commands`, which represents manual stock adjustments and has a different ledger payload.
+5. The server posting RPC consumes the stock-post command idempotently, locks invoice and products in stable order, validates basis and predecessor chain, and posts invoice plus movements in one transaction. The legacy direct `post_invoice` entry point must use the same guard or be restricted; otherwise it remains a bypass.
+6. Acknowledgement, durable conflicts, descendant blocking, and backup/restore must include the new command type. Local stock projection must apply pending stock-post commands in sequence and mark dependent valuations unavailable when a predecessor conflicts.
+
+### Required schema and API surface
+
+- Dedicated local IndexedDB outbox store and sequence metadata with stable command IDs and unique per-store/device sequence numbers.
+- Dedicated server sync entity/inbox handler with strict payload validation and same-store/device ownership checks.
+- Durable server posting receipt keyed by command ID, preventing duplicate invoice transitions or stock movements on retries.
+- One guarded posting implementation for online and offline callers. No alternate path may post a stock-affecting invoice without basis validation.
+- Backup envelope support for the new stores and cross-device restore rules that preserve sequence/dependency metadata without importing device cursors.
+
+This is the chosen implementation direction, not yet implemented. It avoids rewriting immutable draft commands and closes the direct-RPC bypass that would undermine valuation validation.
