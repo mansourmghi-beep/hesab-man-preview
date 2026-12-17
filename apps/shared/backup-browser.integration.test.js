@@ -41,14 +41,16 @@ async function setupDevice(browser, origin) {
   return { context, page };
 }
 
-async function seed(page, { invoices = [], commands = [], cursor } = {}) {
+async function seed(page, { invoices = [], commands = [], transitions = [], reversals = [], cursor } = {}) {
   await page.evaluate(async ({ invoices, commands, cursor }) => {
     const { openSyncDatabase } = await import('/apps/shared/sync-queue.js');
     const db = await openSyncDatabase();
-    const names = ['invoices', 'sync_commands', 'sync_cursors'];
+    const names = ['invoices', 'sync_commands', 'check_transition_commands', 'payment_reversal_commands', 'sync_cursors'];
     const tx = db.transaction(names, 'readwrite');
     for (const row of invoices) tx.objectStore('invoices').put(row);
     for (const row of commands) tx.objectStore('sync_commands').put(row);
+    for (const row of transitions) tx.objectStore('check_transition_commands').put(row);
+    for (const row of reversals) tx.objectStore('payment_reversal_commands').put(row);
     if (cursor) tx.objectStore('sync_cursors').put(cursor);
     await new Promise((resolve, reject) => {
       tx.oncomplete = resolve;
@@ -56,7 +58,7 @@ async function seed(page, { invoices = [], commands = [], cursor } = {}) {
       tx.onabort = () => reject(tx.error || new Error('seed_aborted'));
     });
     db.close();
-  }, { invoices, commands, cursor });
+  }, { invoices, commands, transitions, reversals, cursor });
 }
 
 async function inspect(page) {
@@ -64,14 +66,15 @@ async function inspect(page) {
     const { openSyncDatabase, getOrCreateDeviceIdentity } = await import('/apps/shared/sync-queue.js');
     const db = await openSyncDatabase();
     const identity = await getOrCreateDeviceIdentity({ db });
-    const tx = db.transaction(['invoices', 'sync_commands', 'sync_cursors'], 'readonly');
+    const tx = db.transaction(['invoices', 'sync_commands', 'check_transition_commands', 'payment_reversal_commands', 'sync_cursors'], 'readonly');
     const read = name => new Promise((resolve, reject) => {
       const request = tx.objectStore(name).getAll();
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
-    const [invoices, commands, cursors] = await Promise.all([
-      read('invoices'), read('sync_commands'), read('sync_cursors')
+    const [invoices, commands, transitions, reversals, cursors] = await Promise.all([
+      read('invoices'), read('sync_commands'), read('check_transition_commands'),
+      read('payment_reversal_commands'), read('sync_cursors')
     ]);
     await new Promise((resolve, reject) => {
       tx.oncomplete = resolve;
@@ -79,7 +82,7 @@ async function inspect(page) {
       tx.onabort = () => reject(tx.error || new Error('inspect_aborted'));
     });
     db.close();
-    return { deviceId: identity.deviceId, invoices, commands, cursors };
+    return { deviceId: identity.deviceId, invoices, commands, transitions, reversals, cursors };
   });
 }
 
@@ -104,6 +107,16 @@ test('two isolated browser devices transfer a JSON backup and safely merge local
       operation: 'insert', baseRevision: 0, createdAt: '2026-12-17T00:00:00.000Z',
       schemaVersion: 1, payload: { id: 'product-from-phone', store_id: storeId },
       status: 'pending', attempts: 0, invoiceId: 'invoice-from-phone'
+    }],
+    transitions: [{
+      commandId: 'check-transition-1', storeId, deviceId: sourceBefore.deviceId,
+      actorId: 'test-user', checkId: 'check-1', newStatus: 'cleared',
+      createdAt: '2026-12-17T00:00:00.000Z', status: 'sending', attempts: 1
+    }],
+    reversals: [{
+      commandId: 'payment-reversal-1', storeId, deviceId: sourceBefore.deviceId,
+      actorId: 'test-user', paymentId: 'payment-1', reason: 'test',
+      createdAt: '2026-12-17T00:00:00.000Z', status: 'sending', attempts: 1
     }],
     cursor: { storeId, cursor: 15 }
   });
@@ -142,6 +155,12 @@ test('two isolated browser devices transfer a JSON backup and safely merge local
   assert.equal(after.commands[0].commandId, 'offline-payment-1');
   assert.equal(after.commands[0].deviceId, before.deviceId, 'imported outbox command must be deliverable by target device');
   assert.equal(after.commands[0].originDeviceId, sourceDeviceId, 'original command device must remain auditable');
+  assert.equal(after.transitions[0].deviceId, before.deviceId, 'check transition must be deliverable from target device');
+  assert.equal(after.transitions[0].originDeviceId, sourceDeviceId);
+  assert.equal(after.transitions[0].status, 'pending', 'interrupted check transition must retry safely');
+  assert.equal(after.reversals[0].deviceId, before.deviceId, 'payment reversal must be deliverable from target device');
+  assert.equal(after.reversals[0].originDeviceId, sourceDeviceId);
+  assert.equal(after.reversals[0].status, 'pending', 'interrupted reversal must retry safely');
   assert.equal(after.cursors.find(row => row.storeId === storeId).cursor, 15, 'cursor must advance, not roll back');
   assert.equal(restored.added, 2);
   assert.equal(restored.cursorUpdates, 1);
