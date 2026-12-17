@@ -8,6 +8,8 @@ on:
     branches:
       - hesab-man-21-staging
 
+# The pull-request workflow is loaded from the BASE branch. Keep concurrency
+# here so stale queued runs for the same branch/event are superseded.
 concurrency:
   group: accounting-core-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
