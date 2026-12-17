@@ -248,18 +248,42 @@ export async function listQueuedPrintJobs(supabase, targetDeviceId) {
     .from('print_jobs')
     .select('id, store_id, invoice_id, source_device_id, target_device_id, payload, paper_width_mm, status, created_at')
     .eq('target_device_id', targetDeviceId)
-    .eq('status', 'queued')
+    .in('status', ['queued', 'claimed'])
     .order('created_at', { ascending: true })
     .limit(25);
   if (error) throw error;
   return data || [];
 }
 
-export async function claimQueuedPrintJob(supabase, jobId, targetDeviceId, claimToken = createSyncUuid()) {
+function claimStorageKey(jobId, targetDeviceId) {
+  return 'hesab-man-print-claim:' + targetDeviceId + ':' + jobId;
+}
+
+export function getStoredPrintClaimToken(jobId, targetDeviceId) {
+  try {
+    return globalThis.localStorage?.getItem(claimStorageKey(jobId, targetDeviceId)) || null;
+  } catch {
+    return null;
+  }
+}
+
+function storePrintClaimToken(jobId, targetDeviceId, token) {
+  try {
+    globalThis.localStorage?.setItem(claimStorageKey(jobId, targetDeviceId), token);
+  } catch {
+    // The caller still has the token in memory for the active attempt.
+  }
+}
+
+export async function claimQueuedPrintJob(supabase, jobId, targetDeviceId, claimToken) {
+  const id = requiredUuid(jobId, 'job_id');
+  const deviceId = requiredUuid(targetDeviceId, 'target_device_id');
+  const token = requiredUuid(claimToken || getStoredPrintClaimToken(id, deviceId) || createSyncUuid(), 'claim_token');
+  storePrintClaimToken(id, deviceId, token);
   const { data, error } = await supabase.rpc('claim_invoice_print_job', {
-    p_job_id: requiredUuid(jobId, 'job_id'),
-    p_target_device_id: requiredUuid(targetDeviceId, 'target_device_id'),
-    p_claim_token: requiredUuid(claimToken, 'claim_token')
+    p_job_id: id,
+    p_target_device_id: deviceId,
+    p_claim_token: token
   });
   if (error) throw error;
   return Array.isArray(data) ? data[0] || null : data;
@@ -276,13 +300,23 @@ export async function startClaimedPrintJob(supabase, jobId, targetDeviceId, clai
 }
 
 export async function finishClaimedPrintJob(supabase, jobId, targetDeviceId, claimToken, result, errorMessage = null) {
+  const id = requiredUuid(jobId, 'job_id');
+  const deviceId = requiredUuid(targetDeviceId, 'target_device_id');
+  const token = requiredUuid(claimToken, 'claim_token');
   const { data, error } = await supabase.rpc('finish_invoice_print_job', {
-    p_job_id: requiredUuid(jobId, 'job_id'),
-    p_target_device_id: requiredUuid(targetDeviceId, 'target_device_id'),
-    p_claim_token: requiredUuid(claimToken, 'claim_token'),
+    p_job_id: id,
+    p_target_device_id: deviceId,
+    p_claim_token: token,
     p_result: result,
     p_error: errorMessage
   });
   if (error) throw error;
+  try {
+    if (getStoredPrintClaimToken(id, deviceId) === token) {
+      globalThis.localStorage?.removeItem(claimStorageKey(id, deviceId));
+    }
+  } catch {
+    // A stale local claim token is harmless; server status is authoritative.
+  }
   return data;
 }
