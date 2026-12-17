@@ -734,3 +734,55 @@ test('offline invoice receipt, check transition and payment reversal persist in 
   assert.equal(result.reversalQueued, true);
   assert.equal(result.reversalCommandCount, 1);
 });
+
+test('offline print jobs persist in the unified local outbox and retry idempotently', async t => {
+  const { server, origin } = await startStaticServer();
+  const browser = await chromium.launch({ headless: true });
+  const device = await setupDevice(browser, origin);
+  t.after(async () => {
+    await device.context.close();
+    await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  });
+
+  const ids = {
+    jobId: 'd2b3c4d5-1111-4222-8333-123456789abc',
+    invoiceId: 'e2b3c4d5-1111-4222-8333-123456789abc',
+    sourceDeviceId: 'b2b3c4d5-1111-4222-8333-123456789abc',
+    targetDeviceId: 'c2b3c4d5-1111-4222-8333-123456789abc'
+  };
+
+  const result = await device.page.evaluate(async ({ ids, storeId }) => {
+    const bridge = await import('/apps/shared/print-bridge-service.js');
+    const { openSyncDatabase } = await import('/apps/shared/sync-queue.js');
+    const db = await openSyncDatabase();
+    const input = {
+      ...ids,
+      storeId,
+      paperWidthMm: 58,
+      payload: { kind: 'sale', invoiceNumber: 'ف-۲۱', total: 250000 }
+    };
+    const first = await bridge.createLocalPrintJob(input, { db });
+    const repeated = await bridge.createLocalPrintJob(input, { db });
+    await bridge.markLocalPrintJobSending(ids.jobId, { db });
+    await bridge.failLocalPrintJob(ids.jobId, 'offline', { retryable: true, db });
+    const pending = await bridge.listLocalPrintJobs({ storeId, statuses: ['pending'] }, { db });
+    await bridge.markLocalPrintJobSending(ids.jobId, { db });
+    await bridge.acknowledgeLocalPrintJob(ids.jobId, { db });
+    const empty = await bridge.listLocalPrintJobs({ storeId }, { db });
+    db.close();
+    return {
+      firstStatus: first.status,
+      repeatedJobId: repeated.jobId,
+      pendingCount: pending.length,
+      pendingStatus: pending[0]?.status,
+      emptyCount: empty.length
+    };
+  }, { ids, storeId });
+
+  assert.equal(result.firstStatus, 'pending');
+  assert.equal(result.repeatedJobId, ids.jobId);
+  assert.equal(result.pendingCount, 1);
+  assert.equal(result.pendingStatus, 'pending');
+  assert.equal(result.emptyCount, 0);
+});
