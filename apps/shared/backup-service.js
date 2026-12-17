@@ -11,8 +11,8 @@ import {
 
 export const BACKUP_FORMAT = 'hesab-man-offline-backup';
 export const BACKUP_FORMAT_VERSION = 1;
-const DEVICE_BOUND_QUEUE_STORES = new Set([
-  'sync_commands', 'check_transition_commands', 'payment_reversal_commands'
+const IDEMPOTENT_DEVICE_REPLAY_STORES = new Set([
+  'check_transition_commands', 'payment_reversal_commands'
 ]);
 
 function fail(code, details) {
@@ -109,7 +109,11 @@ export function buildBackupMergePlan(backup, targetStores, { targetDeviceId } = 
   const conflicts = [];
   let identical = 0;
   let skippedDeviceMetadata = 0;
+  let skippedDeviceLocalState = 0;
   const targetNames = new Set(Object.keys(targetStores || {}));
+  const resolvedTargetDeviceId = targetDeviceId ||
+    targetStores?.device_settings?.records?.find(record => record.key === 'primary')?.deviceId || null;
+  const sameDevice = Boolean(resolvedTargetDeviceId && backup.sourceDeviceId === resolvedTargetDeviceId);
 
   for (const [storeName, source] of Object.entries(backup.stores)) {
     if (!targetNames.has(storeName)) fail('backup_contains_unknown_store', { storeName });
@@ -119,21 +123,40 @@ export function buildBackupMergePlan(backup, targetStores, { targetDeviceId } = 
       skippedDeviceMetadata += source.records.length;
       continue;
     }
+    // A pull cursor belongs to one device. Importing another device's cursor
+    // could skip changes this destination has never downloaded.
+    if (storeName === 'sync_cursors' && !sameDevice) {
+      skippedDeviceLocalState += source.records.length;
+      continue;
+    }
+    // Main sync inbox idempotency is scoped by (store_id, device_id, key).
+    // Rebinding a copied command could duplicate a command already accepted by
+    // the source device after the backup was created. Require source sync first.
+    if (storeName === 'sync_commands' && !sameDevice) {
+      const pending = source.records.filter(record => ['pending', 'sending'].includes(record.status));
+      if (pending.length) {
+        fail('backup_pending_sync_commands_require_source_device', {
+          count: pending.length,
+          sourceDeviceId: backup.sourceDeviceId,
+          targetDeviceId: resolvedTargetDeviceId
+        });
+      }
+    }
+
     const existing = new Map(target.records.map(record => [
       recordKey(record, target.keyPath, storeName), record
     ]));
     for (const originalRecord of source.records) {
-      // Pending commands are delivered through the receiving device's authenticated
-      // sync session. Preserve their origin for audit, but rebind the transport
-      // device ID so the target device can actually flush the imported outbox.
+      // These RPC queues use globally unique command UUID receipts and verify
+      // store + actor + payload, so replay from the receiving device is safe.
       let record = originalRecord;
-      if (DEVICE_BOUND_QUEUE_STORES.has(storeName) && targetDeviceId &&
+      if (IDEMPOTENT_DEVICE_REPLAY_STORES.has(storeName) && resolvedTargetDeviceId &&
           typeof originalRecord.deviceId === 'string' &&
-          originalRecord.deviceId !== targetDeviceId) {
+          originalRecord.deviceId !== resolvedTargetDeviceId) {
         record = {
           ...originalRecord,
           originDeviceId: originalRecord.originDeviceId || originalRecord.deviceId,
-          deviceId: targetDeviceId,
+          deviceId: resolvedTargetDeviceId,
           status: originalRecord.status === 'sending' ? 'pending' : originalRecord.status
         };
       }
@@ -165,6 +188,8 @@ export function buildBackupMergePlan(backup, targetStores, { targetDeviceId } = 
     conflicts: Object.freeze(conflicts),
     identical,
     skippedDeviceMetadata,
+    skippedDeviceLocalState,
+    sameDevice,
     additions: writes.filter(item => item.operation === 'add').length,
     cursorUpdates: writes.filter(item => item.storeName === 'sync_cursors' && item.operation === 'put').length
   });
@@ -256,6 +281,8 @@ export async function previewLocalBackup(text, { context, db } = {}) {
     cursorUpdates: plan.cursorUpdates,
     identical: plan.identical,
     skippedDeviceMetadata: plan.skippedDeviceMetadata,
+    skippedDeviceLocalState: plan.skippedDeviceLocalState,
+    sameDevice: plan.sameDevice,
     conflicts: plan.conflicts
   });
 }
@@ -277,7 +304,8 @@ export async function restoreLocalBackup(text, { context, db } = {}) {
   if (!plan.writes.length) {
     return Object.freeze({
       added: 0, cursorUpdates: 0, identical: plan.identical,
-      skippedDeviceMetadata: plan.skippedDeviceMetadata, conflicts: 0
+      skippedDeviceMetadata: plan.skippedDeviceMetadata,
+      skippedDeviceLocalState: plan.skippedDeviceLocalState, conflicts: 0
     });
   }
 
@@ -300,6 +328,7 @@ export async function restoreLocalBackup(text, { context, db } = {}) {
     cursorUpdates: plan.cursorUpdates,
     identical: plan.identical,
     skippedDeviceMetadata: plan.skippedDeviceMetadata,
+    skippedDeviceLocalState: plan.skippedDeviceLocalState,
     conflicts: 0
   });
 }
