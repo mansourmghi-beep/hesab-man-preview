@@ -202,7 +202,7 @@ async function renderDesktopBackupPage() {
   const host=document.getElementById('desktopPageContent');
   host.innerHTML=[
     '<section class="panel"><h3>پشتیبان‌گیری و بازیابی</h3>',
-    '<p class="desktop-muted">فایل پشتیبان شامل اطلاعات محلی، فاکتورها، پرداخت‌ها، چک‌ها و عملیات همگام‌نشده همین فروشگاه است. این کار بدون اینترنت هم انجام می‌شود.</p>',
+    '<p class="desktop-muted">فایل پشتیبان شامل اطلاعات محلی، فاکتورها، پرداخت‌ها، چک‌ها و عملیات همگام‌نشده همین فروشگاه است. این کار بدون اینترنت هم انجام می‌شود. برای انتقال صف اصلی همگام‌سازی به دستگاه دیگر، ابتدا دستگاه مبدأ را آنلاین و کاملاً همگام کنید و سپس فایل تازه بگیرید.</p>',
     '<div class="desktop-actions"><button class="btn primary" id="desktopCreateBackup">ساخت فایل پشتیبان</button><button class="btn" id="desktopChooseBackup">انتخاب فایل برای بازیابی</button><input id="desktopBackupFile" type="file" accept=".json,application/json" hidden></div>',
     '<div id="desktopBackupStatus" class="desktop-muted" aria-live="polite">بازیابی ابتدا بررسی می‌شود؛ هیچ اطلاعات موجودی بدون تأیید جایگزین نخواهد شد.</div>',
     '<div id="desktopBackupPreview"></div></section>'
@@ -235,14 +235,14 @@ async function renderDesktopBackupPage() {
         preview.innerHTML='<div class="desktop-muted">'+plan.conflicts.slice(0,8).map(function(item){return esc(item.storeName)+' · '+esc(item.key);}).join('<br>')+'</div>';
         return;
       }
-      preview.innerHTML='<div class="desktop-muted">داده جدید برای افزودن: '+money(plan.additions)+' · به‌روزرسانی cursor: '+money(plan.cursorUpdates)+' · رکوردهای یکسان: '+money(plan.identical)+' · تنظیمات اختصاصی دستگاه که حفظ می‌شوند: '+money(plan.skippedDeviceMetadata)+'</div>';
+      preview.innerHTML='<div class="desktop-muted">داده جدید برای افزودن: '+money(plan.additions)+' · به‌روزرسانی cursor: '+money(plan.cursorUpdates)+' · رکوردهای یکسان: '+money(plan.identical)+' · تنظیمات اختصاصی دستگاه که حفظ می‌شوند: '+money(plan.skippedDeviceMetadata)+' · cursor اختصاصی مبدأ که منتقل نمی‌شود: '+money(plan.skippedDeviceLocalState)+'</div>';
       status.textContent='فایل معتبر است و با اطلاعات موجود تعارض ندارد.';
       if(!window.confirm('این اطلاعات به‌صورت ادغام غیرمخرب اضافه شود؟ داده‌های موجود جایگزین یا حذف نمی‌شوند.'))return;
       const result=await core().restoreLocalBackup(text,{context:context()});
       status.textContent='بازیابی انجام شد؛ '+money(result.added)+' رکورد اضافه و '+money(result.cursorUpdates)+' نشانگر همگام‌سازی به‌روزرسانی شد.';
       await renderDesktopLivePage('پشتیبان‌گیری');
     }catch(error){
-      status.textContent='بازیابی انجام نشد: '+(error.code||error.message||'خطای نامشخص')+'؛ داده‌های موجود حفظ شدند.';
+      status.textContent='بازیابی انجام نشد: '+(error.code==='backup_pending_sync_commands_require_source_device'?'ابتدا دستگاه مبدأ را آنلاین و کامل همگام کنید و سپس فایل پشتیبان تازه بگیرید.':(error.code||error.message||'خطای نامشخص'))+'؛ داده‌های موجود حفظ شدند.';
     }finally{fileInput.value='';}
   };
 }
