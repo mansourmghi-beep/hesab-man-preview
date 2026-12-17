@@ -61,6 +61,39 @@ SQL
 docker run --rm --network host "$PG_TOOLS_IMAGE" psql "$LOCAL_DATABASE_URL" -v ON_ERROR_STOP=1 \
   -c 'DROP SCHEMA public CASCADE;'
 
+# The public schema teardown can remove the minimal auth stub through cross-schema dependencies.
+# Recreate Supabase Auth stubs after teardown, before restoring dependent foreign keys.
+docker run --rm --network host "$PG_TOOLS_IMAGE" psql "$LOCAL_DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+CREATE SCHEMA IF NOT EXISTS auth;
+CREATE TABLE IF NOT EXISTS auth.users (id uuid PRIMARY KEY);
+
+CREATE OR REPLACE FUNCTION auth.uid()
+RETURNS uuid
+LANGUAGE sql STABLE
+AS $fn$
+  SELECT NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid
+$fn$;
+
+CREATE OR REPLACE FUNCTION auth.role()
+RETURNS text
+LANGUAGE sql STABLE
+AS $fn$
+  SELECT NULLIF(current_setting('request.jwt.claim.role', true), '')
+$fn$;
+
+CREATE OR REPLACE FUNCTION auth.jwt()
+RETURNS jsonb
+LANGUAGE sql STABLE
+AS $fn$
+  SELECT COALESCE(NULLIF(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb)
+$fn$;
+
+GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION auth.uid() TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION auth.role() TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION auth.jwt() TO anon, authenticated, service_role;
+SQL
+
 # Restore the captured DDL into the disposable local database only.
 docker run --rm --network host -v "$SCHEMA_DUMP:/tmp/schema.sql:ro" "$PG_TOOLS_IMAGE" \
   psql "$LOCAL_DATABASE_URL" -v ON_ERROR_STOP=1 -f /tmp/schema.sql
