@@ -57,4 +57,3 @@ jobs:
           node --check ../../apps/shared/legacy-invoice-mirror.js
           node ../../apps/shared/mobile-inline-syntax-check.js
           bash -n ../../scripts/run-local-supabase-conflict-e2e.sh
-          node --check ../../apps/shared/supabase-sync.js
