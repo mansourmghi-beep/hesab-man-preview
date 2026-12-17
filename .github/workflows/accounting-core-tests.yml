@@ -39,6 +39,7 @@ jobs:
           node --check ../../apps/shared/backup-service.js
           node --check ../../apps/shared/barcode-scanner.js
           node --check ../../apps/shared/print-layout.js
+          node --check ../../apps/shared/print-bridge-service.js
           node --check ../../apps/shared/vendor/html5-qrcode-2.3.9.min.js
           node --check ../../apps/shared/offline-repository.js
           node --check ../../apps/shared/product-service.js
