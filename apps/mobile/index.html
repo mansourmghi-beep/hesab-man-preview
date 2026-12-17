@@ -3224,8 +3224,11 @@
         showPage('dashboard');
       } catch(err) {
         console.error('Backup restore failed:',err);
-        previewNode.textContent='بازیابی انجام نشد؛ اطلاعات فعلی حفظ شدند.';
-        toast(err.code==='backup_pending_sync_commands_require_source_device'?'برای انتقال امن، ابتدا دستگاه مبدأ را آنلاین و کامل همگام کنید و سپس پشتیبان تازه بگیرید.':'خطا در بازیابی: '+(err.code||err.message||'فایل نامعتبر'));
+        const message=err.code==='backup_pending_sync_commands_require_source_device'
+          ? 'برای انتقال امن، ابتدا دستگاه مبدأ را آنلاین و کامل همگام کنید و سپس پشتیبان تازه بگیرید.'
+          : 'بازیابی انجام نشد؛ اطلاعات فعلی حفظ شدند. '+(err.code||err.message||'فایل نامعتبر');
+        previewNode.textContent=message;
+        toast(message);
       } finally {
         e.target.value='';
       }
