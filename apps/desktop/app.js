@@ -167,6 +167,7 @@ async function renderDesktopLivePage(name) {
   if (name === 'فاکتور فروش') { await renderDesktopInvoicePage('sale'); return; }
   if (name === 'فاکتور خرید') { await renderDesktopInvoicePage('purchase'); return; }
   if (name === 'فهرست فاکتورها') { await renderDesktopInvoiceRegister(); return; }
+  if (name === 'صف چاپ') { await renderDesktopPrintQueue(); return; }
   if (name === 'برگشت از فروش') { await renderDesktopReturnPage('sale_return'); return; }
   if (name === 'برگشت از خرید') { await renderDesktopReturnPage('purchase_return'); return; }
   if (name === 'طرف‌حساب‌ها') { await renderDesktopSuppliers(); return; }
@@ -821,6 +822,80 @@ function printDesktopInvoice(kind,calculation,items,meta) {
   window.print();
 }
 
+let desktopPrintQueueBusy = false;
+
+async function renderDesktopPrintQueue() {
+  const host = document.getElementById('desktopPageContent');
+  if (!host || desktopPrintQueueBusy) return;
+  desktopPrintQueueBusy = true;
+  host.innerHTML = '<section class="panel"><h3>صف چاپ رسیدهای موبایل</h3><p class="desktop-muted">در حال بررسی درخواست‌های چاپ این لپ‌تاپ…</p></section>';
+  try {
+    if (!navigator.onLine) {
+      host.innerHTML = '<section class="panel"><h3>صف چاپ رسیدهای موبایل</h3><p class="desktop-muted">برای دریافت درخواست‌های جدید، لپ‌تاپ باید به اینترنت متصل باشد. درخواست‌های قبلی روی سرور باقی می‌مانند.</p><button class="btn" id="desktopPrintQueueRefresh">تلاش دوباره</button></section>';
+      document.getElementById('desktopPrintQueueRefresh').onclick = renderDesktopPrintQueue;
+      return;
+    }
+    const supabase = await core().getSupabaseClient();
+    const jobs = await core().listQueuedPrintJobs(supabase, context().deviceId);
+    if (!jobs.length) {
+      host.innerHTML = '<section class="panel"><div class="section-head"><h3>صف چاپ رسیدهای موبایل</h3><button class="btn" id="desktopPrintQueueRefresh">بروزرسانی</button></div><p class="desktop-muted">درخواست چاپی در صف این لپ‌تاپ نیست.</p></section>';
+      document.getElementById('desktopPrintQueueRefresh').onclick = renderDesktopPrintQueue;
+      return;
+    }
+    host.innerHTML = '<section class="panel"><div class="section-head"><h3>صف چاپ رسیدهای موبایل</h3><button class="btn" id="desktopPrintQueueRefresh">بروزرسانی</button></div><p class="desktop-muted">هر درخواست فقط پس از انتخاب شما چاپ می‌شود. پس از بسته‌شدن پنجره چاپ، نتیجه را تأیید کنید تا از چاپ تکراری جلوگیری شود.</p><div class="table-wrap"><table class="table"><thead><tr><th>شماره/شناسه</th><th>نوع</th><th>کاغذ</th><th>زمان درخواست</th><th>اقدام</th></tr></thead><tbody>' +
+      jobs.map(job => '<tr><td>' + esc(job.payload?.meta?.invoiceNumber || job.invoice_id) + '</td><td>' + esc(job.payload?.kind || 'فاکتور') + '</td><td>' + money(job.paper_width_mm) + ' mm</td><td>' + esc(new Date(job.created_at).toLocaleString('fa-IR')) + '</td><td><button class="btn primary" data-print-job="' + esc(job.id) + '">چاپ رسید</button></td></tr>').join('') +
+      '</tbody></table></div></section>';
+    document.getElementById('desktopPrintQueueRefresh').onclick = renderDesktopPrintQueue;
+    host.querySelectorAll('[data-print-job]').forEach(button => {
+      button.onclick = () => printQueuedDesktopJob(button.dataset.printJob);
+    });
+  } catch (error) {
+    console.error('Desktop print queue load failed:', error);
+    host.innerHTML = '<section class="panel"><h3>صف چاپ در دسترس نیست</h3><p class="desktop-muted">' + esc(error.message || 'خطای نامشخص') + '</p><button class="btn" id="desktopPrintQueueRefresh">تلاش دوباره</button></section>';
+    document.getElementById('desktopPrintQueueRefresh').onclick = renderDesktopPrintQueue;
+  } finally {
+    desktopPrintQueueBusy = false;
+  }
+}
+
+async function printQueuedDesktopJob(jobId) {
+  if (!navigator.onLine) return notice('برای دریافت و ثبت وضعیت چاپ، اینترنت لپ‌تاپ لازم است.');
+  const targetDeviceId = context()?.deviceId;
+  let claim = null;
+  try {
+    const supabase = await core().getSupabaseClient();
+    claim = await core().claimQueuedPrintJob(supabase, jobId, targetDeviceId);
+    if (!claim) throw new Error('درخواست چاپ دیگر در صف نیست.');
+    await core().startClaimedPrintJob(supabase, jobId, targetDeviceId, claim.claim_token);
+    const area = document.getElementById('desktopPrintArea') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'desktopPrintArea' }));
+    area.innerHTML = core().renderInvoiceReceipt({
+      ...claim.payload,
+      widthMm: claim.paper_width_mm
+    });
+    window.print();
+    const confirmed = window.confirm('آیا رسید از چاپگر خارج شد و چاپ آن موفق بود؟');
+    await core().finishClaimedPrintJob(
+      supabase, jobId, targetDeviceId, claim.claim_token,
+      confirmed ? 'printed' : 'failed',
+      confirmed ? null : 'کاربر چاپ موفق را تأیید نکرد؛ برای جلوگیری از چاپ تکراری، این درخواست خودکار تکرار نمی‌شود.'
+    );
+    notice(confirmed ? 'چاپ به‌عنوان موفق ثبت شد.' : 'این درخواست ناموفق علامت‌گذاری شد؛ برای چاپ دوباره درخواست جدید بسازید.');
+  } catch (error) {
+    console.error('Desktop print job failed:', error);
+    if (claim?.claim_token) {
+      try {
+        const supabase = await core().getSupabaseClient();
+        await core().finishClaimedPrintJob(supabase, jobId, targetDeviceId, claim.claim_token, 'failed', error.message || 'print_failed');
+      } catch (finishError) {
+        console.warn('Print failure status remains unresolved; no automatic retry is attempted:', finishError);
+      }
+    }
+    notice('چاپ انجام نشد: ' + (error.message || 'خطای نامشخص'));
+  } finally {
+    await renderDesktopPrintQueue();
+  }
+}
+
 async function renderDesktopInvoiceRegister() {
   const host=document.getElementById('desktopPageContent');
   try {
@@ -1395,6 +1470,13 @@ function initializeDesktopLiveApp() {
   updateDesktopConnectionStatus();
   window.addEventListener('online',updateDesktopConnectionStatus);
   window.addEventListener('offline',updateDesktopConnectionStatus);
+  window.printQueuedDesktopJob = printQueuedDesktopJob;
+  window.addEventListener('online', function() {
+    if (desktopLivePage === 'صف چاپ') void renderDesktopPrintQueue();
+  });
+  setInterval(function() {
+    if (desktopLivePage === 'صف چاپ' && navigator.onLine) void renderDesktopPrintQueue();
+  }, 7000);
   const originalSetPage = window.setPage;
   window.setPage = desktopSetPage;
   const actionButtons = document.querySelectorAll('#overlay .action');
