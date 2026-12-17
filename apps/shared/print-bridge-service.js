@@ -57,7 +57,7 @@ export function validatePrintJobInput(input = {}) {
   const targetDeviceId = requiredUuid(input.targetDeviceId, 'target_device_id');
   if (sourceDeviceId === targetDeviceId) fail('print_source_and_target_must_differ');
   const paperWidthMm = Number(input.paperWidthMm || 58);
-  if (![58, 80].includes(paperWidthMm)) fail('print_paper_width_invalid');
+  if (![58, 80, 210].includes(paperWidthMm)) fail('print_paper_width_invalid');
   const payload = safeJson(input.payload);
   if (!payload || Array.isArray(payload) || typeof payload !== 'object') fail('print_payload_object_required');
   if (new TextEncoder().encode(JSON.stringify(payload)).length > 262144) fail('print_payload_too_large');
