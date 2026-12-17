@@ -63,7 +63,7 @@ export function renderInvoiceReceipt({
   const contentWidth = Number(widthMm) - 6;
   return [
     '<style>',
-    '@page{size:', Number(widthMm), 'mm auto;margin:3mm}',
+    '@page{size:', Number(widthMm), Number(widthMm) === 210 ? 'mm 297mm' : 'mm auto', ';margin:3mm}',
     '#desktopPrintArea{display:none!important;width:', contentWidth, 'mm!important;max-width:', contentWidth, 'mm!important;margin:0 auto!important;padding:0!important;color:#111!important;background:#fff!important;font-family:Tahoma,Arial,sans-serif!important;direction:rtl!important;font-size:9pt!important;line-height:1.55!important}',
     '#desktopPrintArea *{box-sizing:border-box!important;visibility:visible!important}',
     '@media print{body>*:not(#desktopPrintArea){display:none!important}#desktopPrintArea{display:block!important;position:absolute!important;left:0!important;top:0!important}}',
