@@ -790,7 +790,7 @@ test('offline print jobs persist in the unified local outbox and retry idempoten
     };
   }, { ids, storeId });
 
-  assert.equal(result.firstStatus, 'waiting_invoice');
+  assert.equal(result.firstStatus, 'pending', 'new print jobs enter the durable local outbox before invoice readiness is evaluated');
   assert.equal(result.repeatedJobId, ids.jobId);
   assert.equal(result.pendingCount, 1);
   assert.equal(result.pendingStatus, 'pending');
