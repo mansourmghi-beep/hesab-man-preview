@@ -534,14 +534,14 @@
 
   <!-- Products -->
   <div class="page" id="page-products">
-    <input type="text" class="search-box" id="productSearch" placeholder="جستجوی کالا..." oninput="renderProducts()" />
+    <div class="flex" style="gap:8px"><input type="text" class="search-box" id="productSearch" placeholder="جستجوی نام، کد یا بارکد کالا..." oninput="renderProducts()" /><button class="btn btn-outline" type="button" onclick="scanMobileBarcode('productSearch')">اسکن</button></div>
     <div class="flex mb-2"><button class="btn btn-primary flex-1" onclick="openProductModal()">+ کالای جدید</button><button class="btn btn-outline flex-1" onclick="openCategoryManager()">مدیریت دسته‌بندی‌ها</button></div>
     <div id="productsList" class="grid-products"></div>
   </div>
 
   <!-- Sale -->
   <div class="page" id="page-sale">
-    <input type="text" class="search-box" id="saleSearch" placeholder="جستجوی کالا برای فروش..." oninput="renderSaleProducts()" />
+    <div class="flex" style="gap:8px"><input type="text" class="search-box" id="saleSearch" placeholder="جستجوی کالا برای فروش..." oninput="renderSaleProducts()" /><button class="btn btn-outline" type="button" onclick="scanMobileBarcode(null,'sale')">اسکن و افزودن</button></div>
     <div id="saleProducts" class="grid-products"></div>
     <div class="cart-bar" id="saleCartBar">
       <div>
@@ -1300,6 +1300,20 @@
       }catch(error){toast('حذف دسته‌بندی انجام نشد: '+error.message);}
     }
 
+    async function scanMobileBarcode(targetId, cartKind) {
+      try {
+        const core=globalThis.HesabManCore;
+        if(!core?.scanBarcode)throw new Error('barcode_scanner_not_ready');
+        const code=await core.scanBarcode({title:'اسکن بارکد کالا'});
+        if(!code)return;
+        if(targetId){const field=document.getElementById(targetId);if(field){field.value=code;field.dispatchEvent(new Event('input',{bubbles:true}));}return;}
+        const product=products.find(item=>String(item.barcode||'').trim()===String(code).trim());
+        if(!product)return toast('کالایی با این بارکد ثبت نشده است؛ ابتدا کالا را تعریف کنید.');
+        if(cartKind==='sale')await addToSaleCart(product.id);
+        else if(cartKind==='purchase')addToPurchaseCart(product.id);
+      }catch(error){toast(error.message==='barcode_camera_requires_secure_context'?'برای استفاده از دوربین، برنامه باید از نشانی امن HTTPS باز شود.':error.message==='barcode_scanner_library_unavailable'?'ماژول اسکن بارکد هنوز بارگذاری نشده است.':'دسترسی دوربین ممکن نشد؛ مجوز دوربین را بررسی کنید.');}
+    }
+
     async function saveProduct(id) {
       const name = document.getElementById('p-name').value.trim();
       if (!name) return toast('نام کالا را وارد کنید');
@@ -1373,7 +1387,7 @@
     function renderSaleProducts() {
       const q = (document.getElementById('saleSearch')?.value || '').trim().toLowerCase();
       let list = products;
-      if (q) list = products.filter(p => p.name.toLowerCase().includes(q));
+      if (q) list = products.filter(p => [p.name,p.barcode,p.sku].some(value => String(value || '').toLocaleLowerCase('fa').includes(q)));
       const el = document.getElementById('saleProducts');
       if (!list.length) {
         el.innerHTML = '<div class="empty-state" style="grid-column:1/-1"><div class="icon">📦</div>کالایی نیست</div>';
@@ -1579,9 +1593,9 @@
 
     // ========== Purchase Cart ==========
     function renderPurchaseProducts() {
-      const q = (document.getElementById('purchaseSearch')?.value || '').trim().toLowerCase();
+      const q = (document.getElementById('purchaseSearch')?.value || '').trim().toLocaleLowerCase('fa');
       let list = products;
-      if (q) list = products.filter(p => p.name.toLowerCase().includes(q));
+      if (q) list = products.filter(p => [p.name,p.barcode,p.sku].some(value => String(value || '').toLocaleLowerCase('fa').includes(q)));
       const el = document.getElementById('purchaseProducts');
       if (!list.length) {
         el.innerHTML = '<div class="empty-state" style="grid-column:1/-1"><div class="icon">📦</div>کالایی نیست. اول کالا تعریف کنید</div>';
@@ -3466,6 +3480,7 @@
       if (e.target.id === 'modal') closeModal();
     });
   </script>
+<script src="../shared/vendor/html5-qrcode-2.3.9.min.js"></script>
 <script type="module" src="../shared/core-bridge.js"></script>
 <script type="module" src="../shared/supabase-auth-bridge.js"></script>
 </body>
