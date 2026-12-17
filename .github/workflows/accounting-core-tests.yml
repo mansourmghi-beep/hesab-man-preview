@@ -8,12 +8,19 @@ on:
     branches:
       - hesab-man-21-staging
 
+# The pull-request workflow is loaded from the BASE branch. Keep concurrency
+# here so stale queued runs for the same branch/event are superseded.
+concurrency:
+  group: accounting-core-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - name: Checkout staging branch
         uses: actions/checkout@v4
@@ -21,22 +28,34 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
+      - name: Install browser test runtime
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
       - name: Run accounting core tests
         working-directory: packages/accounting-core
         run: |
           npm test
           node --test ../../apps/shared/*.test.js
+          node --check ../../apps/shared/sync-queue.js
           node --check ../../apps/shared/supabase-auth.js
           node --check ../../apps/shared/supabase-client.js
           node --check ../../apps/shared/supabase-auth-bridge.js
           node --check ../../apps/shared/supabase-sync.js
+          node --check ../../apps/shared/backup-service.js
+          node --check ../../apps/shared/barcode-scanner.js
+          node --check ../../apps/shared/print-layout.js
+          node --check ../../apps/shared/print-bridge-service.js
+          node --check ../../apps/shared/vendor/html5-qrcode-2.3.9.min.js
           node --check ../../apps/shared/offline-repository.js
           node --check ../../apps/shared/product-service.js
           node --check ../../apps/shared/legacy-id-map.js
           node --check ../../apps/shared/core-bridge.js
           node --check ../../apps/shared/stock-service.js
           node --check ../../apps/shared/operations-service.js
+          node --check ../../apps/desktop/auth.js
           node --check ../../apps/desktop/app.js
           node --check ../../apps/shared/invoice-service.js
           node --check ../../apps/shared/legacy-invoice-mirror.js
-          node --check ../../apps/shared/supabase-sync.js
+          node ../../apps/shared/mobile-inline-syntax-check.js
+          bash -n ../../scripts/run-local-supabase-conflict-e2e.sh
