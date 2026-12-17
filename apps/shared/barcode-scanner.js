@@ -103,3 +103,13 @@ export async function closeBarcodeScanner() {
     await stopScanner(state);
   }
 }
+
+
+export function normalizeBarcode(value) {
+  return String(value ?? '')
+    .normalize('NFKC')
+    .replace(/[۰-۹]/g, digit => String(digit.charCodeAt(0) - 0x06f0))
+    .replace(/[٠-٩]/g, digit => String(digit.charCodeAt(0) - 0x0660))
+    .replace(/\s+/g, '')
+    .trim();
+}
