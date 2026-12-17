@@ -25,6 +25,7 @@ const ASSETS = [
   '../shared/payment-reversal-service.js',
   '../shared/backup-service.js',
   '../shared/barcode-scanner.js',
+  '../shared/print-layout.js',
   '../shared/vendor/html5-qrcode-2.3.9.min.js',
   '../shared/legacy-invoice-mirror.js',
   '../../packages/accounting-core/index.js',
