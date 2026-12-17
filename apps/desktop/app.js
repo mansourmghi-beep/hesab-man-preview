@@ -824,6 +824,27 @@ function printDesktopInvoice(kind,calculation,items,meta) {
 
 let desktopPrintQueueBusy = false;
 
+let desktopPrintQueueCount = null;
+
+async function refreshDesktopPrintQueueBadge() {
+  const button = document.getElementById('desktopPrintQueueButton');
+  if (!button || !core() || !context()) return;
+  if (!navigator.onLine) {
+    button.textContent = 'صف چاپ (آفلاین)';
+    return;
+  }
+  try {
+    const supabase = await core().getSupabaseClient();
+    const jobs = await core().listQueuedPrintJobs(supabase, context().deviceId);
+    desktopPrintQueueCount = jobs.length;
+    button.textContent = 'صف چاپ (' + money(jobs.length) + ')';
+    button.title = jobs.length ? 'درخواست چاپ منتظر اقدام شماست' : 'درخواست چاپی در صف نیست';
+  } catch (error) {
+    console.warn('Desktop print queue badge refresh deferred:', error);
+    button.textContent = 'صف چاپ (—)';
+  }
+}
+
 async function renderDesktopPrintQueue() {
   const host = document.getElementById('desktopPageContent');
   if (!host || desktopPrintQueueBusy) return;
@@ -1503,10 +1524,15 @@ function initializeDesktopLiveApp() {
   window.addEventListener('offline',updateDesktopConnectionStatus);
   window.printQueuedDesktopJob = printQueuedDesktopJob;
   window.addEventListener('online', function() {
+    void refreshDesktopPrintQueueBadge();
     if (desktopLivePage === 'صف چاپ') void renderDesktopPrintQueue();
   });
+  void refreshDesktopPrintQueueBadge();
   setInterval(function() {
-    if (desktopLivePage === 'صف چاپ' && navigator.onLine) void renderDesktopPrintQueue();
+    if (navigator.onLine) {
+      void refreshDesktopPrintQueueBadge();
+      if (desktopLivePage === 'صف چاپ') void renderDesktopPrintQueue();
+    }
   }, 7000);
   const originalSetPage = window.setPage;
   window.setPage = desktopSetPage;
