@@ -466,21 +466,21 @@ function closeDesktopLiveProductEditor() {
 
 async function scanDesktopBarcodeForEditor() {
   try {
-    const code=await core().scanBarcode({title:'اسکن بارکد کالا'});
+    const code=await core().scanBarcode({title:'اسکن بارکد کالا',facingMode:'user'});
     if(code){const input=document.getElementById('desktopLiveBarcode');if(input)input.value=code;}
   } catch(error) { notice(error.message==='barcode_camera_requires_secure_context'?'برای استفاده از دوربین، برنامه باید از HTTPS باز شود.':'دسترسی دوربین ممکن نشد؛ مجوز دوربین را بررسی کنید.'); }
 }
 
 async function scanDesktopBarcodeForSearch() {
   try {
-    const code=await core().scanBarcode({title:'اسکن بارکد کالا'});
+    const code=await core().scanBarcode({title:'اسکن بارکد کالا',facingMode:'user'});
     if(code){const input=document.getElementById('desktopLiveSearch');input.value=code;input.dispatchEvent(new Event('input',{bubbles:true}));}
   } catch(error) { notice(error.message==='barcode_camera_requires_secure_context'?'برای استفاده از دوربین، برنامه باید از HTTPS باز شود.':'دسترسی دوربین ممکن نشد؛ مجوز دوربین را بررسی کنید.'); }
 }
 
 async function scanDesktopBarcodeForInvoice(kind) {
   try {
-    const code=await core().scanBarcode({title:'اسکن بارکد و افزودن کالا به فاکتور'});
+    const code=await core().scanBarcode({title:'اسکن بارکد و افزودن کالا به فاکتور',facingMode:'user'});
     if(!code)return;
     if(!desktopLiveProducts.length)desktopLiveProducts=await core().listProducts(context());
     const normalize=core().normalizeBarcode||function(value){return String(value||'').trim();};
