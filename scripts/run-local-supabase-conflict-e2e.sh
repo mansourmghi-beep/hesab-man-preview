@@ -5,18 +5,19 @@ set -euo pipefail
 : "${LOCAL_DATABASE_URL:?Set LOCAL_DATABASE_URL to the disposable local PostgreSQL service}"
 
 PG_TOOLS_IMAGE="${PG_TOOLS_IMAGE:-postgres:17}"
-SCHEMA_DUMP="${RUNNER_TEMP:-/tmp}/hesab-man-schema-only.sql"
+SCHEMA_DUMP="${RUNNER_TEMP:-/tmp}/hesab-man-schema-only.dump"
 
-# pg_dump --schema-only reads catalog definitions only. No rows or user data are exported.
+# Custom-format, schema-only dump: this exports definitions only, never table rows.
 docker run --rm --network host "$PG_TOOLS_IMAGE" \
-  sh -lc 'pg_dump "$1" --schema-only --no-owner --schema=public --schema=private --schema=extensions' sh "$SUPABASE_DB_URL" \
+  sh -lc 'pg_dump "$1" --format=custom --schema-only --no-owner --schema=public --schema=private --schema=extensions' sh "$SUPABASE_DB_URL" \
   > "$SCHEMA_DUMP"
 
-if grep -Eq '^(COPY |INSERT INTO )' "$SCHEMA_DUMP"; then
-  echo "Refusing to continue: schema-only dump unexpectedly contains row data." >&2
-  exit 1
-fi
+# Fail closed if pg_dump produced an empty or unreadable archive.
+docker run --rm --network host -v "$SCHEMA_DUMP:/tmp/schema.dump:ro" "$PG_TOOLS_IMAGE" \
+  pg_restore --list /tmp/schema.dump > "${RUNNER_TEMP:-/tmp}/hesab-man-schema-archive.list"
+test -s "${RUNNER_TEMP:-/tmp}/hesab-man-schema-archive.list"
 
+# Create only the local test roles. No SQL below this point connects to Supabase.
 docker run --rm --network host "$PG_TOOLS_IMAGE" psql "$LOCAL_DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
 DO $roles$
 BEGIN
@@ -25,44 +26,17 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN CREATE ROLE service_role NOLOGIN; END IF;
 END;
 $roles$;
-
-CREATE SCHEMA IF NOT EXISTS auth;
-CREATE TABLE IF NOT EXISTS auth.users (id uuid PRIMARY KEY);
-
-CREATE OR REPLACE FUNCTION auth.uid()
-RETURNS uuid
-LANGUAGE sql STABLE
-AS $fn$
-  SELECT NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid
-$fn$;
-
-CREATE OR REPLACE FUNCTION auth.role()
-RETURNS text
-LANGUAGE sql STABLE
-AS $fn$
-  SELECT NULLIF(current_setting('request.jwt.claim.role', true), '')
-$fn$;
-
-CREATE OR REPLACE FUNCTION auth.jwt()
-RETURNS jsonb
-LANGUAGE sql STABLE
-AS $fn$
-  SELECT COALESCE(NULLIF(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb)
-$fn$;
-
-GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION auth.uid() TO anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION auth.role() TO anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION auth.jwt() TO anon, authenticated, service_role;
 SQL
 
-# The stock PostgreSQL service creates public by default; pg_dump also emits CREATE SCHEMA public.
-# Remove the default schema in this disposable database so the dump can recreate it exactly once.
+# The stock PostgreSQL service creates public by default; remove it so the archive can recreate it.
 docker run --rm --network host "$PG_TOOLS_IMAGE" psql "$LOCAL_DATABASE_URL" -v ON_ERROR_STOP=1 \
   -c 'DROP SCHEMA public CASCADE;'
 
-# The public schema teardown can remove the minimal auth stub through cross-schema dependencies.
-# Recreate Supabase Auth stubs after teardown, before restoring dependent foreign keys.
+# Restore pre-data first (schemas, types, tables, functions). Foreign keys and triggers are
+# post-data objects, so Supabase Auth stubs can be installed safely between these phases.
+docker run --rm --network host -v "$SCHEMA_DUMP:/tmp/schema.dump:ro" "$PG_TOOLS_IMAGE" \
+  pg_restore --section=pre-data --no-owner --dbname="$LOCAL_DATABASE_URL" /tmp/schema.dump
+
 docker run --rm --network host "$PG_TOOLS_IMAGE" psql "$LOCAL_DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
 CREATE SCHEMA IF NOT EXISTS auth;
 CREATE TABLE IF NOT EXISTS auth.users (id uuid PRIMARY KEY);
@@ -94,16 +68,9 @@ GRANT EXECUTE ON FUNCTION auth.role() TO anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION auth.jwt() TO anon, authenticated, service_role;
 SQL
 
-# Diagnostic: show schema creation/drop statements and auth references in the DDL dump.
-echo "=== schema DDL markers ==="
-grep -nE '^(CREATE|DROP) SCHEMA (auth|public)|REFERENCES auth\\.users' "$SCHEMA_DUMP" | head -80 || true
-echo "=== DDL around first auth.users foreign key ==="
-AUTH_FK_LINE="$(grep -n -m1 'REFERENCES auth.users' "$SCHEMA_DUMP" | cut -d: -f1 || true)"
-if [[ -n "$AUTH_FK_LINE" ]]; then START_LINE=$((AUTH_FK_LINE > 8 ? AUTH_FK_LINE - 8 : 1)); END_LINE=$((AUTH_FK_LINE + 4)); sed -n "${START_LINE},${END_LINE}p" "$SCHEMA_DUMP"; fi
-
-# Restore the captured DDL into the disposable local database only.
-docker run --rm --network host -v "$SCHEMA_DUMP:/tmp/schema.sql:ro" "$PG_TOOLS_IMAGE" \
-  psql "$LOCAL_DATABASE_URL" -v ON_ERROR_STOP=1 -f /tmp/schema.sql
+# Restore constraints, indexes, triggers, and other post-data objects after auth.users exists.
+docker run --rm --network host -v "$SCHEMA_DUMP:/tmp/schema.dump:ro" "$PG_TOOLS_IMAGE" \
+  pg_restore --section=post-data --no-owner --dbname="$LOCAL_DATABASE_URL" /tmp/schema.dump
 
 # Build two synthetic device submissions, then process them concurrently against one row.
 docker run --rm --network host -v "$GITHUB_WORKSPACE/supabase/tests/local_sync_conflict_setup.sql:/tmp/setup.sql:ro" "$PG_TOOLS_IMAGE" \
