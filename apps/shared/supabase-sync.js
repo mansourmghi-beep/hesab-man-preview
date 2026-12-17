@@ -328,7 +328,15 @@ export async function syncWithSupabase({
   const roleEligible = COMMAND_ROLES.has(context.role) ? localCommands : [];
   const pending = [];
   let deferredInvoicePaymentCommands = 0;
+  let deferredUnsupportedCommands = 0;
   for (const command of roleEligible) {
+    // New command contracts stay durable in the outbox until their matching
+    // server RPC/inbox implementation is deployed. Never let one unsupported
+    // command block unrelated accounting synchronization.
+    if (!SUPPORTED_ENTITIES.has(command.entityType)) {
+      deferredUnsupportedCommands += 1;
+      continue;
+    }
     if (command.entityType === 'payment_commands') {
       const invoiceId = command.payload?.invoice_id;
       const invoice = invoiceId ? await (queue.getLocalEntity || getLocalEntity)({
@@ -380,6 +388,7 @@ export async function syncWithSupabase({
     pushedCommands: pending.length,
     skippedLocalCommands: localCommands.length - pending.length,
     deferredInvoicePaymentCommands,
+    deferredUnsupportedCommands,
     pushBatches: Object.freeze(pushes),
     backgroundInboxProcess,
     pull
