@@ -146,6 +146,7 @@ async function renderDesktopLivePage(name) {
     host.innerHTML = [
       name === 'نمای کلی' ? '<section class="desktop-welcome"><div><span class="desktop-eyebrow">GALLERY PERSIAN · WORKSPACE</span><h1>فضای کاری گالری پرشین</h1><p>مدیریت یکپارچه فروشگاه، موجودی و امور مالی</p></div><div class="desktop-welcome-mark">گ</div></section>' : '',
       '<div class="desktop-toolbar"><input id="desktopLiveSearch" placeholder="جستجوی نام، دسته، کد یا بارکد کالا...">',
+      '<button class="btn" type="button" id="desktopScanProduct">اسکن بارکد</button>',
       '<button class="btn primary" type="button" id="desktopAddProduct">＋ افزودن کالای جدید</button></div>',
       '<div class="stats">',
       '<div class="stat"><span class="label">تعداد کالاها</span><strong id="desktopLiveProductCount">—</strong><small>کالاهای فعال</small></div>',
@@ -158,6 +159,7 @@ async function renderDesktopLivePage(name) {
       '<p class="desktop-muted" id="desktopLiveSyncStatus">تغییرات ابتدا در دستگاه ذخیره و سپس همگام می‌شوند.</p>'
     ].join('');
     document.getElementById('desktopLiveSearch').addEventListener('input', renderDesktopLiveProducts);
+    document.getElementById('desktopScanProduct').addEventListener('click', scanDesktopBarcodeForSearch);
     document.getElementById('desktopAddProduct').addEventListener('click', function() { openDesktopLiveProductEditor(); });
     await renderDesktopLiveProducts();
     return;
@@ -439,7 +441,7 @@ function openDesktopLiveProductEditor(productId) {
     '<div class="desktop-field"><label>دسته‌بندی</label><input id="desktopLiveCategory" maxlength="120" value="' + esc(product ? product.categoryName : '') + '"></div>',
     '<div class="desktop-field"><label>واحد</label><input id="desktopLiveUnit" maxlength="50" value="' + esc(product ? product.unit_name : 'عدد') + '"></div>',
     '<div class="desktop-field"><label>کد کالا</label><input id="desktopLiveSku" value="' + esc(product ? product.sku : '') + '"></div>',
-    '<div class="desktop-field"><label>بارکد</label><input id="desktopLiveBarcode" inputmode="numeric" value="' + esc(product ? product.barcode : '') + '"></div>',
+    '<div class="desktop-field"><label>بارکد</label><div style="display:flex;gap:7px"><input id="desktopLiveBarcode" inputmode="numeric" value="' + esc(product ? product.barcode : '') + '"><button class="btn" type="button" id="desktopScanEditBarcode">اسکن</button></div></div>',
     '<div class="desktop-field"><label>قیمت فروش (تومان)</label><input id="desktopLiveSalePrice" inputmode="numeric" value="' + esc(product ? product.sale_price_toman : '') + '"></div>',
     '<div class="desktop-field"><label>قیمت خرید (مخفی؛ برای تغییر وارد کنید)</label><input id="desktopLiveBuyPrice" type="password" inputmode="numeric" placeholder="••••••"></div>',
     product ? '<div class="desktop-field"><label>موجودی فعلی</label><input value="' + money(product.stock) + ' ' + esc(product.unit_name || 'عدد') + '" readonly><span class="desktop-muted">اصلاح موجودی فقط از مسیر گردش انبار ثبت می‌شود.</span></div>' : '<div class="desktop-field"><label>موجودی افتتاحیه</label><input id="desktopLiveInitialStock" inputmode="decimal" value="0"></div>',
@@ -450,6 +452,7 @@ function openDesktopLiveProductEditor(productId) {
     '<button class="btn" id="desktopLiveCancelProduct">انصراف</button></div>'
   ].join('');
   document.getElementById('desktopLiveSaveProduct').addEventListener('click', function() { saveDesktopLiveProduct(product ? product.id : null); });
+  document.getElementById('desktopScanEditBarcode').addEventListener('click', scanDesktopBarcodeForEditor);
   document.getElementById('desktopLiveCancelProduct').addEventListener('click', closeDesktopLiveProductEditor);
   if (product) document.getElementById('desktopLiveArchiveProduct').addEventListener('click', function() { archiveDesktopLiveProduct(product.id); });
   overlay.classList.add('show');
@@ -458,6 +461,20 @@ function openDesktopLiveProductEditor(productId) {
 function closeDesktopLiveProductEditor() {
   const overlay = document.getElementById('desktopLiveProductEditor');
   if (overlay) overlay.classList.remove('show');
+}
+
+async function scanDesktopBarcodeForEditor() {
+  try {
+    const code=await core().scanBarcode({title:'اسکن بارکد کالا'});
+    if(code){const input=document.getElementById('desktopLiveBarcode');if(input)input.value=code;}
+  } catch(error) { notice(error.message==='barcode_camera_requires_secure_context'?'برای استفاده از دوربین، برنامه باید از HTTPS باز شود.':'دسترسی دوربین ممکن نشد؛ مجوز دوربین را بررسی کنید.'); }
+}
+
+async function scanDesktopBarcodeForSearch() {
+  try {
+    const code=await core().scanBarcode({title:'اسکن بارکد کالا'});
+    if(code){const input=document.getElementById('desktopLiveSearch');input.value=code;input.dispatchEvent(new Event('input',{bubbles:true}));}
+  } catch(error) { notice(error.message==='barcode_camera_requires_secure_context'?'برای استفاده از دوربین، برنامه باید از HTTPS باز شود.':'دسترسی دوربین ممکن نشد؛ مجوز دوربین را بررسی کنید.'); }
 }
 
 async function saveDesktopLiveProduct(productId) {
