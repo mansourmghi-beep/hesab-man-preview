@@ -18,8 +18,8 @@ export function renderInvoiceReceipt({
   meta = {},
   widthMm = 58
 } = {}) {
-  if (![58, 80].includes(Number(widthMm))) {
-    throw new RangeError('receipt_width_must_be_58_or_80_mm');
+  if (![58, 80, 210].includes(Number(widthMm))) {
+    throw new RangeError('receipt_width_must_be_58_80_or_210_mm');
   }
   if (!calculation || !Array.isArray(calculation.lines)) {
     throw new TypeError('receipt_calculation_required');
