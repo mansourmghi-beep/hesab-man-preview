@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createStockBasis, stockBasisDependencies } from './stock-basis.js';
+import { createStockBasis, stockBasisDependencies, captureStockBasisFromSnapshot } from './stock-basis.js';
 
 const p1='123e4567-e89b-42d3-a456-426614174000';
 const p2='223e4567-e89b-42d3-a456-426614174000';
@@ -42,4 +42,59 @@ test('extracts unique cross-product dependencies without changing per-product or
   ]});
   assert.deepEqual(deps.invoiceIds,[i1,i2]);
   assert.deepEqual(deps.stockCommandIds,[c1]);
+});
+
+
+test('captures per-product predecessor chains in durable sequence order from a local snapshot', () => {
+  const storeId='723e4567-e89b-42d3-a456-426614174000';
+  const deviceId='823e4567-e89b-42d3-a456-426614174000';
+  const manual='923e4567-e89b-42d3-a456-426614174000';
+  const earlierInvoice='a23e4567-e89b-42d3-a456-426614174000';
+  const laterInvoice='b23e4567-e89b-42d3-a456-426614174000';
+  const snapshot = captureStockBasisFromSnapshot({
+    storeId, deviceId, nextSequence: 4,
+    invoiceItems:[{product_id:p1},{product_id:p2},{product_id:p1}],
+    localEntities:[
+      {storeId,entityTable:'stock_movements',serverRevision:12,payload:{product_id:p1}},
+      {storeId,entityTable:'stock_movements',serverRevision:8,payload:{product_id:p2}}
+    ],
+    syncCommands:[
+      {storeId,deviceId,commandId:laterInvoice,entityType:'stock_post_intents',stockSequence:3,payload:{
+        invoice_id:laterInvoice,stock_basis:{version:1,products:[{product_id:p1}]}
+      }},
+      {storeId,deviceId,commandId:manual,entityType:'stock_commands',stockSequence:1,payload:{product_id:p1}},
+      {storeId,deviceId,commandId:earlierInvoice,entityType:'stock_post_intents',stockSequence:2,payload:{
+        invoice_id:earlierInvoice,stock_basis:{version:1,products:[{product_id:p1},{product_id:p2}]}
+      }}
+    ]
+  });
+  assert.deepEqual(snapshot.products,[
+    {product_id:p1,base_stock_revision:12,predecessor_invoice_ids:[earlierInvoice,laterInvoice],predecessor_stock_command_ids:[manual]},
+    {product_id:p2,base_stock_revision:8,predecessor_invoice_ids:[earlierInvoice],predecessor_stock_command_ids:[]}
+  ]);
+});
+
+test('fails closed when an earlier pending stock command has no durable sequence', () => {
+  const storeId='723e4567-e89b-42d3-a456-426614174000';
+  const deviceId='823e4567-e89b-42d3-a456-426614174000';
+  assert.throws(()=>captureStockBasisFromSnapshot({
+    storeId,deviceId,nextSequence:2,
+    invoiceItems:[{product_id:p1}],
+    localEntities:[],
+    syncCommands:[{storeId,deviceId,commandId:c1,entityType:'stock_commands',payload:{product_id:p1}}]
+  }),/stock_basis_unsequenced_predecessor/);
+});
+
+test('rejects duplicate device sequence numbers for relevant stock operations', () => {
+  const storeId='723e4567-e89b-42d3-a456-426614174000';
+  const deviceId='823e4567-e89b-42d3-a456-426614174000';
+  assert.throws(()=>captureStockBasisFromSnapshot({
+    storeId,deviceId,nextSequence:3,
+    invoiceItems:[{product_id:p1}],
+    localEntities:[],
+    syncCommands:[
+      {storeId,deviceId,commandId:c1,entityType:'stock_commands',stockSequence:1,payload:{product_id:p1}},
+      {storeId,deviceId,commandId:'623e4567-e89b-42d3-a456-426614174000',entityType:'stock_commands',stockSequence:1,payload:{product_id:p1}}
+    ]
+  }),/stock_basis_duplicate_sequence/);
 });
