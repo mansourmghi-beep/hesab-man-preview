@@ -116,26 +116,28 @@ export function captureStockBasisFromSnapshot({
     if (command.commandId === excludeCommandId) continue;
     const type = command.entityType;
     if (type !== 'stock_commands' && type !== 'stock_post_intents') continue;
-    const affects = type === 'stock_commands'
-      ? products.has(String(command.payload?.product_id || '').toLowerCase())
-      : (command.payload?.stock_basis?.products || []).some(entry =>
-          products.has(String(entry?.product_id || '').toLowerCase())
-        );
-    if (!affects) continue;
+    const affectedProducts = type === 'stock_commands'
+      ? [String(command.payload?.product_id || '').toLowerCase()].filter(id => products.has(id))
+      : (command.payload?.stock_basis?.products || [])
+          .map(entry => String(entry?.product_id || '').toLowerCase())
+          .filter(id => products.has(id));
+    if (!affectedProducts.length) continue;
 
-    const movementExists = localEntities.some(record => {
-      if (record?.storeId !== stableStoreId || record?.entityTable !== 'stock_movements') return false;
-      const row = record.payload || {};
-      if (type === 'stock_commands') {
-        return String(row.idempotency_key || '').toLowerCase() === String(command.commandId).toLowerCase();
-      }
-      return String(row.invoice_id || '').toLowerCase() === String(command.payload?.invoice_id || '').toLowerCase()
-        && products.has(String(row.product_id || '').toLowerCase());
-    });
+    const movementExistsForAllAffectedProducts = affectedProducts.every(productId =>
+      localEntities.some(record => {
+        if (record?.storeId !== stableStoreId || record?.entityTable !== 'stock_movements') return false;
+        const row = record.payload || {};
+        if (String(row.product_id || '').toLowerCase() !== productId) return false;
+        if (type === 'stock_commands') {
+          return String(row.idempotency_key || '').toLowerCase() === String(command.commandId).toLowerCase();
+        }
+        return String(row.invoice_id || '').toLowerCase() === String(command.payload?.invoice_id || '').toLowerCase();
+      })
+    );
 
     const sequence = command.stockSequence;
     if (!Number.isSafeInteger(sequence) || sequence < 1) {
-      if (movementExists) continue;
+      if (movementExistsForAllAffectedProducts) continue;
       throw new Error('stock_basis_unsequenced_predecessor');
     }
     if (sequence >= nextSequence) throw new Error('stock_basis_sequence_not_prior');
