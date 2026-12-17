@@ -3233,11 +3233,13 @@
 
     // ========== Init ==========
     let hesabManStarted = false;
-    async function syncProductsFromCloud({ skipNetworkSync = false } = {}) {
+    async function syncProductsFromCloud({ skipNetworkSync = false, allowPrune = false } = {}) {
       const core = globalThis.HesabManCore;
       const context = globalThis.HesabManContext;
       if (!core || !context) return false;
-      let syncCompleted = skipNetworkSync;
+      // Skipping the network is not proof of a successful authoritative sync.
+      // Only prune cloud-mirrored legacy rows after a successful sync in this session.
+      let syncCompleted = allowPrune;
       if (!skipNetworkSync && navigator.onLine) {
         try {
           await core.syncNow(context);
@@ -3369,10 +3371,11 @@
       }catch(error){console.warn('Pending invoice scan deferred:',error);}
     }
 
-    async function syncOperationsFromCloud({skipNetworkSync=false}={}) {
+    async function syncOperationsFromCloud({skipNetworkSync=false,allowPrune=false}={}) {
       const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
       if(!core||!context)return;
-      let syncCompleted=skipNetworkSync;
+      // A local-only refresh after backup restore must never prune existing rows.
+      let syncCompleted=allowPrune;
       if(!skipNetworkSync&&navigator.onLine){
         try{await core.syncNow(context);syncCompleted=true;}
         catch(error){console.warn('Operations sync deferred; local queue preserved:',error);}
@@ -3434,14 +3437,14 @@
           try { await navigator.serviceWorker.register('sw.js'); } catch (e) {}
         }
         void syncProductsFromCloud().then(async completed => {
-          await syncOperationsFromCloud({skipNetworkSync:completed});
+          await syncOperationsFromCloud({skipNetworkSync:completed,allowPrune:completed});
           await syncInvoicesFromCloud();
           await syncPendingInvoicesToCloud();
           await syncInvoicesFromCloud();
         });
         window.addEventListener('online', async () => {
           const completed = await syncProductsFromCloud();
-          await syncOperationsFromCloud({skipNetworkSync:completed});
+          await syncOperationsFromCloud({skipNetworkSync:completed,allowPrune:completed});
           await syncInvoicesFromCloud();
           await syncPendingInvoicesToCloud();
           await syncInvoicesFromCloud();
