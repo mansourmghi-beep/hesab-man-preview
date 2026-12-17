@@ -218,3 +218,12 @@ Important boundary: this establishes a durable local ordering number, but does n
 Focused tests cover multiple products, duplicate invoice lines, mixed manual/invoice predecessors, deterministic ordering, and fail-closed cases.
 
 This helper is pure and is not yet called by `postInvoiceDraft`. It does not open IndexedDB, guarantee snapshot consistency, persist a stock basis, or authorize posting. The required next step remains one IndexedDB readwrite transaction that reads invoice/items, local stock movements, prior queue commands, and sequence counter, then persists the captured intent and local projection atomically. Server validation and direct-RPC bypass closure remain mandatory before enabling it.
+
+
+## Atomic local snapshot capture checkpoint — 2026-12-18
+
+`captureAndSaveStockPostIntent` now provides the next local persistence primitive. It opens one IndexedDB read-write transaction spanning `local_entities`, `sync_commands`, and `device_settings`; reads the invoice, its item rows, all locally mirrored stock movements, the device command queue, and the shared sequence counter; derives the per-product stock basis from that consistent snapshot; then writes the immutable `stock_post_intents` command, advances the sequence, and records the local invoice posting marker plus basis/command ID in the same commit.
+
+Retries discover the command ID from invoice-local metadata and return the original command without consuming a second sequence. A pending predecessor with no durable sequence fails closed and aborts the transaction, leaving the invoice marker, outbox, and counter unchanged. Focused repository tests cover atomic success, retry, and fail-closed rollback.
+
+**Enablement boundary:** this API is deliberately not yet wired into `postInvoiceDraft`. The current online posting path still invokes the legacy `post_invoice` RPC directly, which has no stock-basis validation. Wiring this local capture into that path before the guarded server protocol exists would create a false safety guarantee. The intent entity remains excluded from Supabase sync; no schema migration, staging write, or production change has been made.
