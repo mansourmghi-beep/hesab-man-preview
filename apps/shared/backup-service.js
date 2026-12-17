@@ -2,8 +2,9 @@
  * Portable, non-destructive backup for the unified per-device HesabManDB.
  *
  * The backup includes every object store (including local outbox/inbox state),
- * while restore only adds missing records. Conflicting keys stop the whole
- * restore; no existing accounting record is overwritten or deleted.
+ * while restore only adds missing records. Cross-device restores never import
+ * device cursors and block a pending device-scoped sync outbox; conflicting keys
+ * stop the whole restore without overwriting or deleting accounting records.
  */
 import {
   SYNC_DB_NAME, SYNC_DB_VERSION, openSyncDatabase, getOrCreateDeviceIdentity
