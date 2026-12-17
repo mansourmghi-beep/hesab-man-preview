@@ -344,6 +344,7 @@ test('mobile backup screen downloads and restores a JSON file through its actual
     });
     db.close();
   });
+  target.page.once('dialog', dialog => dialog.accept());
   await target.page.locator('#backupFile').setInputFiles({
     name: 'hesab-man-backup.json',
     mimeType: 'application/json',
