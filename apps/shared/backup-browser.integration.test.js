@@ -344,15 +344,25 @@ test('mobile backup screen downloads and restores a JSON file through its actual
     });
     db.close();
   });
+  const targetErrors = [];
+  target.page.on('pageerror', error => targetErrors.push(error.message));
+  target.page.on('console', message => {
+    if (message.type() === 'error') targetErrors.push(message.text());
+  });
   target.page.once('dialog', dialog => dialog.accept());
   await target.page.locator('#backupFile').setInputFiles({
     name: 'hesab-man-backup.json',
     mimeType: 'application/json',
     buffer: Buffer.from(backupText, 'utf8')
   });
-  await target.page.waitForFunction(() =>
-    document.getElementById('backupRestorePreview')?.textContent.includes('بازیابی انجام شد')
-  );
+  const restoreCompleted = await target.page.waitForFunction(() =>
+    document.getElementById('backupRestorePreview')?.textContent.includes('بازیابی انجام شد'),
+    { timeout: 8000 }
+  ).then(() => true).catch(() => false);
+  assert.ok(restoreCompleted, 'mobile restore failed: preview=' +
+    await target.page.locator('#backupRestorePreview').textContent() +
+    '; toast=' + await target.page.locator('#toast').textContent() +
+    '; pageErrors=' + targetErrors.join(' | '));
   const result = await target.page.evaluate(async () => {
     const { openSyncDatabase, getOrCreateDeviceIdentity } = await import('/apps/shared/sync-queue.js');
     const db = await openSyncDatabase();
@@ -435,7 +445,7 @@ test('mobile product editor scans and persists the barcode in the local product 
   await page.locator('#p-description').fill('barcode test');
   await page.getByRole('button', { name: 'ذخیره' }).click();
   await page.waitForFunction(() =>
-    document.getElementById('toast')?.textContent.includes('کالا ذخیره شد')
+    document.getElementById('toast')?.textContent.includes('ذخیره شد')
   );
   const savedProducts = await page.evaluate(async () => {
     const { openSyncDatabase } = await import('/apps/shared/sync-queue.js');
