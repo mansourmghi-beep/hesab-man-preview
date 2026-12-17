@@ -843,11 +843,22 @@ async function renderDesktopPrintQueue() {
       return;
     }
     host.innerHTML = '<section class="panel"><div class="section-head"><h3>صف چاپ رسیدهای موبایل</h3><button class="btn" id="desktopPrintQueueRefresh">بروزرسانی</button></div><p class="desktop-muted">هر درخواست فقط پس از انتخاب شما چاپ می‌شود. پس از بسته‌شدن پنجره چاپ، نتیجه را تأیید کنید تا از چاپ تکراری جلوگیری شود.</p><div class="table-wrap"><table class="table"><thead><tr><th>شماره/شناسه</th><th>نوع</th><th>کاغذ</th><th>زمان درخواست</th><th>اقدام</th></tr></thead><tbody>' +
-      jobs.map(job => '<tr><td>' + esc(job.payload?.meta?.invoiceNumber || job.invoice_id) + '</td><td>' + esc(job.payload?.kind || 'فاکتور') + '</td><td>' + money(job.paper_width_mm) + ' mm</td><td>' + esc(new Date(job.created_at).toLocaleString('fa-IR')) + '</td><td><button class="btn primary" data-print-job="' + esc(job.id) + '">چاپ رسید</button></td></tr>').join('') +
+      jobs.map(job => {
+        const token = core().getStoredPrintClaimToken(job.id, context().deviceId);
+        const action = job.status === 'print_started'
+          ? (token ? '<button class="btn soft" data-print-resolve="' + esc(job.id) + '">ثبت نتیجه چاپ</button>' : '<span class="desktop-muted">نیازمند بررسی</span>')
+          : job.status === 'claimed'
+            ? (token ? '<button class="btn primary" data-print-job="' + esc(job.id) + '">ادامه چاپ</button>' : '<span class="desktop-muted">نیازمند بررسی</span>')
+            : '<button class="btn primary" data-print-job="' + esc(job.id) + '">چاپ رسید</button>';
+        return '<tr><td>' + esc(job.payload?.meta?.invoiceNumber || job.invoice_id) + '</td><td>' + esc(job.payload?.kind || 'فاکتور') + '</td><td>' + money(job.paper_width_mm) + ' mm</td><td>' + esc(new Date(job.created_at).toLocaleString('fa-IR')) + '</td><td>' + action + '</td></tr>';
+      }).join('') +
       '</tbody></table></div></section>';
     document.getElementById('desktopPrintQueueRefresh').onclick = renderDesktopPrintQueue;
     host.querySelectorAll('[data-print-job]').forEach(button => {
       button.onclick = () => printQueuedDesktopJob(button.dataset.printJob);
+    });
+    host.querySelectorAll('[data-print-resolve]').forEach(button => {
+      button.onclick = () => resolveStartedDesktopPrintJob(button.dataset.printResolve);
     });
   } catch (error) {
     console.error('Desktop print queue load failed:', error);
@@ -855,6 +866,26 @@ async function renderDesktopPrintQueue() {
     document.getElementById('desktopPrintQueueRefresh').onclick = renderDesktopPrintQueue;
   } finally {
     desktopPrintQueueBusy = false;
+  }
+}
+
+async function resolveStartedDesktopPrintJob(jobId) {
+  const targetDeviceId = context()?.deviceId;
+  const token = core().getStoredPrintClaimToken(jobId, targetDeviceId);
+  if (!token) return notice('شناسهٔ امن این درخواست روی این لپ‌تاپ موجود نیست؛ برای جلوگیری از چاپ تکراری، آن را خودکار ادامه نمی‌دهیم.');
+  try {
+    const supabase = await core().getSupabaseClient();
+    const printed = window.confirm('این درخواست قبلاً وارد مرحله چاپ شده است. آیا رسید واقعاً از چاپگر خارج شد؟ اگر مطمئن نیستید «لغو» را بزنید و دستگاه را بررسی کنید.');
+    await core().finishClaimedPrintJob(
+      supabase, jobId, targetDeviceId, token,
+      printed ? 'printed' : 'failed',
+      printed ? null : 'نتیجه چاپ پس از قطع یا بسته‌شدن برنامه تأیید نشد.'
+    );
+    notice(printed ? 'نتیجه چاپ ثبت شد.' : 'درخواست ناموفق علامت‌گذاری شد؛ چاپ خودکار تکرار نمی‌شود.');
+  } catch (error) {
+    notice('ثبت نتیجه چاپ انجام نشد: ' + (error.message || 'خطای نامشخص'));
+  } finally {
+    await renderDesktopPrintQueue();
   }
 }
 
