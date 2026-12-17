@@ -10,7 +10,7 @@ on:
       - hesab-man-21-staging
 
 concurrency:
-  group: accounting-core-${{ github.event.pull_request.head.ref || github.ref_name }}
+  group: accounting-core-${{ github.event_name }}-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 
 permissions:
