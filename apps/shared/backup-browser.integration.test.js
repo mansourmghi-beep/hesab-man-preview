@@ -434,7 +434,10 @@ test('mobile product editor scans and persists the barcode in the local product 
   await page.locator('#p-stock').fill('0');
   await page.locator('#p-description').fill('barcode test');
   await page.getByRole('button', { name: 'ذخیره' }).click();
-  await page.waitForFunction(async () => {
+  await page.waitForFunction(() =>
+    document.getElementById('toast')?.textContent.includes('کالا ذخیره شد')
+  );
+  const savedProducts = await page.evaluate(async () => {
     const { openSyncDatabase } = await import('/apps/shared/sync-queue.js');
     const db = await openSyncDatabase();
     const tx = db.transaction(['products'], 'readonly');
@@ -443,9 +446,16 @@ test('mobile product editor scans and persists the barcode in the local product 
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+    });
     db.close();
-    return rows.some(row => row.name === 'کالای آزمایشی بارکددار' && row.barcode === '6260009876543');
+    return rows;
   });
+  assert.ok(savedProducts.some(row =>
+    row.name === 'کالای آزمایشی بارکددار' && row.barcode === '6260009876543'
+  ), 'the scanned barcode must be stored with the product');
 });
 test('desktop backup screen downloads and restores a JSON file through its actual controls', async t => {
   const { server, origin } = await startStaticServer();
