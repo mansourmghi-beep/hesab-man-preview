@@ -1,8 +1,12 @@
 \set ON_ERROR_STOP on
 
 -- Synthetic identities and records: this file runs only against the disposable local PostgreSQL service.
+-- Seed fixture rows without firing application audit/sync triggers. The actual sync RPCs below
+-- run afterward with authenticated claims and all production triggers enabled.
 INSERT INTO auth.users(id) VALUES
   ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+
+SET session_replication_role = replica;
 
 INSERT INTO public.stores(id, name, owner_user_id)
 VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Local sync concurrency test', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
@@ -21,6 +25,7 @@ VALUES (
   'Initial product', 'عدد', 100, 150, 1
 );
 
+SET session_replication_role = origin;
 SET ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', false);
 SELECT set_config('request.jwt.claim.role', 'authenticated', false);
