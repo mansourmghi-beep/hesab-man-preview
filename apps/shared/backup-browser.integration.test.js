@@ -42,7 +42,7 @@ async function setupDevice(browser, origin) {
 }
 
 async function seed(page, { invoices = [], commands = [], transitions = [], reversals = [], cursor } = {}) {
-  await page.evaluate(async ({ invoices, commands, cursor }) => {
+  await page.evaluate(async ({ invoices, commands, transitions, reversals, cursor }) => {
     const { openSyncDatabase } = await import('/apps/shared/sync-queue.js');
     const db = await openSyncDatabase();
     const names = ['invoices', 'sync_commands', 'check_transition_commands', 'payment_reversal_commands', 'sync_cursors'];
