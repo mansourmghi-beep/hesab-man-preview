@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - hesab-man-21-staging
-      - hesab-man-21-offline-foundation
   pull_request:
     branches:
       - hesab-man-21-staging
