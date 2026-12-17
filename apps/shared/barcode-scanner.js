@@ -11,11 +11,11 @@ function stopScanner(state) {
   if (activeScan === state) activeScan = null;
   document.removeEventListener('keydown', state.onKeyDown);
   state.cancelButton?.removeEventListener('click', state.onCancel);
-  state.overlay?.remove();
   return Promise.resolve(state.scanner?.stop())
     .catch(() => {})
     .then(() => state.scanner?.clear?.())
-    .catch(() => {});
+    .catch(() => {})
+    .then(() => state.overlay?.remove());
 }
 
 export function scanBarcode({ title = 'اسکن بارکد کالا' } = {}) {
