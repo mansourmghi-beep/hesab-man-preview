@@ -162,7 +162,7 @@ test('two isolated browser devices transfer a JSON backup and safely merge local
   assert.equal(after.reversals[0].originDeviceId, sourceDeviceId);
   assert.equal(after.reversals[0].status, 'pending', 'interrupted reversal must retry safely');
   assert.equal(after.cursors.find(row => row.storeId === storeId).cursor, 15, 'cursor must advance, not roll back');
-  assert.equal(restored.added, 2);
+  assert.equal(restored.added, 4);
   assert.equal(restored.cursorUpdates, 1);
 });
 
