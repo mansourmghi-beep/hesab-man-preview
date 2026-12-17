@@ -87,36 +87,46 @@ export async function createLocalPrintJob(input, { db } = {}) {
   const database = db || await openSyncDatabase();
   const tx = database.transaction([STORE], 'readwrite');
   const store = tx.objectStore(STORE);
-  const existing = await requestValue(store.get(normalized.jobId));
-  const record = {
-    ...normalized,
-    status: 'pending',
-    attemptCount: existing?.attemptCount || 0,
-    createdAt: existing?.createdAt || new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-    lastError: null
-  };
-  if (existing) {
-    const same = existing.storeId === record.storeId
-      && existing.invoiceId === record.invoiceId
-      && existing.sourceDeviceId === record.sourceDeviceId
-      && existing.targetDeviceId === record.targetDeviceId
-      && JSON.stringify(existing.payload) === JSON.stringify(record.payload)
-      && existing.paperWidthMm === record.paperWidthMm;
-    if (!same) {
-      tx.abort();
-      fail('print_job_idempotency_payload_mismatch');
+  let result = null;
+  let mismatch = false;
+  const request = store.get(normalized.jobId);
+  request.onsuccess = () => {
+    const existing = request.result;
+    if (existing) {
+      const same = existing.storeId === normalized.storeId
+        && existing.invoiceId === normalized.invoiceId
+        && existing.sourceDeviceId === normalized.sourceDeviceId
+        && existing.targetDeviceId === normalized.targetDeviceId
+        && JSON.stringify(existing.payload) === JSON.stringify(normalized.payload)
+        && existing.paperWidthMm === normalized.paperWidthMm;
+      if (!same) {
+        mismatch = true;
+        tx.abort();
+        return;
+      }
+      result = existing;
+      return;
     }
+    result = {
+      ...normalized,
+      status: 'pending',
+      attemptCount: 0,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      lastError: null
+    };
+    store.add(result);
+  };
+  try {
     await txDone(tx);
+  } catch (error) {
     if (!db) database.close();
-    return existing;
+    if (mismatch) fail('print_job_idempotency_payload_mismatch');
+    throw error;
   }
-  store.add(record);
-  await txDone(tx);
   if (!db) database.close();
-  return record;
+  return result;
 }
-
 export async function listLocalPrintJobs(
   { storeId, statuses = ['pending', 'sending', 'failed'] } = {},
   { db } = {}
@@ -135,20 +145,19 @@ async function updateLocalPrintJob(jobId, updater, { db } = {}) {
   const database = db || await openSyncDatabase();
   const tx = database.transaction([STORE], 'readwrite');
   const store = tx.objectStore(STORE);
-  const row = await requestValue(store.get(jobId));
-  if (!row) {
-    await txDone(tx);
-    if (!db) database.close();
-    return null;
-  }
-  const next = updater(row);
-  if (next === null) store.delete(jobId);
-  else store.put({ ...next, updatedAt: new Date().toISOString() });
+  let next = null;
+  const request = store.get(jobId);
+  request.onsuccess = () => {
+    const row = request.result;
+    if (!row) return;
+    next = updater(row);
+    if (next === null) store.delete(jobId);
+    else store.put({ ...next, updatedAt: new Date().toISOString() });
+  };
   await txDone(tx);
   if (!db) database.close();
   return next;
 }
-
 export function markLocalPrintJobSending(jobId, options) {
   return updateLocalPrintJob(jobId, row => ({
     ...row, status: 'sending', attemptCount: row.attemptCount + 1, lastError: null
