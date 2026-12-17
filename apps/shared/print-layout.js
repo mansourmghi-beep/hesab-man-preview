@@ -65,6 +65,7 @@ export function renderInvoiceReceipt({
     '@page{size:', Number(widthMm), 'mm auto;margin:3mm}',
     '#desktopPrintArea{display:block!important;width:', contentWidth, 'mm!important;max-width:', contentWidth, 'mm!important;margin:0 auto!important;padding:0!important;color:#111!important;background:#fff!important;font-family:Tahoma,Arial,sans-serif!important;direction:rtl!important;font-size:9pt!important;line-height:1.55!important}',
     '#desktopPrintArea *{box-sizing:border-box!important;visibility:visible!important}',
+    '@media print{body>*:not(#desktopPrintArea){display:none!important}#desktopPrintArea{position:absolute!important;left:0!important;top:0!important}}',
     '#desktopPrintArea .receipt{text-align:right;width:100%}',
     '#desktopPrintArea .center{text-align:center}',
     '#desktopPrintArea .rule{border-top:1px dashed #444;margin:7px 0}',
