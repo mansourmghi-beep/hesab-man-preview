@@ -315,8 +315,12 @@ test('mobile staff screen uses shared payroll and separate actual payment comman
 test('mobile operations mirror only prunes after a completed network sync', async () => {
   const mobile = await read(mobilePath);
   assert.match(mobile, /return syncCompleted/);
-  assert.match(mobile, /syncOperationsFromCloud\(\{skipNetworkSync:completed\}\)/);
-  assert.match(mobile, /const completed = await syncProductsFromCloud\(\)/);
+  assert.match(mobile, /syncProductsFromCloud\\(\\{ skipNetworkSync = false, allowPrune = false \\} = \\{\\}\\)/);
+  assert.match(mobile, /syncOperationsFromCloud\\(\\{skipNetworkSync=false,allowPrune=false\\}={}\\)/);
+  assert.match(mobile, /let syncCompleted = allowPrune;/);
+  assert.match(mobile, /let syncCompleted=allowPrune;/);
+  assert.match(mobile, /syncOperationsFromCloud\\(\\{skipNetworkSync:completed,allowPrune:completed\\}\\)/);
+  assert.match(mobile, /const completed = await syncProductsFromCloud\\(\\)/);
 });
 
 
