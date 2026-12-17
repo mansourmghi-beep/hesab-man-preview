@@ -95,9 +95,16 @@ test('two isolated browser devices transfer a JSON backup and safely merge local
     await new Promise(resolve => server.close(resolve));
   });
 
+  const sourceBefore = await inspect(a.page);
   await seed(a.page, {
     invoices: [{ id: 'invoice-from-phone', total: 250000 }],
-    commands: [{ commandId: 'offline-payment-1', storeId, status: 'pending', invoiceId: 'invoice-from-phone' }],
+    commands: [{
+      commandId: 'offline-payment-1', storeId, deviceId: sourceBefore.deviceId,
+      actorId: 'test-user', entityType: 'products', entityId: 'product-from-phone',
+      operation: 'insert', baseRevision: 0, createdAt: '2026-12-17T00:00:00.000Z',
+      schemaVersion: 1, payload: { id: 'product-from-phone', store_id: storeId },
+      status: 'pending', attempts: 0, invoiceId: 'invoice-from-phone'
+    }],
     cursor: { storeId, cursor: 15 }
   });
   await seed(b.page, {
@@ -133,6 +140,8 @@ test('two isolated browser devices transfer a JSON backup and safely merge local
   ]);
   assert.equal(after.commands.length, 1, 'unsynced payment command must travel in backup');
   assert.equal(after.commands[0].commandId, 'offline-payment-1');
+  assert.equal(after.commands[0].deviceId, before.deviceId, 'imported outbox command must be deliverable by target device');
+  assert.equal(after.commands[0].originDeviceId, sourceDeviceId, 'original command device must remain auditable');
   assert.equal(after.cursors.find(row => row.storeId === storeId).cursor, 15, 'cursor must advance, not roll back');
   assert.equal(restored.added, 2);
   assert.equal(restored.cursorUpdates, 1);
