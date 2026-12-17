@@ -1599,7 +1599,7 @@
       const requestedDiscount = Number(document.getElementById('sale-discount')?.value || 0);
       const core = globalThis.HesabManCore;
       if (!core?.prepareLegacyInvoice) return toast('هسته محاسباتی هنوز بارگذاری نشده؛ چند لحظه بعد دوباره تلاش کنید');
-      const printTargetId=shouldPrint?document.getElementById('purchase-print-device')?.value||'': '';
+      const printTargetId=shouldPrint?document.getElementById('sale-print-device')?.value||'': '';
       if(shouldPrint&&!printTargetId)return toast('برای ارسال چاپ، لپ‌تاپ ویندوزی را انتخاب کنید.');
       const printTargetId=shouldPrint?document.getElementById('sale-print-device')?.value||'': '';
       if(shouldPrint&&!printTargetId)return toast('برای ارسال چاپ، لپ‌تاپ ویندوزی را انتخاب کنید.');
@@ -1925,6 +1925,8 @@
       const requestedDiscount = Number(document.getElementById('purchase-discount')?.value || 0);
       const core = globalThis.HesabManCore;
       if (!core?.prepareLegacyInvoice) return toast('هسته محاسباتی هنوز بارگذاری نشده؛ چند لحظه بعد دوباره تلاش کنید');
+      const printTargetId=shouldPrint?document.getElementById('purchase-print-device')?.value||'': '';
+      if(shouldPrint&&!printTargetId)return toast('برای ارسال چاپ، لپ‌تاپ ویندوزی را انتخاب کنید.');
       let calculation;
       try {
         calculation = core.prepareLegacyInvoice({
