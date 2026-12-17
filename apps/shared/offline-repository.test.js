@@ -432,6 +432,31 @@ test('standalone manual stock commands share the durable sequence with post inte
   ).value, 1);
 });
 
+test('manual stock commands and invoice post intents consume one shared sequence', async () => {
+  const db = createFakeDatabase();
+  const stockId = '9b3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10';
+  const manual = await saveLocalEntity({
+    context: mutationContext, entityTable: 'stock_commands',
+    commandId: stockId, operation: 'insert', baseRevision: 0,
+    payload: {
+      id: stockId, store_id: mutationContext.storeId,
+      action: 'adjustment_in', product_id: localEntityId,
+      quantity: 1, unit_cost_toman: 100, notes: 'اصلاح'
+    }
+  }, { db });
+  const intent = await saveStockPostIntent({
+    context: mutationContext,
+    invoiceId: '5b3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+    commandId: '6b3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+    stockBasis: stockBasisFixture
+  }, { db });
+  assert.equal(manual.sequence, 1);
+  assert.equal(intent.sequence, 2);
+  assert.equal(db.stores.get('device_settings').get(
+    'stock-sequence:' + mutationContext.storeId + ':' + mutationContext.deviceId
+  ).value, 2);
+});
+
 test('batch save is atomic when any mutation is invalid', async () => {
   const db = createFakeDatabase();
   const productMutation = {
