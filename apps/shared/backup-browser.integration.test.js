@@ -1001,7 +1001,7 @@ test('desktop backup page exports and restores a JSON backup through its actual 
     </script>
     <script type="module" src="/apps/desktop/app.js"></script>
   `);
-  await page.waitForFunction(() => typeof window.setPage === 'function' && typeof window.HesabManCore === 'object');
+  await page.waitForFunction(() => window.setPage?.name === 'desktopSetPage' && typeof window.HesabManCore === 'object');
   await page.evaluate(() => window.setPage('پشتیبان‌گیری', document.querySelector('.navitem')));
   await page.getByRole('button', { name: 'ساخت فایل پشتیبان' }).waitFor();
 
