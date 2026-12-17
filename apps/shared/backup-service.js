@@ -11,6 +11,9 @@ import {
 
 export const BACKUP_FORMAT = 'hesab-man-offline-backup';
 export const BACKUP_FORMAT_VERSION = 1;
+const DEVICE_BOUND_QUEUE_STORES = new Set([
+  'sync_commands', 'check_transition_commands', 'payment_reversal_commands'
+]);
 
 function fail(code, details) {
   const error = new Error(code);
@@ -124,7 +127,7 @@ export function buildBackupMergePlan(backup, targetStores, { targetDeviceId } = 
       // sync session. Preserve their origin for audit, but rebind the transport
       // device ID so the target device can actually flush the imported outbox.
       let record = originalRecord;
-      if (storeName === 'sync_commands' && targetDeviceId &&
+      if (DEVICE_BOUND_QUEUE_STORES.has(storeName) && targetDeviceId &&
           typeof originalRecord.deviceId === 'string' &&
           originalRecord.deviceId !== targetDeviceId) {
         record = {
