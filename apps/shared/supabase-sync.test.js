@@ -284,6 +284,37 @@ test('staff personal expense commands are sent through the dedicated inbox proce
 });
 
 
+test('keeps unsupported durable command contracts queued without blocking supported sync', async () => {
+  const stockPostIntent = {
+    ...command,
+    commandId: 'da3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+    entityType: 'stock_post_intents',
+    entityId: 'da3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+    payload: {
+      id: 'da3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+      store_id: context.storeId,
+      device_id: context.deviceId,
+      invoice_id: 'ea3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+      device_sequence: 1,
+      stock_basis: { version: 1, products: [] }
+    }
+  };
+  const queue = queueMock([stockPostIntent, command]);
+  const supabase = fakeSupabase({
+    inboxRows: [{ id: 'inbox-1', idempotency_key: command.commandId, status: 'applied', result: { status: 'applied' } }]
+  });
+  const result = await syncWithSupabase({
+    supabase, context, queue, applyRemoteChanges: async () => {}
+  });
+  const receive = supabase.calls.find(([name]) => name === 'receive_sync_batch');
+  assert.equal(result.pushedCommands, 1);
+  assert.equal(result.deferredUnsupportedCommands, 1);
+  assert.equal(result.skippedLocalCommands, 1);
+  assert.equal(receive[1].p_changes.length, 1);
+  assert.equal(receive[1].p_changes[0].entity_table, 'products');
+  assert.equal(queue.calls.some(([name, id]) => name === 'sending' && id === stockPostIntent.commandId), false);
+});
+
 test('defers invoice payment commands while their invoice is still a draft', async () => {
   const payment = {
     ...command,
