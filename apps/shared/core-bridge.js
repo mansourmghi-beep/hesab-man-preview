@@ -19,6 +19,7 @@ import * as InvoiceService from './invoice-service.js';
 import * as ChecksService from './checks-service.js';
 import * as PaymentReversalService from './payment-reversal-service.js';
 import * as BackupService from './backup-service.js';
+import * as BarcodeScanner from './barcode-scanner.js';
 import * as LegacyInvoiceMirror from './legacy-invoice-mirror.js';
 import { getSupabaseClient } from './supabase-client.js';
 
@@ -50,6 +51,7 @@ const api = Object.freeze({
   ...ChecksService,
   ...PaymentReversalService,
   ...BackupService,
+  ...BarcodeScanner,
   ...LegacyInvoiceMirror,
   getSupabaseClient,
   syncNow,
