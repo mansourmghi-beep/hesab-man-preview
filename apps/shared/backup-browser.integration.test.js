@@ -373,6 +373,123 @@ test('mobile backup screen downloads and restores a JSON file through its actual
   assert.equal(result.deviceId, targetIdentityBefore, 'UI restore must preserve destination device identity');
   assert.deepEqual(result.ids, [77, 88], 'UI restore must merge source and destination invoice records');
 });
+
+test('desktop backup screen downloads and restores a JSON file through its actual controls', async t => {
+  const { server, origin } = await startStaticServer();
+  const browser = await chromium.launch({ headless: true });
+  const authModule = `export async function resumeSignedInUser() {
+    return {
+      storeId: '${storeId}',
+      deviceId: 'd2b3c4d5-1111-4222-8333-123456789abc',
+      userId: 'e2b3c4d5-1111-4222-8333-123456789abc',
+      role: 'owner',
+      offline: true
+    };
+  }
+  export async function signUpWithEmail() { throw new Error('not_used'); }
+  export async function signInWithEmail() { throw new Error('not_used'); }
+  export async function signOutCurrentDevice() { return true; }`;
+  async function openDesktop() {
+    const context = await browser.newContext({ acceptDownloads: true });
+    const page = await context.newPage();
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
+    });
+    await page.route('**/apps/shared/supabase-auth.js', route =>
+      route.fulfill({ status: 200, contentType: 'text/javascript', body: authModule })
+    );
+    await page.goto(origin + '/apps/desktop/index.html');
+    await page.waitForFunction(() =>
+      globalThis.HesabManCore &&
+      document.getElementById('desktopShell') &&
+      !document.getElementById('desktopShell').hidden
+    );
+    await page.getByRole('button', { name: 'پشتیبان‌گیری' }).click();
+    await page.waitForSelector('#desktopCreateBackup');
+    return { context, page };
+  }
+  const source = await openDesktop();
+  const target = await openDesktop();
+  t.after(async () => {
+    await source.context.close();
+    await target.context.close();
+    await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  });
+
+  await source.page.evaluate(async () => {
+    const { openSyncDatabase } = await import('/apps/shared/sync-queue.js');
+    const db = await openSyncDatabase();
+    const tx = db.transaction(['invoices'], 'readwrite');
+    tx.objectStore('invoices').put({
+      id: 99, type: 'sale', total: 375000, paidAmount: 0,
+      date: 1797500000000, items: [], note: 'desktop-backup-ui-test'
+    });
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('seed_aborted'));
+    });
+    db.close();
+  });
+
+  const downloadPromise = source.page.waitForEvent('download', { timeout: 8000 });
+  await source.page.getByRole('button', { name: 'ساخت فایل پشتیبان' }).click();
+  const download = await downloadPromise;
+  const backupText = fs.readFileSync(await download.path(), 'utf8');
+  assert.equal(JSON.parse(backupText).format, 'hesab-man-offline-backup');
+
+  const targetIdentityBefore = await target.page.evaluate(async () => {
+    const { openSyncDatabase, getOrCreateDeviceIdentity } = await import('/apps/shared/sync-queue.js');
+    const db = await openSyncDatabase();
+    const identity = await getOrCreateDeviceIdentity({ db });
+    db.close();
+    return identity.deviceId;
+  });
+  await target.page.evaluate(async () => {
+    const { openSyncDatabase } = await import('/apps/shared/sync-queue.js');
+    const db = await openSyncDatabase();
+    const tx = db.transaction(['invoices'], 'readwrite');
+    tx.objectStore('invoices').put({
+      id: 100, type: 'purchase', total: 120000, paidAmount: 0,
+      date: 1797500000000, items: [], note: 'desktop-target-existing'
+    });
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('seed_aborted'));
+    });
+    db.close();
+  });
+  target.page.once('dialog', dialog => dialog.accept());
+  await target.page.locator('#desktopBackupFile').setInputFiles({
+    name: 'hesab-man-desktop-backup.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(backupText, 'utf8')
+  });
+  await target.page.waitForFunction(() =>
+    document.getElementById('desktopBackupStatus')?.textContent.includes('بازیابی انجام شد')
+  );
+  const result = await target.page.evaluate(async () => {
+    const { openSyncDatabase, getOrCreateDeviceIdentity } = await import('/apps/shared/sync-queue.js');
+    const db = await openSyncDatabase();
+    const identity = await getOrCreateDeviceIdentity({ db });
+    const tx = db.transaction(['invoices'], 'readonly');
+    const rows = await new Promise((resolve, reject) => {
+      const request = tx.objectStore('invoices').getAll();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+    return { deviceId: identity.deviceId, ids: rows.map(row => row.id).sort((a,b) => a-b) };
+  });
+  assert.equal(result.deviceId, targetIdentityBefore, 'desktop UI restore must preserve destination device identity');
+  assert.deepEqual(result.ids, [99, 100], 'desktop UI restore must merge source and destination invoice records');
+});
 test('offline invoice receipt, check transition and payment reversal persist in real browser IndexedDB', async t => {
   const { server, origin } = await startStaticServer();
   const browser = await chromium.launch({ headless: true });
