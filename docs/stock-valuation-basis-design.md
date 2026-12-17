@@ -194,3 +194,18 @@ Required extension before capture is enabled:
 5. Add regression tests for offline adjustment → invoice, invoice → adjustment, two adjustments, and backup/restore with mixed command types.
 
 Until this shared sequencing protocol and server enforcement exist, do not calculate or post a supposedly validated stock basis from the current local queue. This audit is a blocker clarification, not a change to live posting behavior.
+
+
+## Shared local stock-operation sequence checkpoint — 2026-12-18
+
+The durable per-device counter is now also allocated for existing manual `stock_commands`, not only `stock_post_intents`:
+
+- Standalone manual stock-command saves allocate the next sequence in the same IndexedDB read-write transaction as the entity/outbox insert.
+- Batched product + opening-stock creation allocates the stock sequence in its existing atomic batch transaction.
+- The queued command stores `stockSequence` as local queue metadata. The sync serializer forwards only the established server command fields, so this metadata does not alter the current Supabase payload contract.
+- Retries reuse the original queued command and sequence; they do not consume another number.
+- Both manual stock commands and future invoice-post intents use the same `stock-sequence:<store>:<device>` counter key.
+
+Focused tests now cover standalone allocation/retry and sequence allocation in the batched opening-stock path.
+
+Important boundary: this establishes a durable local ordering number, but does not yet attach predecessor lists, establish cross-device total order, or cause the server to enforce the sequence. It is not safe to treat the number as a server-validated stock basis. Local inventory projection still has its existing ordering limitation, and the invoice posting path remains unchanged.
