@@ -35,7 +35,7 @@ docker run --rm --network host "$PG_TOOLS_IMAGE" psql "$LOCAL_DATABASE_URL" -v O
 # Restore pre-data first (schemas, types, tables, functions). Foreign keys and triggers are
 # post-data objects, so Supabase Auth stubs can be installed safely between these phases.
 docker run --rm --network host -v "$SCHEMA_DUMP:/tmp/schema.dump:ro" "$PG_TOOLS_IMAGE" \
-  pg_restore --section=pre-data --no-owner --dbname="$LOCAL_DATABASE_URL" /tmp/schema.dump
+  pg_restore --section=pre-data --no-owner --no-acl --dbname="$LOCAL_DATABASE_URL" /tmp/schema.dump
 
 docker run --rm --network host "$PG_TOOLS_IMAGE" psql "$LOCAL_DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
 CREATE SCHEMA IF NOT EXISTS auth;
@@ -70,7 +70,7 @@ SQL
 
 # Restore constraints, indexes, triggers, and other post-data objects after auth.users exists.
 docker run --rm --network host -v "$SCHEMA_DUMP:/tmp/schema.dump:ro" "$PG_TOOLS_IMAGE" \
-  pg_restore --section=post-data --no-owner --dbname="$LOCAL_DATABASE_URL" /tmp/schema.dump
+  pg_restore --section=post-data --no-owner --no-acl --dbname="$LOCAL_DATABASE_URL" /tmp/schema.dump
 
 # Build two synthetic device submissions, then process them concurrently against one row.
 docker run --rm --network host -v "$GITHUB_WORKSPACE/supabase/tests/local_sync_conflict_setup.sql:/tmp/setup.sql:ro" "$PG_TOOLS_IMAGE" \
