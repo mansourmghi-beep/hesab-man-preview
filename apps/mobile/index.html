@@ -1470,8 +1470,25 @@
     async function queueMobileInvoicePrint(inv,calculation,targetDeviceId,paperWidthMm) {
       const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
       if(!core||!context?.deviceId||!inv.cloudId)throw new Error('برای ارسال چاپ، فاکتور باید شناسه دفتر مشترک داشته باشد.');
-      const documents=await getAll('paymentDocuments');
-      const paymentStatus=core.calculateLegacyPaymentStatus({invoice:inv,paymentDocuments:documents});
+      const isReturn=['saleReturn','purchaseReturn'].includes(inv.type);
+      const documents=isReturn?[]:await getAll('paymentDocuments');
+      const paymentStatus=isReturn
+        ?{clearedAmount:calculation.total,pendingChequeAmount:0,remainingToSettle:0}
+        :core.calculateLegacyPaymentStatus({invoice:inv,paymentDocuments:documents});
+      const receiptKind=inv.type==='saleReturn'?'sale_return':inv.type==='purchaseReturn'?'purchase_return':inv.type;
+      const receiptCalculation=isReturn?{
+        lines:(calculation.items||[]).map(item=>({
+          productNameSnapshot:item.name,
+          quantity:item.qty,
+          unitPriceSnapshot:item.price,
+          lineDiscount:0,
+          finalAmount:item.finalAmount
+        })),
+        subtotal:calculation.subtotal,
+        lineDiscountTotal:0,
+        invoiceDiscount:0,
+        total:calculation.total
+      }:calculation;
       let invoiceNumber=inv.invoiceNumber||'';
       if(navigator.onLine){
         try{
@@ -1490,7 +1507,7 @@
           remainingToSettle:paymentStatus.remainingToSettle
         },
         notes:inv.note||'',
-        ...(inv.type==='purchase'?{supplier:{name:inv.partyName||''}}:{})
+        ...(inv.type==='purchase'||inv.type==='purchaseReturn'?{supplier:{name:inv.partyName||''}}:{})
       };
       const localJob=await core.createLocalPrintJob({
         storeId:context.storeId,
@@ -1498,7 +1515,7 @@
         sourceDeviceId:context.deviceId,
         targetDeviceId,
         paperWidthMm:Number(paperWidthMm||58),
-        payload:{kind:inv.type,calculation,meta}
+        payload:{kind:receiptKind,calculation:receiptCalculation,meta}
       });
       if(navigator.onLine){
         const results=await flushMobilePrintOutbox();
@@ -3146,7 +3163,8 @@
     function openReturnModal(id) {
       const inv=invoices.find(x=>x.id===id); if(!inv)return;
       const rows=(inv.items||[]).map((it,n)=>{const returned=invoices.filter(x=>x.originalInvoiceId===id).flatMap(x=>x.items||[]).filter(x=>x.productId===it.productId).reduce((a,x)=>a+x.qty,0);const remaining=Math.max(0,it.qty-returned);return `<div class="card" style="padding:10px"><b>${it.name}</b><div class="text-muted">تعداد اولیه: ${it.qty} · باقی‌مانده قابل برگشت: ${remaining}</div><label>تعداد برگشتی</label><input type="number" min="0" max="${remaining}" id="ret-q-${n}" value="0"></div>`;}).join('');
-      showModal(`<h3>${inv.type==='sale'?'برگشت از فروش':'برگشت از خرید'}</h3><p class="text-muted mb-2">تعداد برگشتی هر کالا را وارد کنید.</p>${rows}<label>تاریخ شمسی</label><input id="ret-date" value="${jalaliToday()}"><label>توضیحات</label><input id="ret-note"><button class="btn btn-primary btn-block" onclick="saveReturn(${id})">ثبت برگشت</button><button class="btn btn-outline btn-block mt-2" onclick="closeModal()">انصراف</button>`);
+      showModal(`<h3>${inv.type==='sale'?'برگشت از فروش':'برگشت از خرید'}</h3><p class="text-muted mb-2">تعداد برگشتی هر کالا را وارد کنید.</p>${rows}<label>تاریخ شمسی</label><input id="ret-date" value="${jalaliToday()}"><label>توضیحات</label><input id="ret-note"><button class="btn btn-primary btn-block" onclick="saveReturn(${id},false)">ثبت برگشت</button><label>ارسال چاپ به لپ‌تاپ ویندوزی</label><select id="return-print-device"><option value="">فقط ثبت برگشت</option></select><label>اندازه رسید</label><select id="return-print-width"><option value="58">۵۸ میلی‌متر</option><option value="80">۸۰ میلی‌متر</option></select><button class="btn btn-outline btn-block mt-2" onclick="saveReturn(${id},true)">ثبت برگشت و ارسال برای چاپ</button><button class="btn btn-outline btn-block mt-2" onclick="closeModal()">انصراف</button>`);
+      void loadMobilePrintDevices('return-print-device');
     }
     async function syncLegacyReturnToCloud(ret,original,requestedItems,dateValue) {
       const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
@@ -3213,11 +3231,13 @@
       }
     }
 
-    async function saveReturn(id) {
+    async function saveReturn(id,shouldPrint=false) {
       const original = invoices.find(x => x.id === id);
       if (!original) return;
       const core = globalThis.HesabManCore;
       if (!core?.prepareLegacyReturn) return toast('هسته محاسباتی هنوز بارگذاری نشده؛ چند لحظه بعد دوباره تلاش کنید');
+      const printTargetId=shouldPrint?document.getElementById('return-print-device')?.value||'':'';
+      if(shouldPrint&&!printTargetId)return toast('برای ارسال چاپ، لپ‌تاپ ویندوزی را انتخاب کنید.');
 
       const requestedItems = (original.items || []).flatMap((item, lineIndex) => {
         const quantity = Number(document.getElementById(`ret-q-${lineIndex}`)?.value || 0);
@@ -3266,9 +3286,11 @@
       ret.id=await add('invoices', ret);
       await put('invoices',ret);
       const cloudResult=await syncLegacyReturnToCloud(ret,original,requestedItems,date);
+      let printMessage='';
+      if(shouldPrint){try{await queueMobileInvoicePrint(ret,calculation,printTargetId,document.getElementById('return-print-width')?.value);printMessage=' درخواست چاپ در صف لپ‌تاپ قرار گرفت یا برای ارسال بعدی ذخیره شد.';}catch(error){console.warn('Return print request remains local:',error);printMessage=' برگشت ذخیره شد، اما درخواست چاپ ثبت نشد: '+error.message;}}
       await loadAll();
       closeModal();
-      toast(cloudResult.message||'برگشت با محاسبه دقیق تخفیف و بهای تاریخی ثبت شد');
+      toast((cloudResult.message||'برگشت با محاسبه دقیق تخفیف و بهای تاریخی ثبت شد')+printMessage);
       showPage('reports');
     }
 
