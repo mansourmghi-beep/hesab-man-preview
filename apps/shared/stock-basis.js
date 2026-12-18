@@ -135,7 +135,7 @@ export function captureStockBasisFromSnapshot({
       })
     );
 
-    const sequence = command.stockSequence;
+    const sequence = command.stockSequence ?? command.payload?.device_sequence;
     if (!Number.isSafeInteger(sequence) || sequence < 1) {
       if (movementExistsForAllAffectedProducts) continue;
       throw new Error('stock_basis_unsequenced_predecessor');
