@@ -1,5 +1,7 @@
 \set ON_ERROR_STOP on
 
+begin;
+
 -- Disposable local database only. These fixed fixtures never target staging or production.
 set session_replication_role = replica;
 insert into auth.users(id)
@@ -256,3 +258,5 @@ end;
 $lock_assert$;
 
 select 'invoice transition capability tests passed' as result;
+
+rollback;
