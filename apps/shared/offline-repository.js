@@ -664,14 +664,27 @@ async function saveSequencedStockCommand(input, { db } = {}) {
       }
 
       const counterRequest = settings.get(counterKey);
+      const movementsRequest = entities.getAll();
       counterRequest.onerror = () => fail(counterRequest.error || new Error('stock_sequence_read_failed'));
-      counterRequest.onsuccess = () => {
+      movementsRequest.onerror = () => fail(movementsRequest.error || new Error('stock_basis_movement_snapshot_failed'));
+      let counterReady = false;
+      let movementsReady = false;
+      let counterRecord = null;
+      let movementRows = [];
+      const allocate = () => {
+        if (!counterReady || !movementsReady || settled) return;
         try {
-          const previous = counterRequest.result?.value ?? 0;
+          const previous = counterRecord?.value ?? 0;
           if (!Number.isSafeInteger(previous) || previous < 0 || previous >= Number.MAX_SAFE_INTEGER) {
             throw new RangeError('stock_sequence_counter_invalid');
           }
           const sequence = previous + 1;
+          const productId = String(input.payload?.product_id || '').toLowerCase();
+          const baseStockRevision = movementRows
+            .filter(row => row.storeId === storeId && row.entityTable === 'stock_movements' &&
+              String(row.payload?.product_id || '').toLowerCase() === productId)
+            .reduce((max, row) => Math.max(max, Number(row.serverRevision || 0)), 0);
+          if (!Number.isSafeInteger(baseStockRevision) || baseStockRevision < 0) throw new Error('stock_basis_movement_revision_invalid');
           const currentRequest = entities.get(key);
           currentRequest.onerror = () => fail(currentRequest.error || new Error('local_save_entity_read_failed'));
           currentRequest.onsuccess = () => {
@@ -680,7 +693,10 @@ async function saveSequencedStockCommand(input, { db } = {}) {
                 ...input, commandId, entityId,
                 currentRecord: currentRequest.result || null,
                 inputCommand: baseCommand,
-                localMetadata: input.localMetadata
+                localMetadata: {
+                  ...(input.localMetadata || {}),
+                  stockBasis: { version: 1, product_id: productId, base_stock_revision: baseStockRevision }
+                }
               });
               const queuedCommand = { ...plan.command, stockSequence: sequence, status: 'pending', attempts: 0 };
               const sequencedEntity = {
@@ -698,6 +714,8 @@ async function saveSequencedStockCommand(input, { db } = {}) {
           };
         } catch (error) { fail(error); }
       };
+      counterRequest.onsuccess = () => { counterRecord = counterRequest.result || null; counterReady = true; allocate(); };
+      movementsRequest.onsuccess = () => { movementRows = movementsRequest.result || []; movementsReady = true; allocate(); };
     };
   });
 }
