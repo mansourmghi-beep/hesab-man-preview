@@ -582,7 +582,8 @@ export async function captureAndSaveStockPostIntent(input, { db } = {}) {
             locallyPosted: true,
             localPostedAt: intent.createdAt,
             stockPostCommandId: commandId,
-            stockBasis
+            stockBasis,
+            stockSequence: sequence
           }
         };
         entities.put(updatedInvoice);
@@ -682,7 +683,14 @@ async function saveSequencedStockCommand(input, { db } = {}) {
                 localMetadata: input.localMetadata
               });
               const queuedCommand = { ...plan.command, stockSequence: sequence, status: 'pending', attempts: 0 };
-              entities.put(plan.entity);
+              const sequencedEntity = {
+                ...plan.entity,
+                localMetadata: {
+                  ...(plan.entity.localMetadata || {}),
+                  stockSequence: sequence
+                }
+              };
+              entities.put(sequencedEntity);
               commands.add(queuedCommand);
               settings.put({ key: counterKey, value: sequence, updatedAt: new Date().toISOString() });
               result = { ...plan, command: queuedCommand, duplicate: false, sequence };
