@@ -1,3 +1,5 @@
+begin;
+
 -- Schema-only checks for the dormant stock receipt foundation.
 -- Run against the disposable local Supabase database after db reset.
 
@@ -171,3 +173,5 @@ end;
 $behavior$;
 
 select 'stock_operation_receipt_schema_ok' as result;
+
+rollback;
