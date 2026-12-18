@@ -456,9 +456,10 @@ export async function saveStockPostIntent(input, { db } = {}) {
             schemaVersion: 1,
             payload: intent.payload
           });
+          const queuedCommand = { ...command, stockSequence: sequence, status: 'pending', attempts: 0 };
           settings.put({ key: counterKey, value: sequence, updatedAt: new Date().toISOString() });
-          commands.add({ ...command, status: 'pending', attempts: 0 });
-          result = { command, duplicate: false, sequence };
+          commands.add(queuedCommand);
+          result = { command: queuedCommand, duplicate: false, sequence };
         } catch (error) {
           fail(error);
         }
@@ -573,7 +574,7 @@ export async function captureAndSaveStockPostIntent(input, { db } = {}) {
           operation: 'insert', baseRevision: 0,
           createdAt: intent.createdAt, schemaVersion: 1, payload: intent.payload
         });
-        const queuedCommand = { ...command, status: 'pending', attempts: 0 };
+        const queuedCommand = { ...command, stockSequence: sequence, status: 'pending', attempts: 0 };
         const updatedInvoice = {
           ...invoiceRecord,
           localMetadata: {
