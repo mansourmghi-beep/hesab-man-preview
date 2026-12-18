@@ -163,4 +163,7 @@ test('two tabs atomically allocate distinct stock sequences and preserve invoice
   ));
   const localStock = finalState.entities.find(row => row.entityTable === 'stock_commands');
   assert.equal(localStock.localMetadata.stockSequence, 3);
+  assert.deepEqual(localStock.localMetadata.stockBasis, {
+    version: 1, product_id: productId, base_stock_revision: 0
+  });
 });
