@@ -58,4 +58,116 @@ begin
 end;
 $test$;
 
+
+-- Exercise the immutable receipt state machine with disposable fixture rows.
+-- These writes are rolled back with the test transaction.
+set session_replication_role = replica;
+insert into auth.users(id)
+values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')
+on conflict (id) do nothing;
+insert into public.stores(id,name,owner_user_id)
+values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','Receipt schema test','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')
+on conflict (id) do nothing;
+insert into public.store_members(store_id,user_id,role)
+values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','owner')
+on conflict (store_id,user_id) do update set role='owner',deleted_at=null;
+insert into public.devices(id,store_id,user_id,platform)
+values ('cccccccc-cccc-4ccc-8ccc-cccccccccccc','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','windows')
+on conflict (store_id,id) do nothing;
+insert into public.products(id,store_id,name,unit_name,purchase_price_toman,sale_price_toman)
+values ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','Receipt test item','عدد',100,150)
+on conflict (store_id,id) do nothing;
+set session_replication_role = origin;
+
+insert into public.stock_operation_receipts(
+  id,store_id,device_id,actor_user_id,device_sequence,command_id,
+  operation_kind,entity_id,payload,payload_hash,affected_product_ids,stock_basis
+) values (
+  '11111111-1111-4111-8111-111111111111',
+  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+  'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+  1,'22222222-2222-4222-8222-222222222222',
+  'manual_stock','22222222-2222-4222-8222-222222222222',
+  '{"action":"opening","quantity":2}'::jsonb,repeat('a',64),
+  array['eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'::uuid],
+  '{"version":1,"products":[]}'::jsonb
+);
+
+do $behavior$
+declare
+  v_state text;
+begin
+  -- Payload identity and content cannot be rewritten after intake.
+  begin
+    update public.stock_operation_receipts
+    set payload = '{"action":"adjustment_out","quantity":99}'::jsonb
+    where id='11111111-1111-4111-8111-111111111111';
+    raise exception 'receipt_payload_mutation_was_allowed';
+  exception when sqlstate '55000' then
+    null;
+  end;
+
+  -- The only permitted terminal transition is queued -> terminal.
+  update public.stock_operation_receipts
+  set status='applied', processed_at=now(),
+      result='{"status":"applied"}'::jsonb
+  where id='11111111-1111-4111-8111-111111111111';
+
+  begin
+    update public.stock_operation_receipts
+    set status='conflict', error_code='late_conflict'
+    where id='11111111-1111-4111-8111-111111111111';
+    raise exception 'terminal_receipt_transition_was_allowed';
+  exception when sqlstate '55000' then
+    null;
+  end;
+
+  begin
+    delete from public.stock_operation_receipts
+    where id='11111111-1111-4111-8111-111111111111';
+    raise exception 'receipt_delete_was_allowed';
+  exception when sqlstate '55000' then
+    null;
+  end;
+
+  -- Device sequence and command identity are independently unique per store.
+  begin
+    insert into public.stock_operation_receipts(
+      store_id,device_id,actor_user_id,device_sequence,command_id,
+      operation_kind,entity_id,payload,payload_hash,affected_product_ids,stock_basis
+    ) values (
+      'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+      1,'33333333-3333-4333-8333-333333333333',
+      'manual_stock','33333333-3333-4333-8333-333333333333',
+      '{}'::jsonb,repeat('b',64),array['eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'::uuid],
+      '{"version":1,"products":[]}'::jsonb
+    );
+    raise exception 'duplicate_device_sequence_was_allowed';
+  exception when unique_violation then
+    null;
+  end;
+
+  begin
+    insert into public.stock_operation_receipts(
+      store_id,device_id,actor_user_id,device_sequence,command_id,
+      operation_kind,entity_id,payload,payload_hash,affected_product_ids,stock_basis
+    ) values (
+      'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+      2,'22222222-2222-4222-8222-222222222222',
+      'manual_stock','44444444-4444-4444-8444-444444444444',
+      '{}'::jsonb,repeat('c',64),array['eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'::uuid],
+      '{"version":1,"products":[]}'::jsonb
+    );
+    raise exception 'duplicate_command_id_was_allowed';
+  exception when unique_violation then
+    null;
+  end;
+end;
+$behavior$;
+
 select 'stock_operation_receipt_schema_ok' as result;
