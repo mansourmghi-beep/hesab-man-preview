@@ -29,6 +29,71 @@ create unique index sync_inbox_stock_device_sequence_unique
   on public.sync_inbox(store_id, device_id, device_sequence)
   where entity_table = 'stock_commands' and device_sequence is not null;
 
+-- Keep the JSON contract validator small and sequential. This avoids evaluating
+-- JSON array functions or numeric casts before their input types are known.
+create or replace function private.stock_command_basis_valid(
+  p_basis jsonb,
+  p_product_id text
+)
+returns boolean
+language plpgsql
+immutable
+set search_path = ''
+as $basis$
+declare
+  v_product jsonb;
+  v_value jsonb;
+  v_id text;
+  v_revision text;
+  v_seen text[] := array[]::text[];
+begin
+  if jsonb_typeof(p_basis) is distinct from 'object' then return false; end if;
+  if p_basis - array['version','products']::text[] <> '{}'::jsonb then return false; end if;
+  if not (p_basis ?& array['version','products']) then return false; end if;
+  if p_basis->>'version' <> '1' then return false; end if;
+  if jsonb_typeof(p_basis->'products') is distinct from 'array' then return false; end if;
+  if jsonb_array_length(p_basis->'products') <> 1 then return false; end if;
+  if coalesce(p_product_id,'') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then return false; end if;
+
+  v_product := p_basis->'products'->0;
+  if jsonb_typeof(v_product) is distinct from 'object' then return false; end if;
+  if v_product - array['product_id','base_stock_revision','predecessor_invoice_ids','predecessor_stock_command_ids']::text[] <> '{}'::jsonb then return false; end if;
+  if not (v_product ?& array['product_id','base_stock_revision','predecessor_invoice_ids','predecessor_stock_command_ids']) then return false; end if;
+  if jsonb_typeof(v_product->'product_id') is distinct from 'string' then return false; end if;
+  if coalesce(v_product->>'product_id','') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then return false; end if;
+  if lower(v_product->>'product_id') <> lower(p_product_id) then return false; end if;
+
+  if jsonb_typeof(v_product->'base_stock_revision') is distinct from 'number' then return false; end if;
+  v_revision := v_product->>'base_stock_revision';
+  if v_revision !~ '^(0|[1-9][0-9]*)$' then return false; end if;
+  if v_revision::numeric > 9007199254740991 then return false; end if;
+
+  if jsonb_typeof(v_product->'predecessor_invoice_ids') is distinct from 'array' then return false; end if;
+  if jsonb_typeof(v_product->'predecessor_stock_command_ids') is distinct from 'array' then return false; end if;
+
+  for v_value in select value from jsonb_array_elements(v_product->'predecessor_invoice_ids') loop
+    if jsonb_typeof(v_value) is distinct from 'string' then return false; end if;
+    v_id := v_value #>> '{}';
+    if v_id !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then return false; end if;
+    if lower(v_id) = any(v_seen) then return false; end if;
+    v_seen := array_append(v_seen,lower(v_id));
+  end loop;
+
+  v_seen := array[]::text[];
+  for v_value in select value from jsonb_array_elements(v_product->'predecessor_stock_command_ids') loop
+    if jsonb_typeof(v_value) is distinct from 'string' then return false; end if;
+    v_id := v_value #>> '{}';
+    if v_id !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then return false; end if;
+    if lower(v_id) = any(v_seen) then return false; end if;
+    v_seen := array_append(v_seen,lower(v_id));
+  end loop;
+
+  return true;
+end;
+$basis$;
+
+revoke all on function private.stock_command_basis_valid(jsonb,text) from public,anon,authenticated;
+
 -- Re-declare the trusted function instead of text-patching pg_get_functiondef.
 create or replace function private.receive_sync_batch_core(
   p_store_id uuid,
@@ -117,45 +182,8 @@ begin
       end if;
       v_sequence := (v_change->>'device_sequence')::bigint;
       v_basis := v_change->'stock_basis';
-      if jsonb_typeof(v_basis) <> 'object'
-         or v_basis - array['version','products']::text[] <> '{}'::jsonb
-         or not (v_basis ?& array['version','products'])
-         or v_basis->>'version' <> '1'
-         or jsonb_typeof(v_basis->'products') <> 'array'
-         or case when jsonb_typeof(v_basis->'products') = 'array' then jsonb_array_length(v_basis->'products') <> 1 else true end
-         or coalesce(v_change->'payload'->>'product_id','') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-         or coalesce(v_change->'payload'->>'action','') not in ('opening','adjustment_in','adjustment_out')
-         or exists (
-           select 1
-           from jsonb_array_elements(case when jsonb_typeof(v_basis->'products') = 'array' then v_basis->'products' else '[]'::jsonb end) as p(value)
-           where jsonb_typeof(p.value) <> 'object'
-              or p.value - array['product_id','base_stock_revision','predecessor_invoice_ids','predecessor_stock_command_ids']::text[] <> '{}'::jsonb
-              or not (p.value ?& array['product_id','base_stock_revision','predecessor_invoice_ids','predecessor_stock_command_ids'])
-              or jsonb_typeof(p.value->'product_id') <> 'string'
-              or coalesce(p.value->>'product_id','') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-              or lower(p.value->>'product_id') <> lower(v_change->'payload'->>'product_id')
-              or jsonb_typeof(p.value->'base_stock_revision') <> 'number'
-              or coalesce(p.value->>'base_stock_revision','') !~ '^(0|[1-9][0-9]*)$'
-              or (p.value->>'base_stock_revision')::numeric > 9007199254740991
-              or jsonb_typeof(p.value->'predecessor_invoice_ids') <> 'array'
-              or jsonb_typeof(p.value->'predecessor_stock_command_ids') <> 'array'
-              or exists (
-                select 1 from jsonb_array_elements(case when jsonb_typeof(p.value->'predecessor_invoice_ids') = 'array' then p.value->'predecessor_invoice_ids' else '[]'::jsonb end) as predecessor(value)
-                where jsonb_typeof(predecessor.value) <> 'string'
-                   or coalesce(predecessor.value #>> '{}','') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-              )
-              or exists (
-                select 1 from jsonb_array_elements(case when jsonb_typeof(p.value->'predecessor_stock_command_ids') = 'array' then p.value->'predecessor_stock_command_ids' else '[]'::jsonb end) as predecessor(value)
-                where jsonb_typeof(predecessor.value) <> 'string'
-                   or coalesce(predecessor.value #>> '{}','') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-              )
-              or (select count(*) from jsonb_array_elements(case when jsonb_typeof(p.value->'predecessor_invoice_ids') = 'array' then p.value->'predecessor_invoice_ids' else '[]'::jsonb end)) <>
-                 (select count(distinct lower(value #>> '{}')) from jsonb_array_elements(case when jsonb_typeof(p.value->'predecessor_invoice_ids') = 'array' then p.value->'predecessor_invoice_ids' else '[]'::jsonb end))
-              or (select count(*) from jsonb_array_elements(case when jsonb_typeof(p.value->'predecessor_stock_command_ids') = 'array' then p.value->'predecessor_stock_command_ids' else '[]'::jsonb end)) <>
-                 (select count(distinct lower(value #>> '{}')) from jsonb_array_elements(case when jsonb_typeof(p.value->'predecessor_stock_command_ids') = 'array' then p.value->'predecessor_stock_command_ids' else '[]'::jsonb end))
-         )
-         or (select count(*) from jsonb_array_elements(case when jsonb_typeof(v_basis->'products') = 'array' then v_basis->'products' else '[]'::jsonb end)) <>
-            (select count(distinct lower(value->>'product_id')) from jsonb_array_elements(case when jsonb_typeof(v_basis->'products') = 'array' then v_basis->'products' else '[]'::jsonb end)) then
+      if not private.stock_command_basis_valid(v_basis,v_change->'payload'->>'product_id')
+         or coalesce(v_change->'payload'->>'action','') not in ('opening','adjustment_in','adjustment_out') then
         raise exception 'stock_command_basis_invalid' using errcode = '22023';
       end if;
     else
