@@ -138,6 +138,32 @@ function movementForInventory(record) {
   return movement;
 }
 
+/**
+ * Order local stock projection entries by their durable device sequence.
+ * Legacy entries with no sequence may use timestamps only when the entire
+ * pending projection is legacy; mixing sequenced and unsequenced operations
+ * is ambiguous and must not silently produce a potentially wrong balance.
+ */
+export function orderProvisionalStockOperations(entries) {
+  if (!Array.isArray(entries)) throw new TypeError('stock_projection_entries_required');
+  const sequenced = entries.filter(entry => entry.sequence !== null && entry.sequence !== undefined);
+  if (sequenced.length && sequenced.length !== entries.length) {
+    throw new Error('stock_projection_mixed_sequence_metadata');
+  }
+  if (sequenced.length) {
+    const seen = new Set();
+    for (const entry of sequenced) {
+      if (!Number.isSafeInteger(entry.sequence) || entry.sequence < 1) {
+        throw new Error('stock_projection_sequence_invalid');
+      }
+      if (seen.has(entry.sequence)) throw new Error('stock_projection_duplicate_sequence');
+      seen.add(entry.sequence);
+    }
+    return [...entries].sort((a, b) => a.sequence - b.sequence);
+  }
+  return [...entries].sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
+}
+
 export async function getProductInventory(context, productId, { db } = {}) {
   const storeId = String(context?.storeId || '').trim();
   const id = String(productId || '').trim();
@@ -152,6 +178,7 @@ export async function getProductInventory(context, productId, { db } = {}) {
     .filter(record => record.payload.product_id === id)
     .map(record => ({
       at: record.localUpdatedAt || '',
+      sequence: record.localMetadata?.stockSequence ?? null,
       movement: mapPendingStockCommand(record)
     }))
     .filter(item => item.movement);
@@ -193,12 +220,13 @@ export async function getProductInventory(context, productId, { db } = {}) {
       }
       provisional.push({
         at: invoice.localMetadata.localPostedAt || invoice.localUpdatedAt || '',
+        sequence: invoice.localMetadata.stockSequence ?? null,
         movement: { type, quantity: parseStockQuantity(item.quantity), costAmount }
       });
     }
   }
-  provisional.sort((a, b) => String(a.at).localeCompare(String(b.at)));
-  return calculateInventoryState({ movements: [...movements, ...provisional.map(item => item.movement)] });
+  const orderedProvisional = orderProvisionalStockOperations(provisional);
+  return calculateInventoryState({ movements: [...movements, ...orderedProvisional.map(item => item.movement)] });
 }
 
 export async function listInventory(context, { db } = {}) {
