@@ -379,3 +379,30 @@ The follow-up trigger audit confirmed that the current trigger also trusts custo
 The preferred protected capability mechanism should cover every privileged transition currently relying on these flags, with separate purposes (at least `invoice_post`, `invoice_cancel`, `invoice_settlement`). The cancellation core may mint its capability only after validating payment reversals, return constraints, stock reversals, and cancellation reason; settlement may mint only after recalculating the state from actual cleared payment/check allocations. A client-settable GUC must never grant the transition. Keep draft-only edits independent of these capabilities, and test that forged GUC values do not change posted invoice status.
 
 The staging ACL audit also found authenticated EXECUTE on several private SECURITY DEFINER functions, including the legacy posting core, cancellation core, settlement recalculator, and payment core. The migration must review each function's intended caller and minimize direct private EXECUTE grants, exposing only narrow public wrappers where required. Add an authenticated PostgREST integration test to establish whether a client can set either custom GUC and attempt a status-only PATCH. Do not revoke a function until every legitimate caller path is migrated and tested.
+
+
+## Cross-device projection safety checkpoint
+
+The first durable-sequence implementation orders provisional operations relative to one another, but it does not yet establish a valid total order between those operations and server movements. In particular, appending all server movements before all provisional movements can show a plausible but incorrect weighted-average cost when another device posts after the local device captured its stock basis.
+
+The next projection implementation must use each provisional operation's per-product server checkpoint, not its timestamp:
+
+1. Every locally provisional stock operation must carry, for each affected product, the highest server stock-movement revision observed in the same IndexedDB snapshot used to create the operation. For invoice intents this is already represented by `stock_basis.products[].base_stock_revision`; manual stock commands still need equivalent immutable local metadata captured atomically with their durable sequence.
+2. For a given product, a server movement at or below an operation's base revision is part of that operation's observed baseline. It must remain before the provisional operation in the projection.
+3. A server movement newer than the operation's base revision is not automatically safe to place before or after it. Unless the protocol can prove it is a declared, already-applied predecessor, the product projection must become unavailable/needs-reconciliation. Do not silently sort by server revision, device sequence, timestamp, or arrival order across devices.
+4. A later local operation may have a newer base revision because an earlier local operation has already synchronized. Evaluate the checkpoint per operation, not just once per product. Preserve same-device sequence order among still-provisional operations.
+5. When a matching server movement replaces a local invoice projection, remove the local duplicate as today. The remaining pending operations must still be checked against their own checkpoints.
+6. Legacy provisional records without a trustworthy checkpoint cannot be mixed into a sequenced projection. They require a safe sync-first/reconciliation path; never invent a checkpoint from the current server state after the fact.
+
+The first safe implementation is intentionally conservative: detect a post-checkpoint server movement and fail closed for that product. A later enhancement may allow it only when the server receipt/dependency protocol proves it is a declared predecessor. This avoids presenting a misleading stock quantity or valuation while the full server-side receipt protocol is still being built.
+
+Required tests before enabling the guard in the UI:
+
+- server movement revision equal to the captured base is accepted as baseline;
+- server movement revision greater than the captured base causes a product-scoped reconciliation result;
+- two local operations with increasing base revisions and increasing device sequences are evaluated independently;
+- a synchronized local invoice movement is not double-counted, and later local operations remain valid only if their checkpoint includes it;
+- missing/invalid checkpoint metadata fails closed;
+- no local projection path silently converts a reconciliation condition into zero stock or a successful valuation.
+
+This checkpoint is a design clarification only. No posting flow is enabled, no sync allowlist is widened, and no Supabase schema or migration is changed by this note.
