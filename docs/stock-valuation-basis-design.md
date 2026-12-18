@@ -370,3 +370,12 @@ Deploy the database guard before enabling any client intent creation. In one rev
 - Posted invoice settlement, cancellation/reversal, and draft edits retain their intended behavior.
 
 No database object, grant, function, or data was changed as part of this design update.
+
+
+### Extension: all privileged invoice status transitions (not posting only)
+
+The follow-up trigger audit confirmed that the current trigger also trusts caller-settable `app.allow_invoice_cancel` and `app.allow_invoice_settlement` custom GUCs. Authenticated managers can set custom `app.*` GUCs in their own database session, and they have invoice UPDATE privilege under the manager RLS policy. Thus the same direct-update bypass affects cancellation and settlement, not only draft-to-posted posting.
+
+The protected capability mechanism must cover every privileged transition currently relying on these flags, with separate purposes (at least `invoice_post`, `invoice_cancel`, `invoice_settlement`). The cancellation core may mint its capability only after validating payment reversals, return constraints, stock reversals, and cancellation reason; settlement may mint only after recalculating the state from actual cleared payment/check allocations. A client-settable GUC must never grant the transition. Keep draft-only edits independent of these capabilities, and test that forged GUC values do not change posted invoice status.
+
+The staging ACL audit also found authenticated EXECUTE on several private SECURITY DEFINER functions, including the legacy posting core, cancellation core, settlement recalculator, and payment core. The migration must review each function's intended caller and minimize direct private EXECUTE grants, exposing only narrow public wrappers where required. Do not revoke a function until every legitimate caller path is migrated and tested.
