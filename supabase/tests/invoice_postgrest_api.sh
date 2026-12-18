@@ -84,6 +84,13 @@ if [[ "$DIRECT_STATUS" -lt 400 ]]; then
   exit 1
 fi
 
+# Confirm the rejected direct PATCH left the draft unchanged and inspect the
+# active trigger implementation before testing the trusted RPC path.
+echo "Invoice state after rejected direct PATCH:"
+psql "$DB_URL" -v ON_ERROR_STOP=1 -c "select id,status from public.invoices where id='11111111-1111-4111-8111-111111111111';"
+echo "Active invoice mutation trigger definition markers:"
+psql "$DB_URL" -v ON_ERROR_STOP=1 -c "select position('invoice_status_transition_requires_trusted_core' in pg_get_functiondef('private.guard_invoice_mutation()'::regprocedure)) as trusted_core_guard, position('invalid_invoice_status_transition' in pg_get_functiondef('private.guard_invoice_mutation()'::regprocedure)) as legacy_guard;"
+
 # Public RPC must post through the protected core.
 echo "Testing post_invoice RPC"
 rpc_post post_invoice '{"p_invoice_id":"11111111-1111-4111-8111-111111111111"}' >/tmp/post-invoice.json
