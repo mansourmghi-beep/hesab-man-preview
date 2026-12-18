@@ -340,10 +340,11 @@ export async function postInvoiceDraft(context,invoiceId,options={}) {
   // server-only call contract for callers that already own a remote draft.
   if(invoiceRecord) {
     const invoice=invoiceRecord.payload;
-    if(invoice.status!=='draft'&&!invoiceRecord.localMetadata?.locallyPosted) {
+    if(invoice.status!=='draft') {
       return Object.freeze({status:invoice.status||'not_draft',invoiceId:id});
     }
-    if(!invoiceRecord.localMetadata?.locallyPosted) {
+    const alreadyLocallyPosted=Boolean(invoiceRecord.localMetadata?.locallyPosted);
+    if(!alreadyLocallyPosted) {
       const itemRows=await listLocalEntities({storeId:ctx.storeId,entityTable:'invoice_items'},{db:options.db});
       const items=itemRows.filter(row=>row.payload.invoice_id===id).map(row=>row.payload);
       if(!items.length)throw new Error('invoice_items_missing');
@@ -356,17 +357,21 @@ export async function postInvoiceDraft(context,invoiceId,options={}) {
           if(inventory.quantity+1e-9<quantity)throw new Error('insufficient_stock_for_invoice');
         }
       }
-      // Only an offline post is provisional. An online invoice must not affect
-      // local stock until the server confirms the canonical posting transaction.
-      if(!online) {
-        // Offline provisional posting must share the same durable device
-        // sequence as manual stock commands and capture its predecessor basis.
-        // The resulting stock_post_intent remains local until the server receipt
-        // intake/processor is deployed; it is not acknowledged as server-applied.
-        await captureAndSaveStockPostIntent({
-          context:ctx, invoiceId:id
-        },{db:options.db});
-      }
+    }
+    // A provisional local post must never fall through to the legacy online
+    // post_invoice RPC: it has not yet been accepted by the server receipt
+    // processor. Keep it pending until server-side reconciliation is available.
+    if(online&&alreadyLocallyPosted) {
+      return Object.freeze({status:'awaiting_stock_reconciliation',invoiceId:id,locallyPosted:true});
+    }
+    // Always invoke the idempotent capture on offline requests. Existing
+    // sequenced intents are returned as duplicates; legacy locally-posted
+    // invoices without an intent fail closed instead of silently bypassing
+    // the shared stock sequence.
+    if(!online) {
+      await captureAndSaveStockPostIntent({
+        context:ctx, invoiceId:id
+      },{db:options.db});
     }
   }
 
