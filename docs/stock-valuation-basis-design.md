@@ -406,3 +406,16 @@ Required tests before enabling the guard in the UI:
 - no local projection path silently converts a reconciliation condition into zero stock or a successful valuation.
 
 This checkpoint is a design clarification only. No posting flow is enabled, no sync allowlist is widened, and no Supabase schema or migration is changed by this note.
+
+
+## Revision watermark clarification — 2026-12-18
+
+The staging migration audit verified the exact meaning of the revision copied into local records:
+
+- `private.capture_sync_change()` assigns `sync_changes.revision` from the database sequence `private.sync_event_seq`.
+- This is a monotonically increasing global sync-event sequence, not a dedicated per-product stock counter and not the row's `payload.revision`.
+- The pull API returns that event revision as `change.revision`; `prepareRemoteChanges` stores it as local `serverRevision`.
+- Because the stock-basis snapshot filters to `stock_movements` for the affected product before taking the maximum, the maximum event revision among those rows is a valid per-product **observed watermark**. Gaps caused by invoices, products, or other entities are expected and do not invalidate the watermark.
+- A movement committed later receives a larger global event revision. If it is for the same product and is newer than the captured watermark, the conservative client projection correctly requires reconciliation.
+
+This does not make the client checkpoint a server-enforced posting capability. It is only an observed watermark for local projection and future guarded posting validation. The server receipt protocol must still lock the product and validate every later movement and its declared predecessor identity atomically. No dedicated stock revision column is currently required merely to represent this watermark, but a future server protocol may add one if it provides stronger guarantees or simpler validation.
