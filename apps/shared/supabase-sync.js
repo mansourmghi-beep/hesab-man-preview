@@ -81,7 +81,7 @@ export function toSupabaseSyncChange(command, context) {
     operation: command.operation,
     idempotency_key: command.commandId,
     base_revision: command.baseRevision,
-    payload: wirePayload
+    payload: command.payload
   });
 }
 
