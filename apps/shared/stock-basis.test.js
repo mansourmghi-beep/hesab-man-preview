@@ -74,6 +74,26 @@ test('captures per-product predecessor chains in durable sequence order from a l
   ]);
 });
 
+test('matches posted invoice predecessors by stock movement source_id', () => {
+  const storeId='723e4567-e89b-42d3-a456-426614174000';
+  const deviceId='823e4567-e89b-42d3-a456-426614174000';
+  const earlierInvoice='a23e4567-e89b-42d3-a456-426614174000';
+  const basis = captureStockBasisFromSnapshot({
+    storeId,deviceId,nextSequence:3,
+    invoiceItems:[{product_id:p1}],
+    localEntities:[{
+      storeId,entityTable:'stock_movements',serverRevision:15,
+      payload:{product_id:p1,source_type:'invoice',source_id:earlierInvoice}
+    }],
+    syncCommands:[{
+      storeId,deviceId,commandId:earlierInvoice,entityType:'stock_post_intents',
+      payload:{invoice_id:earlierInvoice,stock_basis:{version:1,products:[{product_id:p1}]}}
+    }]
+  });
+  assert.deepEqual(basis.products[0].predecessor_invoice_ids,[]);
+  assert.equal(basis.products[0].base_stock_revision,15);
+});
+
 test('reads an earlier invoice intent sequence from its immutable payload', () => {
   const storeId='723e4567-e89b-42d3-a456-426614174000';
   const deviceId='823e4567-e89b-42d3-a456-426614174000';
