@@ -3,8 +3,6 @@ do $$
 declare
   v_definition text;
   v_public_definition text;
-  v_guard_position integer;
-  v_legacy_call_position integer;
 begin
   select pg_get_functiondef('private.process_sync_inbox_batch_core(uuid,integer)'::regprocedure)
     into v_definition;
@@ -12,17 +10,15 @@ begin
     raise exception 'legacy_stock_batch_processor_guard_missing';
   end if;
 
-  -- The public single-item RPC still exists for ordinary master-data inbox
-  -- records. Its SECURITY DEFINER core must reject stock before the old branch.
+  -- The single-item core must no longer allow stock_commands. Its older
+  -- stock branch remains unreachable until the receipt processor replaces it.
   select pg_get_functiondef('private.process_sync_inbox_core(uuid)'::regprocedure)
     into v_definition;
-  v_guard_position := position('stock_receipt_processor_not_available' in v_definition);
-  v_legacy_call_position := position('private.apply_offline_stock_batch_core' in v_definition);
-  if v_guard_position = 0 then
-    raise exception 'legacy_stock_single_item_processor_guard_missing';
+  if position('(''products'',''suppliers'',''staff'',''stock_commands'')' in v_definition) > 0 then
+    raise exception 'legacy_stock_single_item_allowlist_still_open';
   end if;
-  if v_legacy_call_position = 0 or v_guard_position > v_legacy_call_position then
-    raise exception 'legacy_stock_single_item_guard_after_legacy_call';
+  if position('private.apply_offline_stock_batch_core' in v_definition) = 0 then
+    raise exception 'legacy_stock_single_item_branch_missing_for_guard_review';
   end if;
 
   select pg_get_functiondef('public.process_sync_inbox(uuid)'::regprocedure)
