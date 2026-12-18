@@ -58,15 +58,15 @@ rpc_post() {
     :
   else
     local curl_exit=$?
-    echo "Authenticated RPC $name transport failed (curl exit $curl_exit):"
-    cat /tmp/invoice-api-rpc-curl-error.txt
-    echo "API_URL=$API_URL"
+    echo "Authenticated RPC $name transport failed (curl exit $curl_exit):" >&2
+    cat /tmp/invoice-api-rpc-curl-error.txt >&2
+    echo "API_URL=$API_URL" >&2
     exit 1
   fi
-  echo "Authenticated RPC $name returned HTTP $status"
+  echo "Authenticated RPC $name returned HTTP $status" >&2
   if [[ "$status" -lt 200 || "$status" -ge 300 ]]; then
-    echo "Authenticated RPC $name failed with HTTP $status:"
-    cat "$output"
+    echo "Authenticated RPC $name failed with HTTP $status:" >&2
+    cat "$output" >&2
     exit 1
   fi
   cat "$output"
