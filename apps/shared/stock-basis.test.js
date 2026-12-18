@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createStockBasis, stockBasisDependencies, captureStockBasisFromSnapshot } from './stock-basis.js';
+import { prepareRemoteChanges } from './offline-repository.js';
 
 const p1='123e4567-e89b-42d3-a456-426614174000';
 const p2='223e4567-e89b-42d3-a456-426614174000';
@@ -92,6 +93,32 @@ test('matches posted invoice predecessors by stock movement source_id', () => {
   });
   assert.deepEqual(basis.products[0].predecessor_invoice_ids,[]);
   assert.equal(basis.products[0].base_stock_revision,15);
+});
+
+test('preserves stock movement source identity and global revision through remote sync ingestion', () => {
+  const storeId='723e4567-e89b-42d3-a456-426614174000';
+  const deviceId='823e4567-e89b-42d3-a456-426614174000';
+  const earlierInvoice='a23e4567-e89b-42d3-a456-426614174000';
+  const movementId='c23e4567-e89b-42d3-a456-426614174000';
+  const [record]=prepareRemoteChanges([{
+    revision:27,entity_table:'stock_movements',entity_id:movementId,
+    operation:'insert',device_id:deviceId,payload:{
+      id:movementId,store_id:storeId,product_id:p1,source_type:'invoice',
+      source_id:earlierInvoice,quantity_delta:-2,unit_cost_toman:500
+    }
+  }],{storeId});
+  assert.equal(record.serverRevision,27);
+  assert.equal(record.payload.source_type,'invoice');
+  assert.equal(record.payload.source_id,earlierInvoice);
+  const basis=captureStockBasisFromSnapshot({
+    storeId,deviceId,nextSequence:3,invoiceItems:[{product_id:p1}],
+    localEntities:[record],syncCommands:[{
+      storeId,deviceId,commandId:earlierInvoice,entityType:'stock_post_intents',
+      payload:{invoice_id:earlierInvoice,stock_basis:{version:1,products:[{product_id:p1}]}}
+    }]
+  });
+  assert.equal(basis.products[0].base_stock_revision,27);
+  assert.deepEqual(basis.products[0].predecessor_invoice_ids,[]);
 });
 
 test('does not mistake a non-invoice movement source_id for an invoice predecessor', () => {
