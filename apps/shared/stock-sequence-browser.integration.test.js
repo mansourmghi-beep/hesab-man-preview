@@ -13,8 +13,10 @@ const actorId = 'c2b3c4d5-1111-4222-8333-123456789abc';
 const productId = 'd2b3c4d5-1111-4222-8333-123456789abc';
 const invoiceA = 'e2b3c4d5-1111-4222-8333-123456789abc';
 const invoiceB = 'f2b3c4d5-1111-4222-8333-123456789abc';
+const invoiceC = '62b3c4d5-1111-4222-8333-123456789abc';
 const itemA = '12b3c4d5-1111-4222-8333-123456789abc';
 const itemB = '22b3c4d5-1111-4222-8333-123456789abc';
+const itemC = '72b3c4d5-1111-4222-8333-123456789abc';
 const commandA = '32b3c4d5-1111-4222-8333-123456789abc';
 const commandB = '42b3c4d5-1111-4222-8333-123456789abc';
 
@@ -76,8 +78,10 @@ test('two tabs atomically allocate distinct stock sequences and preserve invoice
   }, [
     { key: storeId + '|invoices|' + invoiceA, storeId, entityTable: 'invoices', entityId: invoiceA, deleted: false, payload: { id: invoiceA, store_id: storeId, status: 'draft', invoice_kind: 'sale' } },
     { key: storeId + '|invoices|' + invoiceB, storeId, entityTable: 'invoices', entityId: invoiceB, deleted: false, payload: { id: invoiceB, store_id: storeId, status: 'draft', invoice_kind: 'sale' } },
-    { key: storeId + '|invoice_items|' + itemA, storeId, entityTable: 'invoice_items', entityId: itemA, deleted: false, payload: { id: itemA, store_id: storeId, invoice_id: invoiceA, product_id: productId } },
-    { key: storeId + '|invoice_items|' + itemB, storeId, entityTable: 'invoice_items', entityId: itemB, deleted: false, payload: { id: itemB, store_id: storeId, invoice_id: invoiceB, product_id: productId } },
+    { key: storeId + '|invoices|' + invoiceC, storeId, entityTable: 'invoices', entityId: invoiceC, deleted: false, payload: { id: invoiceC, store_id: storeId, status: 'draft', invoice_kind: 'sale' } },
+    { key: storeId + '|invoice_items|' + itemA, storeId, entityTable: 'invoice_items', entityId: itemA, deleted: false, payload: { id: itemA, store_id: storeId, invoice_id: invoiceA, product_id: productId, quantity: 1, cost_amount_toman: 50 } },
+    { key: storeId + '|invoice_items|' + itemB, storeId, entityTable: 'invoice_items', entityId: itemB, deleted: false, payload: { id: itemB, store_id: storeId, invoice_id: invoiceB, product_id: productId, quantity: 1, cost_amount_toman: 50 } },
+    { key: storeId + '|invoice_items|' + itemC, storeId, entityTable: 'invoice_items', entityId: itemC, deleted: false, payload: { id: itemC, store_id: storeId, invoice_id: invoiceC, product_id: productId, quantity: 1, cost_amount_toman: 50 } },
     { key: storeId + '|stock_movements|52b3c4d5-1111-4222-8333-123456789abc', storeId, entityTable: 'stock_movements', entityId: '52b3c4d5-1111-4222-8333-123456789abc', serverRevision: 5, deleted: false, payload: { id: '52b3c4d5-1111-4222-8333-123456789abc', store_id: storeId, product_id: productId, movement_type: 'opening', quantity_delta: 10, unit_cost_toman: 50, cost_amount_toman: 500 } }
   ]);
 
@@ -129,6 +133,19 @@ test('two tabs atomically allocate distinct stock sequences and preserve invoice
   }, { storeId, deviceId, actorId, productId });
   assert.equal(manualStock.sequence, 3);
 
+  const offlinePost = await pageA.evaluate(async ({ storeId, deviceId, actorId, invoiceId }) => {
+    const { openSyncDatabase } = await import('/apps/shared/sync-queue.js');
+    const { postInvoiceDraft } = await import('/apps/shared/invoice-service.js');
+    const db = await openSyncDatabase();
+    try {
+      return await postInvoiceDraft({
+        storeId, deviceId, userId: actorId, role: 'owner'
+      }, invoiceId, { online: false, db });
+    } finally { db.close(); }
+  }, { storeId, deviceId, actorId, invoiceId: invoiceC });
+  assert.equal(offlinePost.status, 'queued_offline');
+  assert.equal(offlinePost.locallyPosted, true);
+
   const finalState = await pageA.evaluate(async () => {
     const { openSyncDatabase } = await import('/apps/shared/sync-queue.js');
     const db = await openSyncDatabase();
@@ -151,8 +168,8 @@ test('two tabs atomically allocate distinct stock sequences and preserve invoice
     return { commands, settings, entities };
   });
   const intents = finalState.commands.filter(row => row.entityType === 'stock_post_intents');
-  assert.equal(intents.length, 2);
-  assert.deepEqual(intents.map(row => row.stockSequence).sort((a, b) => a - b), [1, 2]);
+  assert.equal(intents.length, 3);
+  assert.deepEqual(intents.map(row => row.stockSequence).sort((a, b) => a - b), [1, 2, 4]);
   const stockCommands = finalState.commands.filter(row => row.entityType === 'stock_commands');
   assert.equal(stockCommands.length, 1);
   assert.equal(stockCommands[0].stockSequence, 3);
@@ -160,8 +177,12 @@ test('two tabs atomically allocate distinct stock sequences and preserve invoice
   const localInvoices = finalState.entities.filter(row => row.entityTable === 'invoices');
   assert.ok(localInvoices.every(row =>
     row.localMetadata?.locallyPosted && row.localMetadata?.stockPostCommandId &&
-    [1, 2].includes(row.localMetadata?.stockSequence)
+    [1, 2, 4].includes(row.localMetadata?.stockSequence)
   ));
+  const postedC = localInvoices.find(row => row.entityId === invoiceC);
+  assert.equal(postedC.localMetadata.stockSequence, 4);
+  assert.deepEqual(postedC.localMetadata.stockBasis.products[0].predecessor_invoice_ids, [invoiceA, invoiceB]);
+  assert.deepEqual(postedC.localMetadata.stockBasis.products[0].predecessor_stock_command_ids, [manualStock.command.commandId]);
   assert.ok(localInvoices.every(row => row.localMetadata.stockBasis.products[0].base_stock_revision === 5));
   const localStock = finalState.entities.find(row => row.entityTable === 'stock_commands');
   assert.equal(localStock.localMetadata.stockSequence, 3);
