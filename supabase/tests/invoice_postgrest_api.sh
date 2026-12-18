@@ -37,11 +37,11 @@ fi
 
 # Public RPC must post through the protected core.
 curl -fsS "$API_URL/rest/v1/rpc/post_invoice" "${AUTH_HEADERS[@]}" \
-  -d '{"p_invoice_id":"11111111-1111-4111-8111-111111111111}" >/tmp/post-invoice.json
+  -d '{"p_invoice_id":"11111111-1111-4111-8111-111111111111"}' >/tmp/post-invoice.json
 
 # Payment and reversal must remain functional through their public RPC wrappers.
 curl -fsS "$API_URL/rest/v1/rpc/post_invoice" "${AUTH_HEADERS[@]}" \
-  -d '{"p_invoice_id":"22222222-2222-4222-8222-222222222222}" >/dev/null
+  -d '{"p_invoice_id":"22222222-2222-4222-8222-222222222222"}' >/dev/null
 PAYMENT_ID=$(curl -fsS "$API_URL/rest/v1/rpc/record_invoice_payment" "${AUTH_HEADERS[@]}" \
   -d '{"p_invoice_id":"22222222-2222-4222-8222-222222222222","p_kind":"receipt","p_method":"cash","p_amount_toman":200,"p_is_cleared":true}' | tr -d '"')
 curl -fsS "$API_URL/rest/v1/rpc/reverse_invoice_payment" "${AUTH_HEADERS[@]}" \
@@ -49,7 +49,7 @@ curl -fsS "$API_URL/rest/v1/rpc/reverse_invoice_payment" "${AUTH_HEADERS[@]}" \
 
 # Cancellation must also remain functional through its public RPC wrapper.
 curl -fsS "$API_URL/rest/v1/rpc/post_invoice" "${AUTH_HEADERS[@]}" \
-  -d '{"p_invoice_id":"33333333-3333-4333-8333-333333333333}" >/dev/null
+  -d '{"p_invoice_id":"33333333-3333-4333-8333-333333333333"}' >/dev/null
 curl -fsS "$API_URL/rest/v1/rpc/cancel_unpaid_posted_invoice" "${AUTH_HEADERS[@]}" \
   -d '{"p_invoice_id":"33333333-3333-4333-8333-333333333333","p_reason":"local PostgREST API test"}' >/dev/null
 
