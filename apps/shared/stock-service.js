@@ -160,8 +160,14 @@ export async function getProductInventory(context, productId, { db } = {}) {
   // posts them. Once a matching server movement arrives, its local projection
   // is skipped to avoid counting the same invoice twice.
   const serverInvoiceIds = new Set(records
-    .filter(record => record.payload.product_id === id && (record.payload.source_id || record.payload.invoice_id))
-    .map(record => String(record.payload.source_id || record.payload.invoice_id)));
+    .filter(record => record.payload.product_id === id && (
+      (record.payload.source_type === 'invoice' && record.payload.source_id) || record.payload.invoice_id
+    ))
+    .map(record => String(
+      record.payload.source_type === 'invoice' && record.payload.source_id
+        ? record.payload.source_id
+        : record.payload.invoice_id
+    )));
   const [invoiceRows, itemRows] = await Promise.all([
     listLocalEntities({ storeId, entityTable: 'invoices' }, { db }),
     listLocalEntities({ storeId, entityTable: 'invoice_items' }, { db })
