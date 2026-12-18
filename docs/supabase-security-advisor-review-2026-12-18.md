@@ -77,3 +77,18 @@ The eventual guarded invoice migration must be a coordinated, reviewed migration
 ## Tooling / deployment gate
 
 The Supabase CLI was not available in the prior working container check. Per Supabase's current guidance, migration files must be created with `supabase migration new <name>`; do not invent a timestamped migration filename. Therefore this checkpoint intentionally adds documentation only. Do not apply DDL through MCP until the migration workflow and rollback strategy are ready and the exact SQL has been reviewed.
+
+
+## Critical migration-source completeness finding
+
+A direct comparison of the staging migration registry with the work-branch tree found:
+
+- Staging database migration registry: **69 applied migration records**.
+- Repository `supabase/migrations/` directory on this branch: **11 SQL migration files**.
+- The 11 tracked files cover only selected late changes (staff sync, check/payment idempotency, print bridge, etc.). They do not include the full baseline and the majority of migrations represented in the staging registry.
+
+**Impact:** this repository branch cannot currently recreate the staging schema from an empty Supabase project using its checked-in migration directory. A new migration added on top of this incomplete history would not be a reproducible clean-install path. It also makes review/rollback harder because much of the active database contract exists only in the live staging database and migration registry, not as version-controlled SQL source in this repo.
+
+**Required action before guarded invoice migration:** recover/export the complete canonical migration SQL history from the trusted source, compare it against the current staging schema, and place the ordered baseline into version control without re-applying it to the existing staging project. Then verify a clean disposable database can replay the full history. Do not fabricate missing migrations from current schema alone, and do not reset or alter the existing staging database to solve this gap.
+
+The Supabase CLI was not available in the prior working container check, so the exact supported recovery/export workflow still needs to be established. This is now a separate release blocker alongside the posting bypass closure.
