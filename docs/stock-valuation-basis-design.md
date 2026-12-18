@@ -259,3 +259,10 @@ No schema, grants, function definitions, or staging data were changed during thi
 New local manual stock commands already receive an atomic per-device `stockSequence`. The Supabase sync serializer now copies that value to the outgoing stock-command payload as `device_sequence` without mutating the persisted local payload. A regression test verifies the wire field and local immutability.
 
 This is only a transport-contract prerequisite: the currently deployed staging inbox processor still ignores `device_sequence`. No server ordering guarantee exists until the reviewed server migration validates and persists it. Legacy queued stock commands without a sequence remain serializable for compatibility, but must never be treated as a verified predecessor by the future guarded posting protocol.
+
+
+### Inbox retry semantics refinement — 2026-12-18
+
+The live staging definition of `private.process_sync_inbox_batch_core` was inspected. It catches SQLSTATE `55000` as a terminal rejection, while unclassified transient errors are counted as retryable. Therefore a missing predecessor must **not** be signaled by raising `55000` (or any of the other terminally classified SQLSTATEs). The future intent handler must instead return a non-terminal `deferred`/ `retryable` result while leaving the inbox row queued and without creating a failed receipt. The batch wrapper should count that result as retryable/deferred for observability.
+
+Once a predecessor is terminally conflicted or rejected, descendants must receive a durable blocked result rather than being retried forever. This requires explicit receipt states (at minimum queued/applied/conflict/rejected/blocked) and a distinct distinction between “not received yet” and “received but failed.” The existing inbox `status` and `sync_conflicts` rows alone do not provide that complete per-device stock-operation receipt model.
