@@ -170,7 +170,7 @@ test('two tabs atomically allocate distinct stock sequences and preserve invoice
     products: [{
       product_id: productId,
       base_stock_revision: 5,
-      predecessor_invoice_ids: [],
+      predecessor_invoice_ids: [invoiceA, invoiceB],
       predecessor_stock_command_ids: []
     }]
   });
