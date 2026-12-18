@@ -21,9 +21,10 @@ jobs:
       - name: Checkout migration files
         uses: actions/checkout@v4
       - name: Set up Supabase CLI
+        id: setup-cli
         uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 2.67.1
       - name: Initialize local Supabase config if absent
         run: |
           if [ ! -f supabase/config.toml ]; then
@@ -34,5 +35,5 @@ jobs:
       - name: Replay all migrations on an empty local database
         run: supabase db reset --local
       - name: Stop disposable local Supabase stack
-        if: always()
+        if: always() && steps.setup-cli.outcome == 'success'
         run: supabase stop --no-backup
