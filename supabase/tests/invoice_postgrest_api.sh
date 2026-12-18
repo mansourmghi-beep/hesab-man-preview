@@ -19,9 +19,15 @@ USER_ID=$(printf '%s' "$USER_JSON" | jq -er '.id')
 
 psql "$DB_URL" -v ON_ERROR_STOP=1 -v user_id="$USER_ID" -f supabase/tests/invoice_postgrest_fixtures.sql
 
-TOKEN_JSON=$(curl -fsS "$API_URL/auth/v1/token?grant_type=password" \
+TOKEN_STATUS=$(curl -sS -o /tmp/invoice-api-token.json -w '%{http_code}' "$API_URL/auth/v1/token?grant_type=password" \
   -H "apikey: $ANON_KEY" -H "Content-Type: application/json" \
   -d "$(jq -n --arg email "$TEST_EMAIL" --arg password "$TEST_PASSWORD" '{email:$email,password:$password}')")
+if [[ "$TOKEN_STATUS" != "200" ]]; then
+  echo "Local GoTrue password sign-in failed with HTTP $TOKEN_STATUS:"
+  cat /tmp/invoice-api-token.json
+  exit 1
+fi
+TOKEN_JSON=$(cat /tmp/invoice-api-token.json)
 ACCESS_TOKEN=$(printf '%s' "$TOKEN_JSON" | jq -er '.access_token')
 AUTH_HEADERS=(-H "apikey: $ANON_KEY" -H "Authorization: Bearer $ACCESS_TOKEN" -H "Content-Type: application/json")
 
