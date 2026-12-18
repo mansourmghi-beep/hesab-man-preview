@@ -33,18 +33,18 @@ insert into public.stock_movements(
 insert into public.invoices(
   id,store_id,invoice_kind,internal_number,subtotal_toman,discount_toman,total_toman,status,created_by
 ) values
-('11111111-1111-4111-8111-111111111111','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','sale','API-POST',100,0,100,'draft',:'user_id'::uuid),
-('22222222-2222-4222-8222-222222222222','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','sale','API-PAY',200,0,200,'draft',:'user_id'::uuid),
-('33333333-3333-4333-8333-333333333333','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','sale','API-CANCEL',300,0,300,'draft',:'user_id'::uuid)
+('51111111-5111-4111-8111-511111111111','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','sale','API-POST',100,0,100,'draft',:'user_id'::uuid),
+('52222222-5222-4222-8222-522222222222','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','sale','API-PAY',200,0,200,'draft',:'user_id'::uuid),
+('53333333-5333-4333-8333-533333333333','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','sale','API-CANCEL',300,0,300,'draft',:'user_id'::uuid)
 on conflict (id) do nothing;
 
 insert into public.invoice_items(
   id,store_id,invoice_id,product_id,product_name_snapshot,quantity,
   unit_name_snapshot,unit_price_toman,unit_cost_toman,line_discount_toman,line_total_toman
 ) values
-('44444444-4444-4444-8444-444444444441','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','11111111-1111-4111-8111-111111111111','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee','PostgREST test item',1,'عدد',100,10,0,100),
-('44444444-4444-4444-8444-444444444442','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','22222222-2222-4222-8222-222222222222','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee','PostgREST test item',2,'عدد',100,10,0,200),
-('44444444-4444-4444-8444-444444444443','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','33333333-3333-4333-8333-333333333333','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee','PostgREST test item',3,'عدد',100,10,0,300)
+('54444444-5444-4444-8444-544444444441','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','51111111-5111-4111-8111-511111111111','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee','PostgREST test item',1,'عدد',100,10,0,100),
+('54444444-5444-4444-8444-544444444442','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','52222222-5222-4222-8222-522222222222','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee','PostgREST test item',2,'عدد',100,10,0,200),
+('54444444-5444-4444-8444-544444444443','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','53333333-5333-4333-8333-533333333333','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee','PostgREST test item',3,'عدد',100,10,0,300)
 on conflict (id) do nothing;
 
 set session_replication_role = origin;
