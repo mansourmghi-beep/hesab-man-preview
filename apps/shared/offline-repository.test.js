@@ -306,12 +306,59 @@ test('captures invoice stock basis and persists intent, local marker and sequenc
   assert.equal(savedInvoice.localMetadata.locallyPosted, true);
   assert.equal(savedInvoice.localMetadata.stockPostCommandId, invoiceCommandId);
   assert.equal(db.stores.get('sync_commands').get(invoiceCommandId).payload.device_sequence, 2);
+  assert.equal(db.stores.get('sync_commands').get(invoiceCommandId).stockSequence, 2);
   assert.equal(db.stores.get('device_settings').get('stock-sequence:' + mutationContext.storeId + ':' + mutationContext.deviceId).value, 2);
 
   const retry = await captureAndSaveStockPostIntent({ context: mutationContext, invoiceId }, { db });
   assert.equal(retry.duplicate, true);
   assert.equal(retry.command.commandId, invoiceCommandId);
   assert.equal(db.stores.get('device_settings').get('stock-sequence:' + mutationContext.storeId + ':' + mutationContext.deviceId).value, 2);
+});
+
+test('chains a second offline invoice behind the first invoice intent', async () => {
+  const db = createFakeDatabase();
+  const firstInvoiceId = 'e2b3c4d5-1111-4222-8333-123456789abc';
+  const secondInvoiceId = 'f2b3c4d5-1111-4222-8333-123456789abc';
+  const productId = 'a2b3c4d5-2222-4222-8333-123456789abc';
+  const firstItemId = 'b2b3c4d5-2222-4222-8333-123456789abc';
+  const secondItemId = 'c2b3c4d5-2222-4222-8333-123456789abc';
+  const firstCommandId = 'd2b3c4d5-2222-4222-8333-123456789abc';
+  const secondCommandId = 'e2b3c4d5-2222-4222-8333-123456789abc';
+  const firstKey = [mutationContext.storeId,'invoices',firstInvoiceId].join('|');
+  const secondKey = [mutationContext.storeId,'invoices',secondInvoiceId].join('|');
+  for (const [invoiceId,key,itemId] of [
+    [firstInvoiceId,firstKey,firstItemId],
+    [secondInvoiceId,secondKey,secondItemId]
+  ]) {
+    db.stores.get('local_entities').set(key, {
+      key, storeId: mutationContext.storeId, entityTable: 'invoices',
+      entityId: invoiceId, serverRevision: 0, entityRevision: 1, deleted: false,
+      payload: { id: invoiceId, store_id: mutationContext.storeId, status: 'draft', invoice_kind: 'sale' },
+      localMetadata: {}
+    });
+    const itemKey = [mutationContext.storeId,'invoice_items',itemId].join('|');
+    db.stores.get('local_entities').set(itemKey, {
+      key: itemKey, storeId: mutationContext.storeId, entityTable: 'invoice_items',
+      entityId: itemId, serverRevision: 0, entityRevision: 1, deleted: false,
+      payload: { id: itemId, store_id: mutationContext.storeId, invoice_id: invoiceId, product_id: productId, quantity: 1 }
+    });
+  }
+
+  const first = await captureAndSaveStockPostIntent({
+    context: mutationContext, invoiceId: firstInvoiceId, commandId: firstCommandId
+  }, { db });
+  const second = await captureAndSaveStockPostIntent({
+    context: mutationContext, invoiceId: secondInvoiceId, commandId: secondCommandId
+  }, { db });
+
+  assert.equal(first.sequence, 1);
+  assert.equal(second.sequence, 2);
+  assert.deepEqual(second.stockBasis.products[0].predecessor_invoice_ids,[firstInvoiceId]);
+  assert.deepEqual(second.stockBasis.products[0].predecessor_stock_command_ids,[]);
+  assert.equal(db.stores.get('sync_commands').get(secondCommandId).stockSequence,2);
+  assert.equal(db.stores.get('device_settings').get(
+    'stock-sequence:' + mutationContext.storeId + ':' + mutationContext.deviceId
+  ).value,2);
 });
 
 test('fails closed without changing invoice or outbox when predecessor lacks durable sequence', async () => {
