@@ -114,6 +114,8 @@ select public.receive_sync_batch(
 );
 
 do $test$
+declare
+  v_rejected boolean := false;
 begin
   begin
     perform public.receive_sync_batch(
@@ -142,10 +144,12 @@ begin
         )
       ))
     );
-    raise exception 'stock_idempotency_metadata_mismatch_was_not_rejected';
   exception when sqlstate 'P0001' then
-    null;
+    v_rejected := true;
   end;
+  if not v_rejected then
+    raise exception 'stock_idempotency_metadata_mismatch_was_not_rejected';
+  end if;
 end;
 $test$;
 
