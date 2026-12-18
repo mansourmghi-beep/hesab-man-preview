@@ -113,6 +113,11 @@ test('two tabs atomically allocate distinct stock sequences and preserve invoice
     const { openSyncDatabase } = await import('/apps/shared/sync-queue.js');
     const db = await openSyncDatabase();
     const tx = db.transaction(['sync_commands', 'device_settings', 'local_entities'], 'readonly');
+    const done = new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('inspect_aborted'));
+    });
     const read = name => new Promise((resolve, reject) => {
       const request = tx.objectStore(name).getAll();
       request.onsuccess = () => resolve(request.result);
@@ -121,11 +126,7 @@ test('two tabs atomically allocate distinct stock sequences and preserve invoice
     const [commands, settings, entities] = await Promise.all([
       read('sync_commands'), read('device_settings'), read('local_entities')
     ]);
-    await new Promise((resolve, reject) => {
-      tx.oncomplete = resolve;
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error || new Error('inspect_aborted'));
-    });
+    await done;
     db.close();
     return { commands, settings, entities };
   });
