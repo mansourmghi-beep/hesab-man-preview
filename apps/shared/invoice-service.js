@@ -356,10 +356,14 @@ export async function postInvoiceDraft(context,invoiceId,options={}) {
           if(inventory.quantity+1e-9<quantity)throw new Error('insufficient_stock_for_invoice');
         }
       }
-      await updateLocalEntityMetadata({
-        storeId:ctx.storeId,entityTable:'invoices',entityId:id,
-        patch:{locallyPosted:true,localPostedAt:new Date().toISOString()}
-      },{db:options.db});
+      // Only an offline post is provisional. An online invoice must not affect
+      // local stock until the server confirms the canonical posting transaction.
+      if(!online) {
+        await updateLocalEntityMetadata({
+          storeId:ctx.storeId,entityTable:'invoices',entityId:id,
+          patch:{locallyPosted:true,localPostedAt:new Date().toISOString()}
+        },{db:options.db});
+      }
     }
   }
 
@@ -369,9 +373,15 @@ export async function postInvoiceDraft(context,invoiceId,options={}) {
     supabase,context:ctx,applyRemoteChanges,db:options.db,processInbox:syncOptions.processInbox!==false
   }));
   await sync({processInbox:true});
-  if(!MANAGER_ROLES.has(ctx.role))return Object.freeze({status:'awaiting_manager',invoiceId:id,locallyPosted:Boolean(invoiceRecord)});
+  if(!MANAGER_ROLES.has(ctx.role))return Object.freeze({status:'awaiting_manager',invoiceId:id,locallyPosted:Boolean(invoiceRecord?.localMetadata?.locallyPosted)});
   const {data,error}=await supabase.rpc('post_invoice',{p_invoice_id:id});
   if(error){const wrapped=new Error('invoice_post_failed');wrapped.cause=error;wrapped.code=error.code||null;throw wrapped;}
+  if(invoiceRecord&&!invoiceRecord.localMetadata?.locallyPosted) {
+    await updateLocalEntityMetadata({
+      storeId:ctx.storeId,entityTable:'invoices',entityId:id,
+      patch:{locallyPosted:true,localPostedAt:new Date().toISOString()}
+    },{db:options.db});
+  }
   await sync({processInbox:true});
   await sync({processInbox:true});
   return Object.freeze({status:'posted',invoiceId:id,data,locallyPosted:Boolean(invoiceRecord)});
