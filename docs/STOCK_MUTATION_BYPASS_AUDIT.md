@@ -81,3 +81,25 @@ Do not enable server-authoritative offline stock posting until:
 - payment/check/settlement regressions pass.
 
 PR remains draft and unmerged. Production is out of scope.
+
+## Additional client integration review — 2026-12-19
+
+A follow-up source review traced the client-side invoice and manual-stock paths, not just the SQL RPC graph.
+
+| Client path | Current behavior | Consequence |
+|---|---|---|
+| `captureAndSaveStockPostIntent(...)` | Allocates a durable device sequence, captures per-product predecessors/basis, and atomically saves a local `stock_post_intents` command plus invoice metadata. | Useful protocol foundation, but currently a local preparation API only. |
+| `postInvoiceDraft(...)` while offline | Marks a local invoice `locallyPosted` and returns `queued_offline`; it does not call `captureAndSaveStockPostIntent(...)`. | The provisional invoice can affect local stock without a device sequence/basis. |
+| `postInvoiceDraft(...)` while online as manager | Calls `syncWithSupabase`, then calls `public.post_invoice`, then syncs again. | Online invoice posting still uses the legacy invoice stock core and does not submit a stock receipt/predecessor chain. |
+| `supabase-sync.js` | `SUPPORTED_ENTITIES` includes `stock_commands` but not `stock_post_intents`; unknown command entities are retained locally and deferred. | Invoice stock-post intents are not yet sent to the server. |
+| `getProductInventory(...)` | Projects `locallyPosted` invoices and pending manual stock commands together; it reads invoice `stockSequence` and `stockBasis` when present. | Mixed sequenced and unsequenced provisional operations fail closed instead of guessing order, but older/offline invoice posting can therefore require reconciliation when mixed with sequenced manual stock work. |
+
+### Required client-side completion
+
+1. Wire offline invoice posting to `captureAndSaveStockPostIntent(...)` so every new local provisional invoice stock effect receives a durable sequence and captured basis.
+2. Keep `stock_post_intents` deferred until the server receipt intake and processor can validate them; do not simply add them to the sync allowlist before server support exists.
+3. Route online invoice posting through the same receipt protocol before replacing the existing `post_invoice` behavior.
+4. Add integration tests covering offline invoice -> manual adjustment -> second invoice ordering, duplicate retries, a server movement newer than the captured basis, and mixed legacy/new pending commands.
+5. Provide an explicit reconciliation/migration path for older provisional invoices that were marked locally posted without a stock sequence/basis.
+
+This is an additional release blocker: passing the current local browser sequence tests does not prove that the full user-facing invoice-post flow is connected to that sequence protocol.
