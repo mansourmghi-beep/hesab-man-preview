@@ -240,21 +240,29 @@ export async function getProductInventory(context, productId, { db } = {}) {
   for (const invoice of localInvoices) {
     const type = invoiceType[invoice.payload.invoice_kind];
     if (!type) continue;
-    for (const row of itemRows) {
+    const invoiceItemsForProduct = itemRows.filter(row =>
+      row.payload.invoice_id === invoice.entityId && row.payload.product_id === id
+    );
+    if (!invoiceItemsForProduct.length) continue;
+    let invoiceQuantity = 0;
+    let invoiceCostAmount = 0;
+    for (const row of invoiceItemsForProduct) {
       const item = row.payload;
-      if (item.invoice_id !== invoice.entityId || item.product_id !== id) continue;
       const costAmount = Number(item.cost_amount_toman);
       if (!Number.isSafeInteger(costAmount) || costAmount < 0) {
         throw new Error('local_invoice_stock_cost_snapshot_missing');
       }
-      const basisProduct = invoice.localMetadata?.stockBasis?.products?.find(entry => entry.product_id === id);
-      provisional.push({
-        at: invoice.localMetadata.localPostedAt || invoice.localUpdatedAt || '',
-        sequence: invoice.localMetadata.stockSequence ?? null,
-        baseStockRevision: basisProduct?.base_stock_revision,
-        movement: { type, quantity: parseStockQuantity(item.quantity), costAmount }
-      });
+      invoiceQuantity += parseStockQuantity(item.quantity);
+      invoiceCostAmount += costAmount;
+      if (!Number.isSafeInteger(invoiceCostAmount)) throw new Error('local_invoice_stock_cost_snapshot_invalid');
     }
+    const basisProduct = invoice.localMetadata?.stockBasis?.products?.find(entry => entry.product_id === id);
+    provisional.push({
+      at: invoice.localMetadata.localPostedAt || invoice.localUpdatedAt || '',
+      sequence: invoice.localMetadata.stockSequence ?? null,
+      baseStockRevision: basisProduct?.base_stock_revision,
+      movement: { type, quantity: invoiceQuantity, costAmount: invoiceCostAmount }
+    });
   }
   const orderedProvisional = orderStockProjectionAgainstServer(records.filter(record =>
     record.payload.product_id === id
