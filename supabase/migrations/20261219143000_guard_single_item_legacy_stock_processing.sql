@@ -12,20 +12,17 @@ begin
     'private.process_sync_inbox_core(uuid)'::regprocedure
   );
 
-  v_old := $old$
-  if v_inbox.entity_table not in ('products','suppliers','staff','stock_commands') then
+  -- Match only the allowlist check, without relying on trailing whitespace.
+  v_old := $old$  if v_inbox.entity_table not in ('products','suppliers','staff','stock_commands') then
     raise exception 'entity type is not enabled for safe apply' using errcode = '22023';
-  end if;
-  $old$;
+  end if;$old$;
 
-  v_new := $new$
-  if v_inbox.entity_table = 'stock_commands' then
+  v_new := $new$  if v_inbox.entity_table = 'stock_commands' then
     raise exception 'stock_receipt_processor_not_available' using errcode = '55000';
   end if;
   if v_inbox.entity_table not in ('products','suppliers','staff') then
     raise exception 'entity type is not enabled for safe apply' using errcode = '22023';
-  end if;
-  $new$;
+  end if;$new$;
 
   if position(v_old in v_definition) = 0 then
     raise exception 'single_item_stock_guard_patch_point_missing';
