@@ -179,3 +179,24 @@ test('rejects duplicate device sequence numbers for relevant stock operations', 
     ]
   }),/stock_basis_duplicate_sequence/);
 });
+
+
+test('uses the global sync event sequence as a per-product stock watermark without treating unrelated entity revisions as stock movements', () => {
+  const storeId='723e4567-e89b-42d3-a456-426614174000';
+  const deviceId='823e4567-e89b-42d3-a456-426614174000';
+  const basis = captureStockBasisFromSnapshot({
+    storeId, deviceId, nextSequence: 2,
+    invoiceItems:[{product_id:p1},{product_id:p2}],
+    localEntities:[
+      {storeId,entityTable:'products',serverRevision:91,payload:{id:p1,store_id:storeId}},
+      {storeId,entityTable:'stock_movements',serverRevision:37,payload:{id:i1,product_id:p1}},
+      {storeId,entityTable:'stock_movements',serverRevision:22,payload:{id:i2,product_id:p2}},
+      {storeId,entityTable:'invoices',serverRevision:105,payload:{id:c1,store_id:storeId}}
+    ],
+    syncCommands:[]
+  });
+  assert.deepEqual(basis.products,[
+    {product_id:p1,base_stock_revision:37,predecessor_invoice_ids:[],predecessor_stock_command_ids:[]},
+    {product_id:p2,base_stock_revision:22,predecessor_invoice_ids:[],predecessor_stock_command_ids:[]}
+  ]);
+});
