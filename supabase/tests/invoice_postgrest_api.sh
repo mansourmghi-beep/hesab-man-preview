@@ -7,7 +7,7 @@ eval "$(supabase status -o env)"
 : "${SERVICE_ROLE_KEY:?SERVICE_ROLE_KEY missing from supabase status}"
 : "${DB_URL:?DB_URL missing from supabase status}"
 
-TEST_EMAIL="invoice-api-test@example.invalid"
+TEST_EMAIL="invoice-api-test@example.com"
 TEST_PASSWORD="LocalOnly-Api-Test-2026!"
 ADMIN_JSON=$(jq -n --arg email "$TEST_EMAIL" --arg password "$TEST_PASSWORD" '{email:$email,password:$password,email_confirm:true}')
 USER_JSON=$(curl -fsS "$API_URL/auth/v1/admin/users" \
