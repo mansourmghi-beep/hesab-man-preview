@@ -1,0 +1,184 @@
+\set ON_ERROR_STOP on
+
+-- Disposable local database only: verify the authenticated sync boundary
+-- preserves and validates the durable stock ordering envelope.
+
+set session_replication_role = replica;
+insert into auth.users(id)
+values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')
+on conflict (id) do nothing;
+
+insert into public.stores(id,name,owner_user_id)
+values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','Stock sync envelope test','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')
+on conflict (id) do nothing;
+
+insert into public.store_members(store_id,user_id,role)
+values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','owner')
+on conflict (store_id,user_id) do update set role='owner',deleted_at=null;
+
+insert into public.devices(id,store_id,user_id,platform)
+values (
+  'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+  'windows'
+)
+on conflict (store_id,id) do nothing;
+
+insert into public.products(id,store_id,name,unit_name,purchase_price_toman,sale_price_toman)
+values (
+  'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  'Stock envelope item','عدد',100,150
+)
+on conflict (store_id,id) do nothing;
+set session_replication_role = origin;
+
+set role authenticated;
+select set_config('request.jwt.claim.sub','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',false);
+select set_config('request.jwt.claim.role','authenticated',false);
+
+-- A valid command persists sequence and exact product checkpoint separately
+-- from its business payload.
+select public.receive_sync_batch(
+  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+  jsonb_build_array(jsonb_build_object(
+    'entity_table','stock_commands',
+    'entity_id','11111111-1111-4111-8111-111111111111',
+    'operation','insert',
+    'idempotency_key','11111111-1111-4111-8111-111111111111',
+    'base_revision',0,
+    'device_sequence',1,
+    'stock_basis',jsonb_build_object(
+      'version',1,
+      'product_id','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+      'base_stock_revision',0
+    ),
+    'payload',jsonb_build_object(
+      'id','11111111-1111-4111-8111-111111111111',
+      'store_id','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      'action','opening',
+      'product_id','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+      'quantity',5,
+      'unit_cost_toman',100,
+      'notes',null
+    )
+  ))
+);
+
+do $assert$
+begin
+  if not exists (
+    select 1 from public.sync_inbox
+    where store_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+      and device_id='cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+      and idempotency_key='11111111-1111-4111-8111-111111111111'
+      and device_sequence=1
+      and stock_basis=jsonb_build_object(
+        'version',1,
+        'product_id','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+        'base_stock_revision',0
+      )
+  ) then raise exception 'stock_sync_metadata_not_persisted'; end if;
+end;
+$assert$;
+
+-- An exact retry is accepted idempotently; reusing the command id with
+-- different sequence/basis metadata must be rejected.
+select public.receive_sync_batch(
+  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+  jsonb_build_array(jsonb_build_object(
+    'entity_table','stock_commands',
+    'entity_id','11111111-1111-4111-8111-111111111111',
+    'operation','insert',
+    'idempotency_key','11111111-1111-4111-8111-111111111111',
+    'base_revision',0,
+    'device_sequence',1,
+    'stock_basis',jsonb_build_object(
+      'version',1,
+      'product_id','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+      'base_stock_revision',0
+    ),
+    'payload',jsonb_build_object(
+      'id','11111111-1111-4111-8111-111111111111',
+      'store_id','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      'action','opening',
+      'product_id','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+      'quantity',5,
+      'unit_cost_toman',100,
+      'notes',null
+    )
+  ))
+);
+
+do $test$
+begin
+  begin
+    perform public.receive_sync_batch(
+      'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      jsonb_build_array(jsonb_build_object(
+        'entity_table','stock_commands',
+        'entity_id','11111111-1111-4111-8111-111111111111',
+        'operation','insert',
+        'idempotency_key','11111111-1111-4111-8111-111111111111',
+        'base_revision',0,
+        'device_sequence',2,
+        'stock_basis',jsonb_build_object(
+          'version',1,
+          'product_id','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+          'base_stock_revision',0
+        ),
+        'payload',jsonb_build_object(
+          'id','11111111-1111-4111-8111-111111111111',
+          'store_id','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          'action','opening',
+          'product_id','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+          'quantity',5,
+          'unit_cost_toman',100,
+          'notes',null
+        )
+      ))
+    );
+    raise exception 'stock_idempotency_metadata_mismatch_was_not_rejected';
+  exception when sqlstate 'P0001' then
+    null;
+  end;
+end;
+$test$;
+
+-- Missing ordering metadata is not accepted for new stock commands.
+do $test$
+begin
+  begin
+    perform public.receive_sync_batch(
+      'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      jsonb_build_array(jsonb_build_object(
+        'entity_table','stock_commands',
+        'entity_id','22222222-2222-4222-8222-222222222222',
+        'operation','insert',
+        'idempotency_key','22222222-2222-4222-8222-222222222222',
+        'base_revision',0,
+        'payload',jsonb_build_object(
+          'id','22222222-2222-4222-8222-222222222222',
+          'store_id','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          'action','adjustment_in',
+          'product_id','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+          'quantity',1,
+          'unit_cost_toman',100,
+          'notes','test'
+        )
+      ))
+    );
+    raise exception 'stock_command_without_sequence_was_not_rejected';
+  exception when sqlstate '22023' then
+    null;
+  end;
+end;
+$test$;
+
+reset role;
+select 'stock sync envelope tests passed' as result;
