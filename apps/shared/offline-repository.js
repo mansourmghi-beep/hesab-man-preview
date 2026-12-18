@@ -175,6 +175,12 @@ export async function applyRemoteChanges(changes, context, { db } = {}) {
             });
             current.syncState = 'conflict';
             current.pendingSync = true;
+            // A pulled remote invoice change also invalidates provisional posting.
+            if (record.entityTable === 'invoices' && current.localMetadata?.locallyPosted) {
+              current.localMetadata = { ...current.localMetadata };
+              delete current.localMetadata.locallyPosted;
+              delete current.localMetadata.localPostedAt;
+            }
             current.remoteConflict = conflict;
             current.lastConflictAt = conflict.createdAt;
             entities.put(current);
