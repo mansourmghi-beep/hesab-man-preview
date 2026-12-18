@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeProductFields, findMatchingLegacyProduct, toLegacyProductRecord } from './product-service.js';
+import { normalizeProductFields, findMatchingLegacyProduct, toLegacyProductRecord, isInventoryReconciliationError } from './product-service.js';
 
 test('normalizes product fields to the strict Supabase sync payload shape', () => {
   const product = normalizeProductFields({
@@ -78,4 +78,11 @@ test('detects duplicate product identity by barcode or SKU, never by name alone'
   assert.equal(findDuplicateProductIdentity(existing, { sku: 'SKU-1' }).kind, 'sku');
   assert.equal(findDuplicateProductIdentity(existing, { sku: 'SKU-1' }, 'p-1'), null);
   assert.equal(findDuplicateProductIdentity([...existing, { entityId: 'p-2', payload: { sku: 'SKU-2', barcode: null, is_active: false } }], { sku: 'SKU-2' }).kind, 'sku');
+});
+
+
+test('recognizes stock projection conflicts as product-scoped inventory reconciliation states', () => {
+  assert.equal(isInventoryReconciliationError(new Error('stock_projection_needs_reconciliation')), true);
+  assert.equal(isInventoryReconciliationError(new Error('stock_projection_checkpoint_missing')), true);
+  assert.equal(isInventoryReconciliationError(new Error('some_unrelated_database_error')), false);
 });
