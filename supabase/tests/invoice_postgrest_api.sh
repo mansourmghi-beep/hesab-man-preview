@@ -53,8 +53,17 @@ echo "Authenticated token parsed successfully"
 
 rpc_post() {
   local name="$1" payload="$2" output="/tmp/invoice-api-rpc.json" status
-  status=$(curl -sS -o "$output" -w '%{http_code}' "$API_URL/rest/v1/rpc/$name" \
-    "${AUTH_HEADERS[@]}" -d "$payload")
+  if status=$(curl -sS --connect-timeout 5 --max-time 20 -o "$output" -w '%{http_code}' "$API_URL/rest/v1/rpc/$name" \
+    "${AUTH_HEADERS[@]}" -d "$payload" 2>/tmp/invoice-api-rpc-curl-error.txt); then
+    :
+  else
+    local curl_exit=$?
+    echo "Authenticated RPC $name transport failed (curl exit $curl_exit):"
+    cat /tmp/invoice-api-rpc-curl-error.txt
+    echo "API_URL=$API_URL"
+    exit 1
+  fi
+  echo "Authenticated RPC $name returned HTTP $status"
   if [[ "$status" -lt 200 || "$status" -ge 300 ]]; then
     echo "Authenticated RPC $name failed with HTTP $status:"
     cat "$output"
