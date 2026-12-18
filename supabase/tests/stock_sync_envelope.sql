@@ -52,11 +52,12 @@ select public.receive_sync_batch(
     'idempotency_key','11111111-1111-4111-8111-111111111111',
     'base_revision',0,
     'device_sequence',1,
-    'stock_basis',jsonb_build_object(
-      'version',1,
-      'product_id','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
-      'base_stock_revision',0
-    ),
+    'stock_basis',jsonb_build_object('version',1,'products',jsonb_build_array(jsonb_build_object(
+        'product_id','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+        'base_stock_revision',0,
+        'predecessor_invoice_ids','[]'::jsonb,
+        'predecessor_stock_command_ids','[]'::jsonb
+      ))),
     'payload',jsonb_build_object(
       'id','11111111-1111-4111-8111-111111111111',
       'store_id','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
@@ -77,11 +78,12 @@ begin
       and device_id='cccccccc-cccc-4ccc-8ccc-cccccccccccc'
       and idempotency_key='11111111-1111-4111-8111-111111111111'
       and device_sequence=1
-      and stock_basis=jsonb_build_object(
-        'version',1,
+      and stock_basis=jsonb_build_object('version',1,'products',jsonb_build_array(jsonb_build_object(
         'product_id','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
-        'base_stock_revision',0
-      )
+        'base_stock_revision',0,
+        'predecessor_invoice_ids','[]'::jsonb,
+        'predecessor_stock_command_ids','[]'::jsonb
+      )))
   ) then raise exception 'stock_sync_metadata_not_persisted'; end if;
 end;
 $assert$;
@@ -98,11 +100,12 @@ select public.receive_sync_batch(
     'idempotency_key','11111111-1111-4111-8111-111111111111',
     'base_revision',0,
     'device_sequence',1,
-    'stock_basis',jsonb_build_object(
-      'version',1,
-      'product_id','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
-      'base_stock_revision',0
-    ),
+    'stock_basis',jsonb_build_object('version',1,'products',jsonb_build_array(jsonb_build_object(
+        'product_id','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+        'base_stock_revision',0,
+        'predecessor_invoice_ids','[]'::jsonb,
+        'predecessor_stock_command_ids','[]'::jsonb
+      ))),
     'payload',jsonb_build_object(
       'id','11111111-1111-4111-8111-111111111111',
       'store_id','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
@@ -130,11 +133,12 @@ begin
         'idempotency_key','11111111-1111-4111-8111-111111111111',
         'base_revision',0,
         'device_sequence',2,
-        'stock_basis',jsonb_build_object(
-          'version',1,
-          'product_id','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
-          'base_stock_revision',0
-        ),
+        'stock_basis',jsonb_build_object('version',1,'products',jsonb_build_array(jsonb_build_object(
+        'product_id','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+        'base_stock_revision',0,
+        'predecessor_invoice_ids','[]'::jsonb,
+        'predecessor_stock_command_ids','[]'::jsonb
+      ))),
         'payload',jsonb_build_object(
           'id','11111111-1111-4111-8111-111111111111',
           'store_id','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
