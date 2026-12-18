@@ -384,13 +384,13 @@ async function renderDesktopLiveProducts() {
     });
     const quantity = desktopLiveProducts.reduce(function(sum, product) { return sum + Number(product.stock || 0); }, 0);
     const value = null;
-    const warnings = desktopLiveProducts.filter(function(product) { return Number(product.stock) < 0 || (product.inventoryValue == null && Number(product.stock) !== 0); }).length;
+    const warnings = desktopLiveProducts.filter(function(product) { return product.inventoryStatus === 'reconciliation_required' || Number(product.stock) < 0 || (product.inventoryValue == null && Number(product.stock) !== 0); }).length;
     document.getElementById('desktopLiveProductCount').textContent = desktopLiveProducts.length.toLocaleString('fa-IR');
     document.getElementById('desktopLiveStockCount').textContent = quantity.toLocaleString('fa-IR');
     document.getElementById('desktopLiveInventoryValue').textContent = 'محافظت‌شده';
     document.getElementById('desktopLiveWarnings').textContent = warnings.toLocaleString('fa-IR');
     host.innerHTML = filtered.length ? filtered.map(function(product) {
-      return '<div class="product" role="button" tabindex="0" data-product-id="' + esc(product.id) + '"><div class="photo">📦</div><b>' + esc(product.name) + ' <span class="stock">' + money(product.stock) + ' ' + esc(product.unit_name || 'عدد') + '</span></b><small>' + esc(product.categoryName || 'بدون دسته‌بندی') + '</small><div class="price">' + money(product.sale_price_toman) + ' تومان</div></div>';
+      const stockLabel = product.inventoryStatus === 'reconciliation_required' ? 'نیازمند تطبیق موجودی' : money(product.stock) + ' ' + (product.unit_name || 'عدد'); return '<div class="product" role="button" tabindex="0" data-product-id="' + esc(product.id) + '"><div class="photo">📦</div><b>' + esc(product.name) + ' <span class="stock">' + esc(stockLabel) + '</span></b><small>' + esc(product.categoryName || 'بدون دسته‌بندی') + '</small><div class="price">' + money(product.sale_price_toman) + ' تومان</div></div>';
     }).join('') : '<div class="desktop-empty">کالایی ثبت نشده است. برای شروع، «افزودن کالای جدید» را انتخاب کنید.</div>';
     host.querySelectorAll('[data-product-id]').forEach(function(card) {
       const open = function() { openDesktopLiveProduct(card.getAttribute('data-product-id')); };
@@ -411,7 +411,7 @@ function openDesktopLiveProduct(productId) {
   document.getElementById('pName').textContent = product.name;
   document.getElementById('pEmoji').textContent = '📦';
   document.getElementById('pPrice').textContent = money(product.sale_price_toman) + ' تومان';
-  document.getElementById('pMeta').textContent = (product.categoryName || 'بدون دسته‌بندی') + ' · موجودی: ' + money(product.stock) + ' ' + (product.unit_name || 'عدد');
+  document.getElementById('pMeta').textContent = (product.categoryName || 'بدون دسته‌بندی') + ' · موجودی: ' + (product.inventoryStatus === 'reconciliation_required' ? 'نیازمند تطبیق؛ فروش تا بررسی متوقف است' : money(product.stock) + ' ' + (product.unit_name || 'عدد'));
   document.getElementById('overlay').classList.add('show');
 }
 
