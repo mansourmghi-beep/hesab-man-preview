@@ -38,6 +38,10 @@ jobs:
         run: |
           eval "$(supabase status -o env)"
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/stock_operation_receipt_schema.sql
+      - name: Test stock sync sequence and basis envelope
+        run: |
+          eval "$(supabase status -o env)"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/stock_sync_envelope.sql
       - name: Test protected invoice status transitions
         run: |
           eval "$(supabase status -o env)"
