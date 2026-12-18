@@ -1097,6 +1097,13 @@ export async function markLocalEntityConflict(commandId, conflict, { db } = {}) 
         });
         entity.syncState = 'conflict';
         entity.pendingSync = true;
+        // A server conflict means the provisional invoice posting is not
+        // canonical. Remove its stock-projection marker until resolution.
+        if (command.entityType === 'invoices' && entity.localMetadata?.locallyPosted) {
+          entity.localMetadata = { ...entity.localMetadata };
+          delete entity.localMetadata.locallyPosted;
+          delete entity.localMetadata.localPostedAt;
+        }
         entity.remoteConflict = conflictRecord;
         entity.lastConflictAt = conflictRecord.createdAt;
         entities.put(entity);
@@ -1150,6 +1157,12 @@ export async function markLocalEntityFailed(commandId, reason, { db } = {}) {
         if (!entity) return;
         entity.syncState = 'rejected';
         entity.pendingSync = true;
+        // Never keep a rejected draft in the provisional posted-stock view.
+        if (command.entityType === 'invoices' && entity.localMetadata?.locallyPosted) {
+          entity.localMetadata = { ...entity.localMetadata };
+          delete entity.localMetadata.locallyPosted;
+          delete entity.localMetadata.localPostedAt;
+        }
         entity.syncError = String(reason || 'server_rejected').slice(0, 500);
         entities.put(entity);
         result = true;
