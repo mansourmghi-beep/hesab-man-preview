@@ -238,6 +238,9 @@ $test$;
 
 
 
+-- The validator is private; run its direct unit checks as the migration owner.
+reset role;
+
 -- Exercise the basis validator directly with malformed nested JSON. These
 -- cases guard against SQL NULL/three-valued-logic and unsafe cast regressions.
 do $basis_tests$
@@ -258,11 +261,11 @@ declare
     jsonb_set(v_valid,'{products}','[]'::jsonb)
   ];
 begin
-  if not private.stock_command_basis_valid(v_valid,'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee') then
+  if private.stock_command_basis_valid(v_valid,'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee') is distinct from true then
     raise exception 'valid_stock_basis_rejected';
   end if;
   foreach v_bad in array v_cases loop
-    if private.stock_command_basis_valid(v_bad,'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee') then
+    if private.stock_command_basis_valid(v_bad,'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee') is distinct from false then
       raise exception 'malformed_stock_basis_accepted: %',v_bad;
     end if;
   end loop;
