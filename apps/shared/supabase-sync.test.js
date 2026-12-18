@@ -117,8 +117,8 @@ test('stock commands require their entity ID to equal the idempotency key', () =
     entityType: 'stock_commands',
     entityId: command.commandId,
     stockSequence: 1,
-    stockBasis: { version: 1, product_id: 'P1', base_stock_revision: 0 },
-    payload: { id: command.commandId, store_id: context.storeId, action: 'adjust_in', product_id: 'P1', quantity: 1 }
+    stockBasis: { version: 1, products: [{ product_id: 'd2b3c4d5-1111-4222-8333-123456789abc', base_stock_revision: 0, predecessor_invoice_ids: [], predecessor_stock_command_ids: [] }] },
+    payload: { id: command.commandId, store_id: context.storeId, action: 'adjustment_in', product_id: 'd2b3c4d5-1111-4222-8333-123456789abc', quantity: 1 }
   };
   assert.equal(toSupabaseSyncChange(stockCommand, context).entity_table, 'stock_commands');
   assert.throws(() => toSupabaseSyncChange({ ...stockCommand, entityId: command.entityId, payload: { ...stockCommand.payload, id: command.entityId } }, context), /stock_command_id_must_match/);
@@ -131,7 +131,7 @@ test('transmits durable stock sequence and the exact product stock checkpoint in
     entityType: 'stock_commands',
     entityId: '5a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
     stockSequence: 7,
-    stockBasis: { version: 1, product_id: 'd2b3c4d5-1111-4222-8333-123456789abc', base_stock_revision: 5 },
+    stockBasis: { version: 1, products: [{ product_id: 'd2b3c4d5-1111-4222-8333-123456789abc', base_stock_revision: 5, predecessor_invoice_ids: [], predecessor_stock_command_ids: [] }] },
     payload: {
       id: '5a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
       store_id: context.storeId,
