@@ -190,6 +190,52 @@ begin
 end;
 $test$;
 
+-- Duplicate predecessor IDs are rejected even when every ID is syntactically valid.
+do $test$
+declare
+  v_rejected boolean := false;
+begin
+  begin
+    perform public.receive_sync_batch(
+      'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      jsonb_build_array(jsonb_build_object(
+        'entity_table','stock_commands',
+        'entity_id','33333333-3333-4333-8333-333333333333',
+        'operation','insert',
+        'idempotency_key','33333333-3333-4333-8333-333333333333',
+        'base_revision',0,
+        'device_sequence',2,
+        'stock_basis',jsonb_build_object('version',1,'products',jsonb_build_array(jsonb_build_object(
+          'product_id','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+          'base_stock_revision',0,
+          'predecessor_invoice_ids',jsonb_build_array(
+            '44444444-4444-4444-8444-444444444444',
+            '44444444-4444-4444-8444-444444444444'
+          ),
+          'predecessor_stock_command_ids','[]'::jsonb
+        ))),
+        'payload',jsonb_build_object(
+          'id','33333333-3333-4333-8333-333333333333',
+          'store_id','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          'action','adjustment_in',
+          'product_id','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+          'quantity',1,
+          'unit_cost_toman',100,
+          'notes','test'
+        )
+      ))
+    );
+    raise exception 'duplicate_stock_predecessor_was_not_rejected';
+  exception when sqlstate '22023' then
+    v_rejected := true;
+  end;
+  if not v_rejected then
+    raise exception 'duplicate_stock_predecessor_was_not_rejected';
+  end if;
+end;
+$test$;
+
 reset role;
 select 'stock sync envelope tests passed' as result;
 
