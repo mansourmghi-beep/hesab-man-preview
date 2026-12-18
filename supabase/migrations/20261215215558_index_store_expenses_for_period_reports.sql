@@ -1,0 +1,1 @@
+create index if not exists store_expenses_store_incurred_at_idx on public.store_expenses (store_id, incurred_at) where deleted_at is null;
