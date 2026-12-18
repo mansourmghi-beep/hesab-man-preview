@@ -149,6 +149,10 @@ test('transmits durable stock sequence and the exact product stock checkpoint in
   assert.equal(wire.payload.action, 'adjustment_in');
   assert.throws(() => toSupabaseSyncChange({ ...stockCommand, stockSequence: undefined }, context), /stock_command_sequence_required/);
   assert.throws(() => toSupabaseSyncChange({ ...stockCommand, stockBasis: undefined }, context), /stock_command_basis_required/);
+  assert.throws(() => toSupabaseSyncChange({
+    ...stockCommand,
+    stockBasis: { version: 1, product_id: stockCommand.payload.product_id, base_stock_revision: 0 }
+  }, context), /stock_command_basis_required/);
 });
 
 test('pushes commands, processes inbox as owner, and records applied acknowledgement', async () => {
