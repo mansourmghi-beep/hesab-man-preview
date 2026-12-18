@@ -266,3 +266,51 @@ This is only a transport-contract prerequisite: the currently deployed staging i
 The live staging definition of `private.process_sync_inbox_batch_core` was inspected. It catches SQLSTATE `55000` as a terminal rejection, while unclassified transient errors are counted as retryable. Therefore a missing predecessor must **not** be signaled by raising `55000` (or any of the other terminally classified SQLSTATEs). The future intent handler must instead return a non-terminal `deferred`/ `retryable` result while leaving the inbox row queued and without creating a failed receipt. The batch wrapper should count that result as retryable/deferred for observability.
 
 Once a predecessor is terminally conflicted or rejected, descendants must receive a durable blocked result rather than being retried forever. This requires explicit receipt states (at minimum queued/applied/conflict/rejected/blocked) and a distinct distinction between “not received yet” and “received but failed.” The existing inbox `status` and `sync_conflicts` rows alone do not provide that complete per-device stock-operation receipt model.
+
+
+## Server receipt protocol — concrete schema and state machine (design only)
+
+The staging schema inspection confirms that `sync_inbox` records delivery and processing status, but it is not a sufficient stock-operation receipt ledger. Its current uniqueness/idempotency model does not express a device sequence, predecessor graph, or durable descendant-blocking state. `stock_movements` identifies its source by `source_type/source_id` and device/idempotency key, but has no direct sequence column. The invoice table has no stock-basis column.
+
+### Proposed dedicated receipt table
+
+Use a dedicated table (proposed name: `stock_operation_receipts`) rather than overloading `sync_inbox` or `stock_movements`. Minimum fields:
+
+- `id` UUID primary key.
+- `store_id`, `device_id`, `actor_user_id` UUID, each tied to existing store/device membership.
+- `device_sequence` positive BIGINT.
+- `command_id` UUID, unique within a store.
+- `operation_kind` constrained to `manual_adjustment` or `invoice_post`.
+- `entity_id` UUID (stock command ID or invoice ID).
+- `payload_hash` for immutable retry identity; never accept a second payload under the same command ID.
+- `status` constrained to `queued`, `applied`, `conflict`, `rejected`, `blocked`.
+- `predecessor_command_ids` UUID array or normalized dependency rows.
+- `result` JSONB and timestamps.
+
+Required uniqueness: `(store_id, device_id, device_sequence)` and `(store_id, command_id)`. Add an index for queued receipts by store/device/sequence and an index for predecessor lookup. Enforce positive sequence and legal status transitions in server code; do not rely on client validation.
+
+### Receipt intake and processing
+
+1. Intake validates the authenticated actor, active device ownership for the same store, exact entity payload keys, command/entity identity, positive sequence, and immutable payload hash.
+2. Same command ID + same hash returns the existing receipt. Same command ID + different hash is a terminal identity conflict. A second command claiming an occupied device sequence is rejected durably.
+3. Insert the receipt as `queued` in the same transaction that accepts its inbox item. A unique-sequence collision must not be interpreted as a retry.
+4. A processor may apply sequence N only after every declared predecessor receipt exists and is `applied`. If a predecessor has not arrived or is still queued, return `deferred`, leave both inbox item and receipt queued, and do not write a failed receipt.
+5. If any predecessor is `conflict`, `rejected`, or `blocked`, mark the descendant `blocked` with the causal predecessor ID. Propagate this state to descendants deterministically.
+6. Apply the operation and change receipt to `applied` atomically. For invoice posting, the same transaction must validate basis, insert movements, transition invoice status, and persist the idempotent result. No intermediate applied receipt is allowed.
+7. For valuation mismatch, persist a durable `conflict` receipt and conflict detail while leaving invoice status and stock ledger unchanged.
+
+### Ordering and product-basis checks
+
+A per-device sequence proves only the order of operations from that device; it is not a global order across devices. The product basis remains the concurrency guard. Under stable product row locks, compare the observed stock-journal checkpoint with movements committed after that checkpoint. Every intervening movement must be represented by an applied, declared predecessor affecting that product. A movement from another device that is not a declared predecessor is a conflict, even if its business date appears earlier. Never use `issued_at`, `occurred_at`, `created_at`, or client clocks to infer dependency order.
+
+Manual stock adjustments and invoice-post intents must share the same per-device sequence namespace. Legacy manual commands without a sequence may be applied for compatibility, but they cannot be claimed as verified predecessors by a new invoice-post intent. A legacy invoice without a basis must follow a separately approved policy; it must not silently bypass validation.
+
+### Direct posting RPC closure
+
+The current authenticated `public.post_invoice(uuid)` path calls the unguarded `private.post_invoice_core(uuid)`. The final migration must not merely add a new safe inbox branch. It must route every stock-affecting invoice post through one guarded core that requires a validated receipt/intent. Either replace the public RPC contract with a command/receipt-based signature or revoke authenticated execution on the legacy signature after verifying all app callers have migrated. The private core must independently enforce the guard so that another definer function cannot call it as a bypass.
+
+### Deployment and test gate
+
+This protocol is not ready for a migration until the following are available together: schema and constraints; receipt intake; inbox dispatcher and deferred counter; dependency blocker; guarded posting core; legacy RPC privilege change; client transport allowlist; local acknowledgement/conflict projection; backup compatibility; and regression tests for duplicate, sequence collision, delayed predecessor, predecessor conflict, cross-device intervening movement, all four invoice kinds, multi-product locking, and retry after transaction success.
+
+**Corrective note — client wire sequence:** an intermediate client commit briefly added `device_sequence` to manual stock-command payloads. Staging inspection showed the current strict stock-command allowlist rejects that extra key. The client serializer was therefore reverted to send the established payload unchanged; the durable sequence remains local metadata only. The regression test now asserts that no unsupported field is sent. No staging schema, function, grant, or data was changed. The previous “Client wire-sequence checkpoint” above describes that intermediate state and is superseded by this corrective note.
