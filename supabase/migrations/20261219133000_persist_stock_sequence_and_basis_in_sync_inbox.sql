@@ -6,8 +6,16 @@ alter table public.sync_inbox
   add column device_sequence bigint,
   add column stock_basis jsonb;
 
+-- Keep pre-protocol rows updateable for explicit quarantine/reconciliation.
+-- New stock commands are still required to carry both fields by the receive RPC.
 alter table public.sync_inbox
   add constraint sync_inbox_stock_metadata_shape check (
+    (
+      entity_table = 'stock_commands'
+      and device_sequence is null
+      and stock_basis is null
+    )
+    or
     (
       entity_table = 'stock_commands'
       and device_sequence is not null
@@ -25,7 +33,7 @@ alter table public.sync_inbox
 
 create unique index sync_inbox_stock_device_sequence_unique
   on public.sync_inbox(store_id, device_id, device_sequence)
-  where entity_table = 'stock_commands';
+  where entity_table = 'stock_commands' and device_sequence is not null;
 
 -- Patch the trusted receive core fail-closed so the transport envelope metadata
 -- cannot be silently discarded between the device and the server inbox.
@@ -38,15 +46,17 @@ begin
   v_def := pg_get_functiondef('private.receive_sync_batch_core(uuid,uuid,jsonb)'::regprocedure);
 
   v_old := 'v_existing uuid;';
-  v_new := E'v_existing uuid;\n  v_sequence bigint;\n  v_basis jsonb;';
+  v_new := E'v_existing uuid;\\n  v_sequence bigint;\\n  v_basis jsonb;';
   if position(v_old in v_def)=0 or
      length(v_def)-length(replace(v_def,v_old,'')) <> length(v_old) then
     raise exception 'stock_sync_receive_declaration_marker_missing_or_ambiguous';
   end if;
   v_def := replace(v_def,v_old,v_new);
 
-  v_old := $old$if v_table='stock_commands' and (v_op<>'insert' or v_base<>0 or v_id is distinct from v_key) then raise exception 'invalid_stock_command_identity'; end if;$old$;
-  v_new := $new$if v_table='stock_commands' and (v_op<>'insert' or v_base<>0 or v_id is distinct from v_key) then raise exception 'invalid_stock_command_identity'; end if;
+  -- Use the stable exception fragment rather than the whole IF statement:
+  -- pg_get_functiondef may normalize whitespace in the surrounding condition.
+  v_old := $old$raise exception 'invalid_stock_command_identity'; end if;$old$;
+  v_new := $new$raise exception 'invalid_stock_command_identity'; end if;
     if v_table='stock_commands' then
       if jsonb_typeof(v_change->'device_sequence') <> 'number'
          or coalesce(v_change->>'device_sequence','') !~ '^[1-9][0-9]*$'
@@ -110,6 +120,5 @@ begin
 end;
 $migration$;
 
--- Existing queued stock commands created before the metadata protocol remain
--- visible for reconciliation, but cannot be mistaken for fully described new
--- commands. New stock inbox rows are constrained to carry both fields.
+-- Legacy rows with both metadata columns null remain visible for reconciliation.
+-- They are not valid new submissions: the receive core above rejects missing metadata.
