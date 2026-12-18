@@ -75,11 +75,6 @@ export function toSupabaseSyncChange(command, context) {
   if (command.entityType === 'stock_commands' && !sameId(command.entityId, command.commandId)) {
     throw new Error('stock_command_id_must_match_idempotency_key');
   }
-  const wirePayload = command.entityType === 'stock_commands' &&
-    Number.isSafeInteger(command.stockSequence) && command.stockSequence > 0
-    ? Object.freeze({ ...command.payload, device_sequence: command.stockSequence })
-    : command.payload;
-
   return Object.freeze({
     entity_table: command.entityType,
     entity_id: command.entityId,
