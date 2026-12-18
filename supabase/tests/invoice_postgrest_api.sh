@@ -23,9 +23,19 @@ fi
 
 psql "$DB_URL" -v ON_ERROR_STOP=1 -v user_id="$USER_ID" -f supabase/tests/invoice_postgrest_fixtures.sql
 
-TOKEN_STATUS=$(curl -sS -o /tmp/invoice-api-token.json -w '%{http_code}' "$API_URL/auth/v1/token?grant_type=password" \
+TOKEN_CURL_ERROR=""
+set +e
+TOKEN_STATUS=$(curl -sS --connect-timeout 5 --max-time 20 -o /tmp/invoice-api-token.json -w '%{http_code}' "$API_URL/auth/v1/token?grant_type=password" \
   -H "apikey: $ANON_KEY" -H "Content-Type: application/json" \
-  -d "$(jq -n --arg email "$TEST_EMAIL" --arg password "$TEST_PASSWORD" '{email:$email,password:$password}')")
+  -d "$(jq -n --arg email "$TEST_EMAIL" --arg password "$TEST_PASSWORD" '{email:$email,password:$password}')" 2>/tmp/invoice-api-curl-error.txt)
+TOKEN_CURL_EXIT=$?
+set -e
+if [[ "$TOKEN_CURL_EXIT" -ne 0 ]]; then
+  echo "Local GoTrue password sign-in request could not complete (curl exit $TOKEN_CURL_EXIT):"
+  cat /tmp/invoice-api-curl-error.txt
+  echo "API_URL=$API_URL"
+  exit 1
+fi
 if [[ "$TOKEN_STATUS" != "200" ]]; then
   echo "Local GoTrue password sign-in failed with HTTP $TOKEN_STATUS:"
   cat /tmp/invoice-api-token.json
