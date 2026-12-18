@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseStockQuantity, prepareStockCommand, mapPendingStockCommand } from './stock-service.js';
+import { parseStockQuantity, prepareStockCommand, mapPendingStockCommand, orderProvisionalStockOperations } from './stock-service.js';
 
 const context = { storeId: 'a2b3c4d5-1111-4222-8333-123456789abc' };
 const productId = 'd2b3c4d5-1111-4222-8333-123456789abc';
@@ -88,4 +88,29 @@ test('includes pending offline stock commands in provisional inventory', () => {
     syncState: 'synced',
     payload: { action: 'opening', quantity: 3, unit_cost_toman: 1_500 }
   }), null);
+});
+
+
+test('orders local provisional stock movements by durable sequence, not wall-clock time', () => {
+  const entries = [
+    { sequence: 2, at: '2026-12-18T09:00:00.000Z', movement: { type: 'sale', quantity: 1 } },
+    { sequence: 1, at: '2026-12-18T10:00:00.000Z', movement: { type: 'purchase', quantity: 3 } }
+  ];
+  assert.deepEqual(orderProvisionalStockOperations(entries).map(row => row.sequence), [1, 2]);
+});
+
+test('fails closed when local stock projection mixes sequenced and legacy operations', () => {
+  assert.throws(() => orderProvisionalStockOperations([
+    { sequence: 1, at: '2026-12-18T09:00:00.000Z' },
+    { sequence: null, at: '2026-12-18T09:01:00.000Z' }
+  ]), /mixed_sequence_metadata/);
+});
+
+test('rejects duplicate or invalid local stock sequences', () => {
+  assert.throws(() => orderProvisionalStockOperations([
+    { sequence: 1 }, { sequence: 1 }
+  ]), /duplicate_sequence/);
+  assert.throws(() => orderProvisionalStockOperations([
+    { sequence: 0 }
+  ]), /sequence_invalid/);
 });
