@@ -477,8 +477,9 @@ export async function saveStockPostIntent(input, { db } = {}) {
 
 /**
  * Atomically capture the stock basis and persist a local stock-post intent.
- * This is a protocol-preparation API only: it is deliberately not wired into
- * postInvoiceDraft until the guarded server inbox/RPC path is deployed.
+ * Offline invoice posting may use this to sequence provisional stock effects
+ * with manual adjustments. The command remains local/deferred until the
+ * guarded server receipt intake and processor are deployed.
  */
 export async function captureAndSaveStockPostIntent(input, { db } = {}) {
   const context = input?.context || {};
