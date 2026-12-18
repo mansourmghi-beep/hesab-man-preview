@@ -77,7 +77,8 @@ test('two tabs atomically allocate distinct stock sequences and preserve invoice
     { key: storeId + '|invoices|' + invoiceA, storeId, entityTable: 'invoices', entityId: invoiceA, deleted: false, payload: { id: invoiceA, store_id: storeId, status: 'draft', invoice_kind: 'sale' } },
     { key: storeId + '|invoices|' + invoiceB, storeId, entityTable: 'invoices', entityId: invoiceB, deleted: false, payload: { id: invoiceB, store_id: storeId, status: 'draft', invoice_kind: 'sale' } },
     { key: storeId + '|invoice_items|' + itemA, storeId, entityTable: 'invoice_items', entityId: itemA, deleted: false, payload: { id: itemA, store_id: storeId, invoice_id: invoiceA, product_id: productId } },
-    { key: storeId + '|invoice_items|' + itemB, storeId, entityTable: 'invoice_items', entityId: itemB, deleted: false, payload: { id: itemB, store_id: storeId, invoice_id: invoiceB, product_id: productId } }
+    { key: storeId + '|invoice_items|' + itemB, storeId, entityTable: 'invoice_items', entityId: itemB, deleted: false, payload: { id: itemB, store_id: storeId, invoice_id: invoiceB, product_id: productId } },
+    { key: storeId + '|stock_movements|52b3c4d5-1111-4222-8333-123456789abc', storeId, entityTable: 'stock_movements', entityId: '52b3c4d5-1111-4222-8333-123456789abc', serverRevision: 5, deleted: false, payload: { id: '52b3c4d5-1111-4222-8333-123456789abc', store_id: storeId, product_id: productId, movement_type: 'opening', quantity_delta: 10, unit_cost_toman: 50, cost_amount_toman: 500 } }
   ]);
 
   const invoke = (page, invoiceId, commandId) => page.evaluate(async ({ storeId, deviceId, actorId, invoiceId, commandId }) => {
@@ -161,9 +162,10 @@ test('two tabs atomically allocate distinct stock sequences and preserve invoice
     row.localMetadata?.locallyPosted && row.localMetadata?.stockPostCommandId &&
     [1, 2].includes(row.localMetadata?.stockSequence)
   ));
+  assert.ok(localInvoices.every(row => row.localMetadata.stockBasis.products[0].base_stock_revision === 5));
   const localStock = finalState.entities.find(row => row.entityTable === 'stock_commands');
   assert.equal(localStock.localMetadata.stockSequence, 3);
   assert.deepEqual(localStock.localMetadata.stockBasis, {
-    version: 1, product_id: productId, base_stock_revision: 0
+    version: 1, product_id: productId, base_stock_revision: 5
   });
 });
