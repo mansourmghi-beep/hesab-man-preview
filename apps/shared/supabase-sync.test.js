@@ -122,13 +122,14 @@ test('stock commands require their entity ID to equal the idempotency key', () =
   assert.throws(() => toSupabaseSyncChange({ ...stockCommand, entityId: command.entityId, payload: { ...stockCommand.payload, id: command.entityId } }, context), /stock_command_id_must_match/);
 });
 
-test('keeps durable stock sequence local until the server accepts the sequence protocol', () => {
+test('transmits durable stock sequence and the exact product stock checkpoint in the sync envelope', () => {
   const stockCommand = {
     ...command,
     commandId: '5a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
     entityType: 'stock_commands',
     entityId: '5a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
     stockSequence: 7,
+    stockBasis: { version: 1, product_id: 'd2b3c4d5-1111-4222-8333-123456789abc', base_stock_revision: 5 },
     payload: {
       id: '5a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
       store_id: context.storeId,
@@ -139,9 +140,13 @@ test('keeps durable stock sequence local until the server accepts the sequence p
     }
   };
   const wire = toSupabaseSyncChange(stockCommand, context);
+  assert.equal(wire.device_sequence, 7);
+  assert.deepEqual(wire.stock_basis, stockCommand.stockBasis);
   assert.equal(wire.payload.device_sequence, undefined);
   assert.equal(stockCommand.stockSequence, 7);
   assert.equal(wire.payload.action, 'adjustment_in');
+  assert.throws(() => toSupabaseSyncChange({ ...stockCommand, stockSequence: undefined }, context), /stock_command_sequence_required/);
+  assert.throws(() => toSupabaseSyncChange({ ...stockCommand, stockBasis: undefined }, context), /stock_command_basis_required/);
 });
 
 test('pushes commands, processes inbox as owner, and records applied acknowledgement', async () => {
