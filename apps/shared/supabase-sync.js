@@ -23,6 +23,7 @@ import {
   saveSyncCursor
 } from './sync-queue.js';
 import { markLocalEntitySynced, markLocalEntityConflict, markLocalEntityFailed } from './offline-repository.js';
+import { createStockBasis } from './stock-basis.js';
 
 const SUPPORTED_ENTITIES = new Set([
   'product_categories',
@@ -87,11 +88,15 @@ export function toSupabaseSyncChange(command, context) {
     if (!Number.isSafeInteger(command.stockSequence) || command.stockSequence < 1) {
       throw new Error('stock_command_sequence_required');
     }
-    const basis = command.stockBasis;
-    if (!basis || basis.version !== 1 ||
-        String(basis.product_id || '').toLowerCase() !== String(command.payload.product_id || '').toLowerCase() ||
-        !Number.isSafeInteger(basis.base_stock_revision) || basis.base_stock_revision < 0) {
+    let basis;
+    try {
+      basis = createStockBasis(command.stockBasis);
+    } catch {
       throw new Error('stock_command_basis_required');
+    }
+    if (basis.products.length !== 1 ||
+        basis.products[0].product_id !== String(command.payload.product_id || '').toLowerCase()) {
+      throw new Error('stock_command_basis_product_mismatch');
     }
     envelope.device_sequence = command.stockSequence;
     envelope.stock_basis = basis;
