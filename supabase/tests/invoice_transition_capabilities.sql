@@ -40,7 +40,7 @@ insert into public.invoices(
 (
   '11111111-1111-4111-8111-111111111111',
   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-  'sale','CAP-POST',100,0,100,'draft',
+  'sale','CAP-POST',200,0,200,'draft',
   'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
 ),
 (
@@ -60,6 +60,13 @@ insert into public.invoice_items(
   '11111111-1111-4111-8111-111111111111',
   'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
   'Capability test item',1,'عدد',100,10,0,100
+),
+(
+  '66666666-6666-4666-8666-666666666666',
+  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  '11111111-1111-4111-8111-111111111111',
+  'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+  'Capability test item',1,'عدد',100,25,25,100
 ),
 (
   '44444444-4444-4444-8444-444444444444',
@@ -212,8 +219,16 @@ begin
   where source_type='invoice' and source_id='11111111-1111-4111-8111-111111111111';
   select count(*) into v_reversal from public.stock_movements
   where source_type='invoice_reversal' and source_id='11111111-1111-4111-8111-111111111111';
-  if v_original <> 1 or v_reversal <> 1 then
+  if v_original <> 2 or v_reversal <> 1 then
     raise exception 'invoice_stock_reversal_rows_missing';
+  end if;
+  if (select quantity_delta from public.stock_movements
+      where source_type='invoice_reversal'
+        and source_id='11111111-1111-4111-8111-111111111111') <> 2
+     or (select cost_amount_toman from public.stock_movements
+      where source_type='invoice_reversal'
+        and source_id='11111111-1111-4111-8111-111111111111') <> 35 then
+    raise exception 'invoice_reversal_did_not_preserve_aggregated_exact_cost';
   end if;
 end;
 $assert$;
