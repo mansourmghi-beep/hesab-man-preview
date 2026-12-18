@@ -117,7 +117,7 @@ begin
          or v_basis->>'version' <> '1'
          or nullif(v_change->'payload'->>'product_id','') is null
          or (v_basis->>'product_id')::uuid is distinct from (v_change->'payload'->>'product_id')::uuid
-         or coalesce(v_basis->>'base_stock_revision','') !~ '^(0|[1-9][0-9]*)
+         or coalesce(v_basis->>'base_stock_revision','') !~ '^(0|[1-9][0-9]*)$'
          or (v_basis->>'base_stock_revision')::numeric > 9007199254740991
          or coalesce(v_change->'payload'->>'action','') not in ('opening','adjustment_in','adjustment_out') then
         raise exception 'stock_command_basis_invalid' using errcode = '22023';
