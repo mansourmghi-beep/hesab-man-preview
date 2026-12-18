@@ -13,9 +13,33 @@ begin
   );
 
   v_old := $old$
+  -- Match the stable product lock order used by invoice posting and manual
+  -- stock mutation cores. Hold these locks through validation and reversal.
+  for v_movement in
+    select distinct sm.product_id
+    from public.stock_movements sm
+    where sm.store_id=v_invoice.store_id
+      and sm.source_type='invoice' and sm.source_id=p_invoice_id
+      and sm.deleted_at is null
+    order by sm.product_id
+  loop
+    perform 1
+    from public.products p
+    where p.store_id=v_invoice.store_id and p.id=v_movement.product_id
+    for update;
+  end loop;
+
   for v_movement in
     select sm.product_id, sum(sm.quantity_delta) as original_delta,
-           min(sm.unit_cost_toman) as unit_cost
+           case when abs(sum(sm.quantity_delta))>0 then
+             round(sum(coalesce(sm.cost_amount_toman,
+               case when sm.unit_cost_toman is null then null
+                    else round(abs(sm.quantity_delta)*sm.unit_cost_toman)::bigint end))
+               / abs(sum(sm.quantity_delta)))::bigint
+             else min(sm.unit_cost_toman) end as unit_cost,
+           sum(coalesce(sm.cost_amount_toman,
+             case when sm.unit_cost_toman is null then null
+                  else round(abs(sm.quantity_delta)*sm.unit_cost_toman)::bigint end)) as original_cost_amount
     from public.stock_movements sm
     where sm.store_id=v_invoice.store_id
       and sm.source_type='invoice' and sm.source_id=p_invoice_id
