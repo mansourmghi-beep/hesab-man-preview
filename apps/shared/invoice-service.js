@@ -1,5 +1,5 @@
 import { createSyncUuid } from './sync-queue.js';
-import { saveLocalEntityBatch, saveLocalEntity, listLocalEntities, getLocalEntity, updateLocalEntityMetadata, applyRemoteChanges } from './offline-repository.js';
+import { saveLocalEntityBatch, saveLocalEntity, listLocalEntities, getLocalEntity, updateLocalEntityMetadata, applyRemoteChanges, captureAndSaveStockPostIntent } from './offline-repository.js';
 import { getProductInventory } from './stock-service.js';
 import { syncWithSupabase } from './supabase-sync.js';
 import { getSupabaseClient } from './supabase-client.js';
@@ -359,9 +359,12 @@ export async function postInvoiceDraft(context,invoiceId,options={}) {
       // Only an offline post is provisional. An online invoice must not affect
       // local stock until the server confirms the canonical posting transaction.
       if(!online) {
-        await updateLocalEntityMetadata({
-          storeId:ctx.storeId,entityTable:'invoices',entityId:id,
-          patch:{locallyPosted:true,localPostedAt:new Date().toISOString()}
+        // Offline provisional posting must share the same durable device
+        // sequence as manual stock commands and capture its predecessor basis.
+        // The resulting stock_post_intent remains local until the server receipt
+        // intake/processor is deployed; it is not acknowledged as server-applied.
+        await captureAndSaveStockPostIntent({
+          context:ctx, invoiceId:id
         },{db:options.db});
       }
     }
