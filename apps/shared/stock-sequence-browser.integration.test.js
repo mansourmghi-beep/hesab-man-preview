@@ -37,8 +37,8 @@ function startStaticServer() {
   }));
 }
 
-async function openDatabase(page) {
-  await page.goto('/apps/shared/stock-post-intent.js');
+async function openDatabase(page, origin) {
+  await page.goto(origin + '/apps/shared/stock-post-intent.js');
   await page.evaluate(async () => {
     const { openSyncDatabase } = await import('/apps/shared/sync-queue.js');
     const db = await openSyncDatabase();
@@ -58,7 +58,7 @@ test('two tabs atomically allocate distinct stock sequences and preserve invoice
     await new Promise(resolve => server.close(resolve));
   });
 
-  await Promise.all([openDatabase(pageA), openDatabase(pageB)]);
+  await Promise.all([openDatabase(pageA, origin), openDatabase(pageB, origin)]);
   await pageA.goto(origin + '/apps/shared/stock-post-intent.js');
   await pageB.goto(origin + '/apps/shared/stock-post-intent.js');
 
