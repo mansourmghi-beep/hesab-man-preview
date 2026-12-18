@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseStockQuantity, prepareStockCommand, mapPendingStockCommand, orderProvisionalStockOperations } from './stock-service.js';
+import { parseStockQuantity, prepareStockCommand, mapPendingStockCommand, orderProvisionalStockOperations, orderStockProjectionAgainstServer } from './stock-service.js';
 
 const context = { storeId: 'a2b3c4d5-1111-4222-8333-123456789abc' };
 const productId = 'd2b3c4d5-1111-4222-8333-123456789abc';
@@ -113,4 +113,34 @@ test('rejects duplicate or invalid local stock sequences', () => {
   assert.throws(() => orderProvisionalStockOperations([
     { sequence: 0 }
   ]), /sequence_invalid/);
+});
+
+
+test('accepts server movements at or below each provisional operation checkpoint', () => {
+  const ordered = orderStockProjectionAgainstServer(
+    [{ serverRevision: 4 }, { serverRevision: 7 }],
+    [{ sequence: 2, baseStockRevision: 7 }, { sequence: 1, baseStockRevision: 7 }]
+  );
+  assert.deepEqual(ordered.map(row => row.sequence), [1, 2]);
+});
+
+test('fails closed when a newer server movement arrived after a local checkpoint', () => {
+  assert.throws(() => orderStockProjectionAgainstServer(
+    [{ serverRevision: 8 }],
+    [{ sequence: 1, baseStockRevision: 7 }]
+  ), /needs_reconciliation/);
+});
+
+test('fails closed when a provisional operation has no trustworthy server checkpoint', () => {
+  assert.throws(() => orderStockProjectionAgainstServer(
+    [{ serverRevision: 2 }],
+    [{ sequence: 1, baseStockRevision: undefined }]
+  ), /checkpoint_missing/);
+});
+
+test('validates server revisions before using them as stock checkpoints', () => {
+  assert.throws(() => orderStockProjectionAgainstServer(
+    [{ serverRevision: -1 }],
+    [{ sequence: 1, baseStockRevision: 1 }]
+  ), /server_revision_invalid/);
 });
