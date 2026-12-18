@@ -671,14 +671,18 @@ async function saveSequencedStockCommand(input, { db } = {}) {
 
       const counterRequest = settings.get(counterKey);
       const movementsRequest = entities.getAll();
+      const commandsRequest = commands.getAll();
       counterRequest.onerror = () => fail(counterRequest.error || new Error('stock_sequence_read_failed'));
       movementsRequest.onerror = () => fail(movementsRequest.error || new Error('stock_basis_movement_snapshot_failed'));
+      commandsRequest.onerror = () => fail(commandsRequest.error || new Error('stock_basis_command_snapshot_failed'));
       let counterReady = false;
       let movementsReady = false;
+      let commandsReady = false;
       let counterRecord = null;
       let movementRows = [];
+      let commandRows = [];
       const allocate = () => {
-        if (!counterReady || !movementsReady || settled) return;
+        if (!counterReady || !movementsReady || !commandsReady || settled) return;
         try {
           const previous = counterRecord?.value ?? 0;
           if (!Number.isSafeInteger(previous) || previous < 0 || previous >= Number.MAX_SAFE_INTEGER) {
@@ -686,11 +690,11 @@ async function saveSequencedStockCommand(input, { db } = {}) {
           }
           const sequence = previous + 1;
           const productId = String(input.payload?.product_id || '').toLowerCase();
-          const baseStockRevision = movementRows
-            .filter(row => row.storeId === storeId && row.entityTable === 'stock_movements' &&
-              String(row.payload?.product_id || '').toLowerCase() === productId)
-            .reduce((max, row) => Math.max(max, Number(row.serverRevision || 0)), 0);
-          if (!Number.isSafeInteger(baseStockRevision) || baseStockRevision < 0) throw new Error('stock_basis_movement_revision_invalid');
+          const stockBasis = captureStockBasisFromSnapshot({
+            storeId, deviceId, invoiceItems: [{ product_id: productId }],
+            localEntities: movementRows, syncCommands: commandRows,
+            nextSequence: sequence
+          });
           const currentRequest = entities.get(key);
           currentRequest.onerror = () => fail(currentRequest.error || new Error('local_save_entity_read_failed'));
           currentRequest.onsuccess = () => {
@@ -701,27 +705,29 @@ async function saveSequencedStockCommand(input, { db } = {}) {
                 inputCommand: baseCommand,
                 localMetadata: {
                   ...(input.localMetadata || {}),
-                  stockBasis: { version: 1, product_id: productId, base_stock_revision: baseStockRevision }
+                  stockBasis
                 }
               });
-              const queuedCommand = { ...plan.command, stockSequence: sequence, stockBasis: { version: 1, product_id: productId, base_stock_revision: baseStockRevision }, status: 'pending', attempts: 0 };
+              const queuedCommand = { ...plan.command, stockSequence: sequence, stockBasis, status: 'pending', attempts: 0 };
               const sequencedEntity = {
                 ...plan.entity,
                 localMetadata: {
                   ...(plan.entity.localMetadata || {}),
-                  stockSequence: sequence
+                  stockSequence: sequence,
+                  stockBasis
                 }
               };
               entities.put(sequencedEntity);
               commands.add(queuedCommand);
               settings.put({ key: counterKey, value: sequence, updatedAt: new Date().toISOString() });
-              result = { ...plan, command: queuedCommand, duplicate: false, sequence };
+              result = { ...plan, entity: sequencedEntity, command: queuedCommand, duplicate: false, sequence, stockBasis };
             } catch (error) { fail(error); }
           };
         } catch (error) { fail(error); }
       };
       counterRequest.onsuccess = () => { counterRecord = counterRequest.result || null; counterReady = true; allocate(); };
       movementsRequest.onsuccess = () => { movementRows = movementsRequest.result || []; movementsReady = true; allocate(); };
+      commandsRequest.onsuccess = () => { commandRows = commandsRequest.result || []; commandsReady = true; allocate(); };
     };
   });
 }
