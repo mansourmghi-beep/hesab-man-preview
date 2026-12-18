@@ -14,9 +14,11 @@ const productId = 'd2b3c4d5-1111-4222-8333-123456789abc';
 const invoiceA = 'e2b3c4d5-1111-4222-8333-123456789abc';
 const invoiceB = 'f2b3c4d5-1111-4222-8333-123456789abc';
 const invoiceC = '62b3c4d5-1111-4222-8333-123456789abc';
+const invoiceD = '82b3c4d5-1111-4222-8333-123456789abc';
 const itemA = '12b3c4d5-1111-4222-8333-123456789abc';
 const itemB = '22b3c4d5-1111-4222-8333-123456789abc';
 const itemC = '72b3c4d5-1111-4222-8333-123456789abc';
+const itemD = '92b3c4d5-1111-4222-8333-123456789abc';
 const commandA = '32b3c4d5-1111-4222-8333-123456789abc';
 const commandB = '42b3c4d5-1111-4222-8333-123456789abc';
 
@@ -145,6 +147,58 @@ test('two tabs atomically allocate distinct stock sequences and preserve invoice
   }, { storeId, deviceId, actorId, invoiceId: invoiceC });
   assert.equal(offlinePost.status, 'queued_offline');
   assert.equal(offlinePost.locallyPosted, true);
+
+  const onlinePendingPost = await pageA.evaluate(async ({ storeId, deviceId, actorId, invoiceId }) => {
+    const { openSyncDatabase } = await import('/apps/shared/sync-queue.js');
+    const { postInvoiceDraft } = await import('/apps/shared/invoice-service.js');
+    const db = await openSyncDatabase();
+    try {
+      return await postInvoiceDraft({
+        storeId, deviceId, userId: actorId, role: 'owner'
+      }, invoiceId, {
+        online: true, db,
+        syncNow: async () => { throw new Error('legacy_sync_must_not_run'); },
+        supabase: { rpc: async () => { throw new Error('legacy_post_invoice_must_not_run'); } }
+      });
+    } finally { db.close(); }
+  }, { storeId, deviceId, actorId, invoiceId: invoiceC });
+  assert.equal(onlinePendingPost.status, 'awaiting_stock_reconciliation');
+
+  await pageA.evaluate(async ({ storeId, invoiceId, itemId, productId }) => {
+    const { openSyncDatabase } = await import('/apps/shared/sync-queue.js');
+    const db = await openSyncDatabase();
+    const tx = db.transaction(['local_entities'], 'readwrite');
+    tx.objectStore('local_entities').put({
+      key: storeId + '|invoices|' + invoiceId, storeId,
+      entityTable: 'invoices', entityId: invoiceId, deleted: false,
+      payload: { id: invoiceId, store_id: storeId, status: 'draft', invoice_kind: 'sale' },
+      localMetadata: { locallyPosted: true }
+    });
+    tx.objectStore('local_entities').put({
+      key: storeId + '|invoice_items|' + itemId, storeId,
+      entityTable: 'invoice_items', entityId: itemId, deleted: false,
+      payload: { id: itemId, store_id: storeId, invoice_id: invoiceId, product_id: productId, quantity: 1, cost_amount_toman: 50 }
+    });
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('legacy_seed_aborted'));
+    });
+    db.close();
+  }, { storeId, invoiceId: invoiceD, itemId: itemD, productId });
+
+  const legacyPostError = await pageA.evaluate(async ({ storeId, deviceId, actorId, invoiceId }) => {
+    const { openSyncDatabase } = await import('/apps/shared/sync-queue.js');
+    const { postInvoiceDraft } = await import('/apps/shared/invoice-service.js');
+    const db = await openSyncDatabase();
+    try {
+      await postInvoiceDraft({ storeId, deviceId, userId: actorId, role: 'owner' }, invoiceId, { online: false, db });
+      return null;
+    } catch (error) {
+      return error.message;
+    } finally { db.close(); }
+  }, { storeId, deviceId, actorId, invoiceId: invoiceD });
+  assert.equal(legacyPostError, 'stock_basis_invoice_already_locally_posted_without_intent');
 
   const finalState = await pageA.evaluate(async () => {
     const { openSyncDatabase } = await import('/apps/shared/sync-queue.js');
