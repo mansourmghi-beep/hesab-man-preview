@@ -348,6 +348,7 @@ export async function syncWithSupabase({
   const pending = [];
   let deferredInvoicePaymentCommands = 0;
   let deferredUnsupportedCommands = 0;
+  let deferredStockBasisCommands = 0;
   for (const command of roleEligible) {
     // New command contracts stay durable in the outbox until their matching
     // server RPC/inbox implementation is deployed. Never let one unsupported
@@ -355,6 +356,20 @@ export async function syncWithSupabase({
     if (!SUPPORTED_ENTITIES.has(command.entityType)) {
       deferredUnsupportedCommands += 1;
       continue;
+    }
+    if (command.entityType === 'stock_commands') {
+      try {
+        const basis = createStockBasis(command.stockBasis);
+        if (basis.products.length !== 1 ||
+            basis.products[0].product_id !== String(command.payload?.product_id || '').toLowerCase()) {
+          throw new Error('stock_command_basis_product_mismatch');
+        }
+      } catch {
+        // Preserve pre-contract commands locally; never guess their missing
+        // predecessor chain or let them block unrelated accounting sync.
+        deferredStockBasisCommands += 1;
+        continue;
+      }
     }
     if (command.entityType === 'payment_commands') {
       const invoiceId = command.payload?.invoice_id;
@@ -408,6 +423,7 @@ export async function syncWithSupabase({
     skippedLocalCommands: localCommands.length - pending.length,
     deferredInvoicePaymentCommands,
     deferredUnsupportedCommands,
+    deferredStockBasisCommands,
     pushBatches: Object.freeze(pushes),
     backgroundInboxProcess,
     pull
