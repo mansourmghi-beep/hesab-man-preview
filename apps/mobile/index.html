@@ -1209,7 +1209,7 @@
       el.innerHTML = list.map(p => `
         <div class="product-tile" onclick="openProductModal(${p.id})">
           <div class="name">${p.name}</div>
-          <div class="stock">موجودی: ${(p.stock || 0).toLocaleString('fa-IR')}</div>${p.description?`<div class="text-muted text-sm" style="margin-top:4px">${escapeCategoryHtml(p.description)}</div>`:''}
+          <div class="stock">موجودی: ${p.inventoryStatus === 'reconciliation_required' ? 'نیازمند تطبیق؛ فروش موقتاً متوقف است' : (p.stock ?? 0).toLocaleString('fa-IR')}</div>${p.description?`<div class="text-muted text-sm" style="margin-top:4px">${escapeCategoryHtml(p.description)}</div>`:''}
           <div class="price">${formatMoney(p.salePrice || 0)}</div>
         </div>
       `).join('');
