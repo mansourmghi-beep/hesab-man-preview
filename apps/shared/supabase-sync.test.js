@@ -116,6 +116,8 @@ test('stock commands require their entity ID to equal the idempotency key', () =
     ...command,
     entityType: 'stock_commands',
     entityId: command.commandId,
+    stockSequence: 1,
+    stockBasis: { version: 1, product_id: 'P1', base_stock_revision: 0 },
     payload: { id: command.commandId, store_id: context.storeId, action: 'adjust_in', product_id: 'P1', quantity: 1 }
   };
   assert.equal(toSupabaseSyncChange(stockCommand, context).entity_table, 'stock_commands');
