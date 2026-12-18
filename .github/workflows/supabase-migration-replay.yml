@@ -1,0 +1,38 @@
+name: Supabase migration clean-room replay
+
+on:
+  push:
+    branches:
+      - hesab-man-21-offline-foundation
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-migration-replay-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout migration files
+        uses: actions/checkout@v4
+      - name: Set up Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Initialize local Supabase config if absent
+        run: |
+          if [ ! -f supabase/config.toml ]; then
+            supabase init
+          fi
+      - name: Start disposable local Supabase stack
+        run: supabase start -x studio,mailpit,edge-runtime,logflare,vector
+      - name: Replay all migrations on an empty local database
+        run: supabase db reset --local
+      - name: Stop disposable local Supabase stack
+        if: always()
+        run: supabase stop --no-backup
