@@ -135,6 +135,21 @@ begin
 end;
 $test$;
 
+-- Authenticated users must not call the internal settlement mutator directly.
+-- Trusted SECURITY DEFINER payment/check workflows above still call it as owner.
+do $test$
+begin
+  begin
+    perform private.recalculate_invoice_settlement(
+      '22222222-2222-4222-8222-222222222222'
+    );
+    raise exception 'direct_settlement_recalc_was_not_rejected';
+  exception when insufficient_privilege then
+    null;
+  end;
+end;
+$test$;
+
 reset role;
 
 do $assert$
