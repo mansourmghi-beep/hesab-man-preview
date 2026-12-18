@@ -236,6 +236,39 @@ begin
 end;
 $test$;
 
+
+
+-- Exercise the basis validator directly with malformed nested JSON. These
+-- cases guard against SQL NULL/three-valued-logic and unsafe cast regressions.
+do $basis_tests$
+declare
+  v_valid jsonb := jsonb_build_object('version',1,'products',jsonb_build_array(jsonb_build_object(
+    'product_id','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+    'base_stock_revision',0,
+    'predecessor_invoice_ids','[]'::jsonb,
+    'predecessor_stock_command_ids','[]'::jsonb
+  )));
+  v_bad jsonb;
+  v_cases jsonb[] := array[
+    jsonb_set(v_valid,'{version}','null'::jsonb),
+    jsonb_set(v_valid,'{products,0,base_stock_revision}','1.5'::jsonb),
+    jsonb_set(v_valid,'{products,0,predecessor_invoice_ids}','null'::jsonb),
+    jsonb_set(v_valid,'{products,0,predecessor_stock_command_ids}','[1]'::jsonb),
+    jsonb_set(v_valid,'{products,0,product_id}','"not-a-uuid"'::jsonb),
+    jsonb_set(v_valid,'{products}','[]'::jsonb)
+  ];
+begin
+  if not private.stock_command_basis_valid(v_valid,'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee') then
+    raise exception 'valid_stock_basis_rejected';
+  end if;
+  foreach v_bad in array v_cases loop
+    if private.stock_command_basis_valid(v_bad,'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee') then
+      raise exception 'malformed_stock_basis_accepted: %',v_bad;
+    end if;
+  end loop;
+end;
+$basis_tests$;
+
 reset role;
 select 'stock sync envelope tests passed' as result;
 
