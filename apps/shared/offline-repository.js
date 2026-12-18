@@ -943,15 +943,8 @@ export async function saveLocalEntityBatch(inputs, { db } = {}) {
             continue;
           }
 
-          const plan = prepareLocalRecord({
-            ...item.input,
-            commandId: item.commandId,
-            entityId: item.entityId,
-            currentRecord,
-            inputCommand: item.command,
-            localMetadata: item.input.localMetadata
-          });
           let stockSequence = null;
+          let stockBasis = null;
           if (item.entityTable === 'stock_commands') {
             const sequenceKey = 'stock-sequence:' + item.storeId.toLowerCase() + ':' + String(item.input.context.deviceId).toLowerCase();
             const previous = sequenceValues.has(sequenceKey)
@@ -962,12 +955,44 @@ export async function saveLocalEntityBatch(inputs, { db } = {}) {
             }
             stockSequence = previous + 1;
             sequenceValues.set(sequenceKey, stockSequence);
+            stockBasis = captureStockBasisFromSnapshot({
+              storeId: item.storeId,
+              deviceId: item.input.context.deviceId,
+              invoiceItems: [{ product_id: item.input.payload?.product_id }],
+              localEntities: [...entityMap.values()],
+              syncCommands: [...commandMap.values()],
+              nextSequence: stockSequence
+            });
           }
-          const queuedCommand = { ...plan.command, ...(stockSequence === null ? {} : { stockSequence }), status: 'pending', attempts: 0 };
-          entityMap.set(item.key, plan.entity);
+          const plan = prepareLocalRecord({
+            ...item.input,
+            commandId: item.commandId,
+            entityId: item.entityId,
+            currentRecord,
+            inputCommand: item.command,
+            localMetadata: {
+              ...(item.input.localMetadata || {}),
+              ...(stockBasis ? { stockBasis } : {})
+            }
+          });
+          const queuedCommand = {
+            ...plan.command,
+            ...(stockSequence === null ? {} : { stockSequence, stockBasis }),
+            status: 'pending',
+            attempts: 0
+          };
+          const savedEntity = stockSequence === null ? plan.entity : {
+            ...plan.entity,
+            localMetadata: {
+              ...(plan.entity.localMetadata || {}),
+              stockSequence,
+              stockBasis
+            }
+          };
+          entityMap.set(item.key, savedEntity);
           commandMap.set(item.commandId, queuedCommand);
-          newPlans.push({ ...plan, queuedCommand });
-          results.push(Object.freeze({ ...plan, duplicate: false }));
+          newPlans.push({ ...plan, entity: savedEntity, queuedCommand });
+          results.push(Object.freeze({ ...plan, entity: savedEntity, command: queuedCommand, duplicate: false, ...(stockBasis ? { stockBasis, sequence: stockSequence } : {}) }));
         }
 
         for (const plan of newPlans) {
