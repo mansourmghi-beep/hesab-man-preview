@@ -109,6 +109,25 @@ test('two tabs atomically allocate distinct stock sequences and preserve invoice
     'the second transaction must observe the first intent as its same-product predecessor'
   );
 
+  const manualStock = await pageA.evaluate(async ({ storeId, deviceId, actorId, productId }) => {
+    const { openSyncDatabase, createSyncUuid } = await import('/apps/shared/sync-queue.js');
+    const { saveLocalEntity } = await import('/apps/shared/offline-repository.js');
+    const db = await openSyncDatabase();
+    try {
+      const commandId = createSyncUuid();
+      return await saveLocalEntity({
+        context: { storeId, deviceId, userId: actorId, role: 'owner' },
+        entityTable: 'stock_commands', entityId: commandId, commandId,
+        operation: 'insert', baseRevision: 0,
+        payload: {
+          id: commandId, store_id: storeId, action: 'adjustment_in',
+          product_id: productId, quantity: 1, unit_cost_toman: 10, notes: 'test'
+        }
+      }, { db });
+    } finally { db.close(); }
+  }, { storeId, deviceId, actorId, productId });
+  assert.equal(manualStock.sequence, 3);
+
   const finalState = await pageA.evaluate(async () => {
     const { openSyncDatabase } = await import('/apps/shared/sync-queue.js');
     const db = await openSyncDatabase();
@@ -133,8 +152,15 @@ test('two tabs atomically allocate distinct stock sequences and preserve invoice
   const intents = finalState.commands.filter(row => row.entityType === 'stock_post_intents');
   assert.equal(intents.length, 2);
   assert.deepEqual(intents.map(row => row.stockSequence).sort((a, b) => a - b), [1, 2]);
-  assert.equal(finalState.settings.find(row => row.key === 'stock-sequence:' + storeId + ':' + deviceId).value, 2);
-  assert.ok(finalState.entities.filter(row => row.entityTable === 'invoices').every(row =>
-    row.localMetadata?.locallyPosted && row.localMetadata?.stockPostCommandId
+  const stockCommands = finalState.commands.filter(row => row.entityType === 'stock_commands');
+  assert.equal(stockCommands.length, 1);
+  assert.equal(stockCommands[0].stockSequence, 3);
+  assert.equal(finalState.settings.find(row => row.key === 'stock-sequence:' + storeId + ':' + deviceId).value, 3);
+  const localInvoices = finalState.entities.filter(row => row.entityTable === 'invoices');
+  assert.ok(localInvoices.every(row =>
+    row.localMetadata?.locallyPosted && row.localMetadata?.stockPostCommandId &&
+    [1, 2].includes(row.localMetadata?.stockSequence)
   ));
+  const localStock = finalState.entities.find(row => row.entityTable === 'stock_commands');
+  assert.equal(localStock.localMetadata.stockSequence, 3);
 });
