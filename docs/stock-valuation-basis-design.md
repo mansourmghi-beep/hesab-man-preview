@@ -314,3 +314,59 @@ The current authenticated `public.post_invoice(uuid)` path calls the unguarded `
 This protocol is not ready for a migration until the following are available together: schema and constraints; receipt intake; inbox dispatcher and deferred counter; dependency blocker; guarded posting core; legacy RPC privilege change; client transport allowlist; local acknowledgement/conflict projection; backup compatibility; and regression tests for duplicate, sequence collision, delayed predecessor, predecessor conflict, cross-device intervening movement, all four invoice kinds, multi-product locking, and retry after transaction success.
 
 **Corrective note — client wire sequence:** an intermediate client commit briefly added `device_sequence` to manual stock-command payloads. Staging inspection showed the current strict stock-command allowlist rejects that extra key. The client serializer was therefore reverted to send the established payload unchanged; the durable sequence remains local metadata only. The regression test now asserts that no unsupported field is sent. No staging schema, function, grant, or data was changed. The previous “Client wire-sequence checkpoint” above describes that intermediate state and is superseded by this corrective note.
+
+
+## Invoice posting guard hardening — transaction-scoped capability (design only, 2026-12-18)
+
+The follow-up read-only audit found a second bypass beyond the legacy RPC: authenticated managers have table-level UPDATE on `public.invoices`, and the current invoice trigger accepts a draft transition to either `draft` or `posted`. Therefore protecting only the RPC or inbox dispatcher is insufficient.
+
+### Do not use a custom GUC as the posting authorization
+
+The existing trigger uses custom settings for cancellation/settlement exceptions. A custom PostgreSQL setting such as `app.allow_invoice_post=on` is not a secure capability by itself: an authenticated SQL client can set a custom GUC in its own session. The new posting guard must not trust a caller-settable GUC, request header, role label, or client-supplied boolean.
+
+### Protected transaction authorization record
+
+Use a private authorization record that authenticated clients cannot insert, update, or delete:
+
+- Private table keyed by `(transaction_id, invoice_id, purpose)`, with transaction ID obtained server-side via `txid_current()` (or the supported full transaction-ID equivalent), and purpose constrained to invoice posting.
+- Revoke all table privileges from `PUBLIC`, `anon`, and `authenticated`; do not expose an RPC that can create arbitrary authorization rows.
+- Only the new guarded posting core, owned by the trusted migration/function owner, may insert the record.
+- The invoice mutation trigger, executing with narrowly scoped definer rights, checks that the matching authorization record exists for the current transaction and invoice when `OLD.status='draft' AND NEW.status='posted'`.
+- The guarded core inserts the capability row immediately before the status update and deletes it immediately after. Both operations and the invoice update are in one transaction; rollback removes all of them. A transaction ID collision/reuse is not possible within the active transaction, and stale rows must be prevented by same-transaction cleanup plus a defensive cleanup policy.
+- No other function may mint this capability. Audit all SECURITY DEFINER functions and grants that can reach the private table.
+
+Alternative implementations are acceptable only if they provide the same unforgeable property under the authenticated role and are tested with a direct SQL attempt to spoof authorization.
+
+### Core/RPC replacement contract
+
+1. Introduce a new private guarded core with explicit invoice ID and receipt/command ID arguments. It must load and lock the receipt, validate actor/store/device, immutable hash, sequence, predecessor state, stock basis, and invoice draft state before posting.
+2. The core itself must require a matching queued receipt and perform the complete atomic operation: stock movements, invoice status transition under the protected capability, receipt result/status, and audit log.
+3. Remove or revoke authenticated execution on the old `private.post_invoice_core(uuid)` signature. Do not retain an overload that can post without a receipt.
+4. Replace `public.post_invoice(uuid)` with a safe command-based contract only if a remaining direct online caller is intentionally supported. Otherwise revoke authenticated execution and migrate every client to inbox/receipt processing. A compatibility wrapper must never call an unguarded core.
+5. The inbox processor must not mark an intent applied until the guarded core commits. Missing predecessors are deferred using a non-terminal return, not SQLSTATE `55000`; terminal predecessor failure blocks descendants durably.
+
+### Direct table updates and other invoice paths
+
+- Keep ordinary draft editing through the current manager RLS policy, but reject every unauthorized draft-to-posted transition in the trigger.
+- The existing broad table-level UPDATE grant means column-level revokes alone will not solve the issue. Prefer reducing the table grant to the minimum draft-editable columns, but retain the trigger as the authoritative invariant.
+- The trigger must continue to protect posted/partially-paid/settled immutability and existing cancellation/settlement flows; test these paths separately so the new guard does not break payment settlement or reversals.
+- Audit every SECURITY DEFINER function that updates `invoices.status`, every public RPC wrapper, and every sync path. The current invoice draft sync core explicitly inserts/updates draft fields and must never be permitted to set status.
+- A direct REST/PostgREST PATCH that sets status='posted' must fail even for owner/admin/manager. A direct call to the old private core must fail. A call to any old public RPC must not bypass the receipt.
+
+### Deployment order and rollback safety
+
+Deploy the database guard before enabling any client intent creation. In one reviewed migration set: create receipt/capability schema and indexes; add guarded functions; update inbox dispatch/deferred accounting; update trigger; revoke old function grants; adjust table grants; then add database regression tests. Keep the client intent entity disabled until all server checks and privilege assertions pass. Migration rollback must not reopen an unguarded posting path; prefer a forward-fix rollback strategy that keeps the old public post RPC revoked until a safe implementation is restored.
+
+### Required adversarial tests
+
+- Authenticated manager sets `app.allow_invoice_post=on` and attempts direct status PATCH: denied.
+- Authenticated manager inserts into the private capability table: denied.
+- Authenticated manager directly calls old private core: denied or fails receipt validation.
+- Old public RPC cannot post without a valid receipt.
+- Guarded core posts all four invoice kinds with exactly one receipt and correct stock movements.
+- Same command/hash retry is idempotent; same command with different hash and duplicate device sequence are rejected.
+- Missing predecessor remains queued/deferred; terminal predecessor conflict blocks descendants.
+- Concurrent cross-device movement after captured basis creates a durable conflict and leaves invoice + ledger unchanged.
+- Posted invoice settlement, cancellation/reversal, and draft edits retain their intended behavior.
+
+No database object, grant, function, or data was changed as part of this design update.
