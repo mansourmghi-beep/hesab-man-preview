@@ -252,3 +252,10 @@ The implementation must make the server, not the client, authoritative for the o
 7. Only after server receipt and stock movements are confirmed should local invoice projections transition from locally queued to server-posted. Until then, keep local projection separate and visibly pending/conflicted.
 
 No schema, grants, function definitions, or staging data were changed during this audit. The client sequence metadata is not yet a server guarantee, and the legacy posting RPC remains a known bypass.
+
+
+### Client wire-sequence checkpoint — 2026-12-18
+
+New local manual stock commands already receive an atomic per-device `stockSequence`. The Supabase sync serializer now copies that value to the outgoing stock-command payload as `device_sequence` without mutating the persisted local payload. A regression test verifies the wire field and local immutability.
+
+This is only a transport-contract prerequisite: the currently deployed staging inbox processor still ignores `device_sequence`. No server ordering guarantee exists until the reviewed server migration validates and persists it. Legacy queued stock commands without a sequence remain serializable for compatibility, but must never be treated as a verified predecessor by the future guarded posting protocol.
