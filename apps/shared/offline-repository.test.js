@@ -556,6 +556,11 @@ test('standalone manual stock commands share the durable sequence with post inte
   const first = await saveLocalEntity(input, { db });
   assert.equal(first.sequence, 1);
   assert.equal(first.command.stockSequence, 1);
+  assert.deepEqual(first.stockBasis.products, [{
+    product_id: localEntityId, base_stock_revision: 0,
+    predecessor_invoice_ids: [], predecessor_stock_command_ids: []
+  }]);
+  assert.deepEqual(first.command.stockBasis, first.stockBasis);
   const retry = await saveLocalEntity(input, { db });
   assert.equal(retry.duplicate, true);
   assert.equal(retry.sequence, 1);
@@ -584,9 +589,23 @@ test('manual stock commands and invoice post intents consume one shared sequence
   }, { db });
   assert.equal(manual.sequence, 1);
   assert.equal(intent.sequence, 2);
+  assert.deepEqual(intent.stockBasis.products[0].predecessor_stock_command_ids, [stockId]);
+  const secondStockId = 'ac3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10';
+  const secondManual = await saveLocalEntity({
+    context: mutationContext, entityTable: 'stock_commands',
+    commandId: secondStockId, operation: 'insert', baseRevision: 0,
+    payload: {
+      id: secondStockId, store_id: mutationContext.storeId,
+      action: 'adjustment_out', product_id: localEntityId,
+      quantity: 1, unit_cost_toman: null, notes: 'اصلاح بعدی'
+    }
+  }, { db });
+  assert.equal(secondManual.sequence, 3);
+  assert.deepEqual(secondManual.stockBasis.products[0].predecessor_stock_command_ids, [stockId]);
+  assert.deepEqual(secondManual.stockBasis.products[0].predecessor_invoice_ids, [intent.command.payload.invoice_id]);
   assert.equal(db.stores.get('device_settings').get(
     'stock-sequence:' + mutationContext.storeId + ':' + mutationContext.deviceId
-  ).value, 2);
+  ).value, 3);
 });
 
 test('batch save is atomic when any mutation is invalid', async () => {
