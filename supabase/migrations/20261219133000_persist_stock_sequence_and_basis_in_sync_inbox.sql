@@ -37,9 +37,8 @@ declare
 begin
   v_def := pg_get_functiondef('private.receive_sync_batch_core(uuid,uuid,jsonb)'::regprocedure);
 
-  v_old := $old$v_status text; v_received integer:=0; v_conflicts integer:=0; v_existing uuid;$old$;
-  v_new := $new$v_status text; v_received integer:=0; v_conflicts integer:=0; v_existing uuid;
-  v_sequence bigint; v_basis jsonb;$new$;
+  v_old := 'v_existing uuid;';
+  v_new := E'v_existing uuid;\\n  v_sequence bigint;\\n  v_basis jsonb;';
   if position(v_old in v_def)=0 or
      length(v_def)-length(replace(v_def,v_old,'')) <> length(v_old) then
     raise exception 'stock_sync_receive_declaration_marker_missing_or_ambiguous';
