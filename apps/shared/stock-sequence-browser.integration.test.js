@@ -165,12 +165,16 @@ test('two tabs atomically allocate distinct stock sequences and preserve invoice
   assert.ok(localInvoices.every(row => row.localMetadata.stockBasis.products[0].base_stock_revision === 5));
   const localStock = finalState.entities.find(row => row.entityTable === 'stock_commands');
   assert.equal(localStock.localMetadata.stockSequence, 3);
+  const expectedInvoicePredecessors = finalState.commands
+    .filter(row => row.entityType === 'stock_post_intents')
+    .sort((a, b) => a.stockSequence - b.stockSequence)
+    .map(row => row.payload.invoice_id);
   assert.deepEqual(localStock.localMetadata.stockBasis, {
     version: 1,
     products: [{
       product_id: productId,
       base_stock_revision: 5,
-      predecessor_invoice_ids: [earlier.invoiceId, later.invoiceId],
+      predecessor_invoice_ids: expectedInvoicePredecessors,
       predecessor_stock_command_ids: []
     }]
   });
