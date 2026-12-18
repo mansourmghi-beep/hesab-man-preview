@@ -51,6 +51,7 @@ The Windows UI should provide Copy link; the user may then send it through an av
 
 ## Future phases (not in Phase 1)
 
+- Optional display of the owner's approved bank card number and account-holder name on the invoice page for customer-initiated card-to-card transfer. This is informational only: it does not verify payment. The owner must independently check the bank transaction before marking anything paid; do not collect card details from the customer.
 - Pre-invoice creation and customer approval.
 - Payment provider integration and verified payment callbacks.
 - Admin review/confirmation and conversion of a pre-invoice into a posted sales invoice.
