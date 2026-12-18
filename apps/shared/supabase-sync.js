@@ -75,14 +75,28 @@ export function toSupabaseSyncChange(command, context) {
   if (command.entityType === 'stock_commands' && !sameId(command.entityId, command.commandId)) {
     throw new Error('stock_command_id_must_match_idempotency_key');
   }
-  return Object.freeze({
+  const envelope = {
     entity_table: command.entityType,
     entity_id: command.entityId,
     operation: command.operation,
     idempotency_key: command.commandId,
     base_revision: command.baseRevision,
     payload: command.payload
-  });
+  };
+  if (command.entityType === 'stock_commands') {
+    if (!Number.isSafeInteger(command.stockSequence) || command.stockSequence < 1) {
+      throw new Error('stock_command_sequence_required');
+    }
+    const basis = command.stockBasis;
+    if (!basis || basis.version !== 1 ||
+        String(basis.product_id || '').toLowerCase() !== String(command.payload.product_id || '').toLowerCase() ||
+        !Number.isSafeInteger(basis.base_stock_revision) || basis.base_stock_revision < 0) {
+      throw new Error('stock_command_basis_required');
+    }
+    envelope.device_sequence = command.stockSequence;
+    envelope.stock_basis = basis;
+  }
+  return Object.freeze(envelope);
 }
 
 function assertContext(context) {
