@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   prepareRemoteChanges, prepareLocalEntityMutation, saveLocalEntity,
   applyRemoteChanges, getLocalEntity, listLocalConflicts, markLocalEntitySynced,
+  markLocalEntityConflict, markLocalEntityFailed,
   saveLocalEntityBatch, saveStockPostIntent, captureAndSaveStockPostIntent
 } from './offline-repository.js';
 
@@ -678,4 +679,44 @@ test('rejects reusing a stock post command ID with a different basis', async () 
   assert.equal(db.stores.get('device_settings').get(
     'stock-sequence:' + mutationContext.storeId + ':' + mutationContext.deviceId
   ).value, 1);
+});
+
+
+test('clears provisional invoice posting when server sync rejects or conflicts the draft', async () => {
+  for (const outcome of ['rejected','conflict']) {
+    const db = createFakeDatabase();
+    const invoiceId = 'e2b3c4d5-1111-4222-8333-123456789abc';
+    const commandId = outcome === 'rejected'
+      ? '1a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10'
+      : '2a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10';
+    const key = [mutationContext.storeId,'invoices',invoiceId].join('|');
+    db.stores.get('local_entities').set(key, {
+      key, storeId: mutationContext.storeId, entityTable: 'invoices',
+      entityId: invoiceId, serverRevision: 0, entityRevision: 1,
+      deleted: false, pendingSync: true, syncState: 'pending',
+      payload: { id: invoiceId, store_id: mutationContext.storeId, status: 'draft' },
+      localMetadata: { locallyPosted: true, localPostedAt: '2026-12-18T10:00:00.000Z', keepThis: 'yes' }
+    });
+    db.stores.get('sync_commands').set(commandId, {
+      commandId, storeId: mutationContext.storeId, deviceId: mutationContext.deviceId,
+      actorId: mutationContext.userId, entityType: 'invoices', entityId: invoiceId,
+      status: 'sending', payload: { id: invoiceId, store_id: mutationContext.storeId }
+    });
+
+    if (outcome === 'rejected') {
+      await markLocalEntityFailed(commandId, 'invoice_transition_denied', { db });
+    } else {
+      await markLocalEntityConflict(commandId, {
+        conflictId: '3a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+        serverRevision: 2, status: 'conflict'
+      }, { db });
+    }
+
+    const saved = db.stores.get('local_entities').get(key);
+    assert.equal(saved.localMetadata.locallyPosted, undefined);
+    assert.equal(saved.localMetadata.localPostedAt, undefined);
+    assert.equal(saved.localMetadata.keepThis, 'yes');
+    assert.equal(saved.syncState, outcome);
+    assert.equal(saved.pendingSync, true);
+  }
 });
