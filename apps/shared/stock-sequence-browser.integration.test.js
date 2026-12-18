@@ -1,0 +1,139 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const storeId = 'a2b3c4d5-1111-4222-8333-123456789abc';
+const deviceId = 'b2b3c4d5-1111-4222-8333-123456789abc';
+const actorId = 'c2b3c4d5-1111-4222-8333-123456789abc';
+const productId = 'd2b3c4d5-1111-4222-8333-123456789abc';
+const invoiceA = 'e2b3c4d5-1111-4222-8333-123456789abc';
+const invoiceB = 'f2b3c4d5-1111-4222-8333-123456789abc';
+const itemA = '12b3c4d5-1111-4222-8333-123456789abc';
+const itemB = '22b3c4d5-1111-4222-8333-123456789abc';
+const commandA = '32b3c4d5-1111-4222-8333-123456789abc';
+const commandB = '42b3c4d5-1111-4222-8333-123456789abc';
+
+function startStaticServer() {
+  const server = http.createServer((request, response) => {
+    const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+    const filename = path.resolve(repoRoot, '.' + pathname);
+    if (!filename.startsWith(repoRoot + path.sep) || !fs.existsSync(filename) || !fs.statSync(filename).isFile()) {
+      response.writeHead(404).end('not found');
+      return;
+    }
+    const ext = path.extname(filename);
+    const type = ext === '.js' ? 'text/javascript; charset=utf-8'
+      : ext === '.json' ? 'application/json' : 'application/octet-stream';
+    response.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' });
+    fs.createReadStream(filename).pipe(response);
+  });
+  return new Promise(resolve => server.listen(0, '127.0.0.1', () => {
+    resolve({ server, origin: 'http://127.0.0.1:' + server.address().port });
+  }));
+}
+
+async function openDatabase(page) {
+  await page.goto('/apps/shared/stock-post-intent.js');
+  await page.evaluate(async () => {
+    const { openSyncDatabase } = await import('/apps/shared/sync-queue.js');
+    const db = await openSyncDatabase();
+    db.close();
+  });
+}
+
+test('two tabs atomically allocate distinct stock sequences and preserve invoice predecessor order', async t => {
+  const { server, origin } = await startStaticServer();
+  const browser = await chromium.launch({ headless: true });
+  const context = await browser.newContext();
+  const pageA = await context.newPage();
+  const pageB = await context.newPage();
+  t.after(async () => {
+    await context.close();
+    await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  });
+
+  await Promise.all([openDatabase(pageA), openDatabase(pageB)]);
+  await pageA.goto(origin + '/apps/shared/stock-post-intent.js');
+  await pageB.goto(origin + '/apps/shared/stock-post-intent.js');
+
+  await pageA.evaluate(async rows => {
+    const { openSyncDatabase } = await import('/apps/shared/sync-queue.js');
+    const db = await openSyncDatabase();
+    const tx = db.transaction(['local_entities'], 'readwrite');
+    for (const row of rows) tx.objectStore('local_entities').add(row);
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('seed_aborted'));
+    });
+    db.close();
+  }, [
+    { key: storeId + '|invoices|' + invoiceA, storeId, entityTable: 'invoices', entityId: invoiceA, deleted: false, payload: { id: invoiceA, store_id: storeId, status: 'draft', invoice_kind: 'sale' } },
+    { key: storeId + '|invoices|' + invoiceB, storeId, entityTable: 'invoices', entityId: invoiceB, deleted: false, payload: { id: invoiceB, store_id: storeId, status: 'draft', invoice_kind: 'sale' } },
+    { key: storeId + '|invoice_items|' + itemA, storeId, entityTable: 'invoice_items', entityId: itemA, deleted: false, payload: { id: itemA, store_id: storeId, invoice_id: invoiceA, product_id: productId } },
+    { key: storeId + '|invoice_items|' + itemB, storeId, entityTable: 'invoice_items', entityId: itemB, deleted: false, payload: { id: itemB, store_id: storeId, invoice_id: invoiceB, product_id: productId } }
+  ]);
+
+  const invoke = (page, invoiceId, commandId) => page.evaluate(async ({ storeId, deviceId, actorId, invoiceId, commandId }) => {
+    const { openSyncDatabase } = await import('/apps/shared/sync-queue.js');
+    const { captureAndSaveStockPostIntent } = await import('/apps/shared/offline-repository.js');
+    const db = await openSyncDatabase();
+    try {
+      return await captureAndSaveStockPostIntent({
+        context: { storeId, deviceId, userId: actorId },
+        invoiceId, commandId, createdAt: '2026-12-18T10:00:00.000Z'
+      }, { db });
+    } finally {
+      db.close();
+    }
+  }, { storeId, deviceId, actorId, invoiceId, commandId });
+
+  const results = await Promise.all([
+    invoke(pageA, invoiceA, commandA),
+    invoke(pageB, invoiceB, commandB)
+  ]);
+
+  assert.deepEqual(results.map(result => result.sequence).sort((a, b) => a - b), [1, 2]);
+  assert.equal(new Set(results.map(result => result.command.commandId)).size, 2);
+  const later = results.find(result => result.sequence === 2);
+  const earlier = results.find(result => result.sequence === 1);
+  assert.deepEqual(
+    later.stockBasis.products[0].predecessor_invoice_ids,
+    [earlier.invoiceId],
+    'the second transaction must observe the first intent as its same-product predecessor'
+  );
+
+  const finalState = await pageA.evaluate(async () => {
+    const { openSyncDatabase } = await import('/apps/shared/sync-queue.js');
+    const db = await openSyncDatabase();
+    const tx = db.transaction(['sync_commands', 'device_settings', 'local_entities'], 'readonly');
+    const read = name => new Promise((resolve, reject) => {
+      const request = tx.objectStore(name).getAll();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const [commands, settings, entities] = await Promise.all([
+      read('sync_commands'), read('device_settings'), read('local_entities')
+    ]);
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('inspect_aborted'));
+    });
+    db.close();
+    return { commands, settings, entities };
+  });
+  const intents = finalState.commands.filter(row => row.entityType === 'stock_post_intents');
+  assert.equal(intents.length, 2);
+  assert.deepEqual(intents.map(row => row.stockSequence).sort((a, b) => a - b), [1, 2]);
+  assert.equal(finalState.settings.find(row => row.key === 'stock-sequence:' + storeId + ':' + deviceId).value, 2);
+  assert.ok(finalState.entities.filter(row => row.entityTable === 'invoices').every(row =>
+    row.localMetadata?.locallyPosted && row.localMetadata?.stockPostCommandId
+  ));
+});
