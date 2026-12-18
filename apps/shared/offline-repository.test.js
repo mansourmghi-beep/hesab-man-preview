@@ -612,7 +612,7 @@ test('manual stock commands and invoice post intents consume one shared sequence
   }, { db });
   assert.equal(manual.sequence, 1);
   assert.equal(intent.sequence, 2);
-  assert.deepEqual(intent.stockBasis.products[0].predecessor_stock_command_ids, [stockId]);
+  assert.deepEqual(intent.command.payload.stock_basis.products[0].predecessor_stock_command_ids, [stockId]);
   const secondStockId = 'ac3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10';
   const secondManual = await saveLocalEntity({
     context: mutationContext, entityTable: 'stock_commands',
