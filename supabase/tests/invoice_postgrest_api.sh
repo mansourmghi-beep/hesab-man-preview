@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+eval "$(supabase status -o env)"
+: "${API_URL:?API_URL missing from supabase status}"
+: "${ANON_KEY:?ANON_KEY missing from supabase status}"
+: "${SERVICE_ROLE_KEY:?SERVICE_ROLE_KEY missing from supabase status}"
+: "${DB_URL:?DB_URL missing from supabase status}"
+
+TEST_EMAIL="invoice-api-test@example.invalid"
+TEST_PASSWORD="LocalOnly-Api-Test-2026!"
+ADMIN_JSON=$(jq -n --arg email "$TEST_EMAIL" --arg password "$TEST_PASSWORD" '{email:$email,password:$password,email_confirm:true}')
+USER_JSON=$(curl -fsS "$API_URL/auth/v1/admin/users" \
+  -H "apikey: $SERVICE_ROLE_KEY" \
+  -H "Authorization: Bearer $SERVICE_ROLE_KEY" \
+  -H "Content-Type: application/json" \
+  -d "$ADMIN_JSON")
+USER_ID=$(printf '%s' "$USER_JSON" | jq -er '.id')
+
+psql "$DB_URL" -v ON_ERROR_STOP=1 -v user_id="$USER_ID" -f supabase/tests/invoice_postgrest_fixtures.sql
+
+TOKEN_JSON=$(curl -fsS "$API_URL/auth/v1/token?grant_type=password" \
+  -H "apikey: $ANON_KEY" -H "Content-Type: application/json" \
+  -d "$(jq -n --arg email "$TEST_EMAIL" --arg password "$TEST_PASSWORD" '{email:$email,password:$password}')")
+ACCESS_TOKEN=$(printf '%s' "$TOKEN_JSON" | jq -er '.access_token')
+AUTH_HEADERS=(-H "apikey: $ANON_KEY" -H "Authorization: Bearer $ACCESS_TOKEN" -H "Content-Type: application/json")
+
+# Direct table mutation must be denied even to the store owner.
+DIRECT_STATUS=$(curl -sS -o /tmp/direct-invoice-patch.json -w '%{http_code}' \
+  -X PATCH "$API_URL/rest/v1/invoices?id=eq.11111111-1111-4111-8111-111111111111" \
+  "${AUTH_HEADERS[@]}" -H "Prefer: return=representation" -d '{"status":"posted"}')
+if [[ "$DIRECT_STATUS" -lt 400 ]]; then
+  echo "Direct invoice status PATCH unexpectedly succeeded: $DIRECT_STATUS"
+  cat /tmp/direct-invoice-patch.json
+  exit 1
+fi
+
+# Public RPC must post through the protected core.
+curl -fsS "$API_URL/rest/v1/rpc/post_invoice" "${AUTH_HEADERS[@]}" \
+  -d '{"p_invoice_id":"11111111-1111-4111-8111-111111111111}" >/tmp/post-invoice.json
+
+# Payment and reversal must remain functional through their public RPC wrappers.
+curl -fsS "$API_URL/rest/v1/rpc/post_invoice" "${AUTH_HEADERS[@]}" \
+  -d '{"p_invoice_id":"22222222-2222-4222-8222-222222222222}" >/dev/null
+PAYMENT_ID=$(curl -fsS "$API_URL/rest/v1/rpc/record_invoice_payment" "${AUTH_HEADERS[@]}" \
+  -d '{"p_invoice_id":"22222222-2222-4222-8222-222222222222","p_kind":"receipt","p_method":"cash","p_amount_toman":200,"p_is_cleared":true}' | tr -d '"')
+curl -fsS "$API_URL/rest/v1/rpc/reverse_invoice_payment" "${AUTH_HEADERS[@]}" \
+  -d "$(jq -n --arg id "$PAYMENT_ID" '{p_payment_id:$id,p_reason:"local PostgREST API test"}')" >/dev/null
+
+# Cancellation must also remain functional through its public RPC wrapper.
+curl -fsS "$API_URL/rest/v1/rpc/post_invoice" "${AUTH_HEADERS[@]}" \
+  -d '{"p_invoice_id":"33333333-3333-4333-8333-333333333333}" >/dev/null
+curl -fsS "$API_URL/rest/v1/rpc/cancel_unpaid_posted_invoice" "${AUTH_HEADERS[@]}" \
+  -d '{"p_invoice_id":"33333333-3333-4333-8333-333333333333","p_reason":"local PostgREST API test"}' >/dev/null
+
+echo "Authenticated PostgREST invoice mutation tests passed."
