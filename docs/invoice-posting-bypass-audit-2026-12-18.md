@@ -56,3 +56,14 @@ This narrows the primary bypasses to invoice posting and invoice status mutation
 ## Current decision
 
 Do not wire `captureAndSaveStockPostIntent` into `postInvoiceDraft` yet. The local client groundwork remains disabled, and the server enforcement gaps above must be closed in the same reviewed protocol change. No staging schema, function, grant, or data has been changed by this audit.
+
+
+## Client call-site audit
+
+The work-branch source confirms the app uses one shared posting service:
+
+- `apps/desktop/app.js` calls `core().postInvoiceDraft(...)` at four user-flow locations (lines 799, 1000, 1115, and 1501 in the audited revision).
+- `apps/mobile/index.html` calls `core.postInvoiceDraft(...)` at three user-flow locations (lines 1906, 3218, and 3507 in the audited revision).
+- `apps/shared/invoice-service.js` contains the shared implementation. When online and the caller has a manager role, it invokes `supabase.rpc('post_invoice', { p_invoice_id })` after sync. Offline it marks the local invoice as locally posted and queues it; it does not yet create/use the stock-post intent.
+
+This means the mobile and Windows UI call paths can be migrated centrally in the shared service, but the server RPC and direct status-update bypasses still have to be closed independently. The current service also retains a legacy remote-draft path, so regression tests must cover both local-entity and remote-only callers.
