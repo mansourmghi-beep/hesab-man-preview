@@ -7,8 +7,8 @@ do $migration$
 declare
   v_definition text;
   v_patched text;
-  v_old text := '(''products'',''suppliers'',''staff'',''stock_commands'')';
-  v_new text := '(''products'',''suppliers'',''staff'')';
+  v_old text := '(''products'',''suppliers'',''staff'',''stock_commands'',''store_expenses'')';
+  v_new text := '(''products'',''suppliers'',''staff'',''store_expenses'')';
 begin
   v_definition := pg_get_functiondef(
     'private.process_sync_inbox_core(uuid)'::regprocedure
