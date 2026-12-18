@@ -22,7 +22,7 @@ alter table public.sync_inbox
       and stock_basis ?& array['version','products']
       and stock_basis->>'version' = '1'
       and jsonb_typeof(stock_basis->'products') = 'array'
-      and jsonb_array_length(stock_basis->'products') > 0)
+      and case when jsonb_typeof(stock_basis->'products') = 'array' then jsonb_array_length(stock_basis->'products') > 0 else false end)
     or
     (entity_table <> 'stock_commands'
       and device_sequence is null and stock_basis is null)
@@ -125,7 +125,7 @@ begin
          or not (v_basis ?& array['version','products'])
          or v_basis->>'version' <> '1'
          or jsonb_typeof(v_basis->'products') <> 'array'
-         or jsonb_array_length(v_basis->'products') <> 1
+         or case when jsonb_typeof(v_basis->'products') = 'array' then jsonb_array_length(v_basis->'products') <> 1 else true end
          or coalesce(v_change->'payload'->>'product_id','') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
     else
       if v_change ? 'device_sequence' or v_change ? 'stock_basis' then
@@ -208,7 +208,7 @@ $function$;
          or coalesce(v_change->'payload'->>'action','') not in ('opening','adjustment_in','adjustment_out')
          or exists (
            select 1
-           from jsonb_array_elements(v_basis->'products') as p(value)
+           from jsonb_array_elements(case when jsonb_typeof(v_basis->'products') = 'array' then v_basis->'products' else '[]'::jsonb end) as p(value)
            where jsonb_typeof(p.value) <> 'object'
               or p.value - array['product_id','base_stock_revision','predecessor_invoice_ids','predecessor_stock_command_ids']::text[] <> '{}'::jsonb
               or not (p.value ?& array['product_id','base_stock_revision','predecessor_invoice_ids','predecessor_stock_command_ids'])
@@ -377,7 +377,7 @@ $function$;
               or jsonb_typeof(p.value->'predecessor_invoice_ids') <> 'array'
               or jsonb_typeof(p.value->'predecessor_stock_command_ids') <> 'array'
               or exists (
-                select 1 from jsonb_array_elements(p.value->'predecessor_invoice_ids') as predecessor(value)
+                select 1 from jsonb_array_elements(case when jsonb_typeof(p.value->'predecessor_invoice_ids') = 'array' then p.value->'predecessor_invoice_ids' else '[]'::jsonb end) as predecessor(value)
                 where jsonb_typeof(predecessor.value) <> 'string'
                    or coalesce(predecessor.value #>> '{}','') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
     else
@@ -460,7 +460,7 @@ $function$;
 
               )
               or exists (
-                select 1 from jsonb_array_elements(p.value->'predecessor_stock_command_ids') as predecessor(value)
+                select 1 from jsonb_array_elements(case when jsonb_typeof(p.value->'predecessor_stock_command_ids') = 'array' then p.value->'predecessor_stock_command_ids' else '[]'::jsonb end) as predecessor(value)
                 where jsonb_typeof(predecessor.value) <> 'string'
                    or coalesce(predecessor.value #>> '{}','') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
     else
