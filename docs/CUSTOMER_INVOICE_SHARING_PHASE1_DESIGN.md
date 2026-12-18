@@ -6,7 +6,7 @@ Branch: `hesab-man-21-invoice-sharing-design`
 
 ## Scope
 
-Phase 1 adds a shareable, read-only web view for an already-posted **sales invoice**. The app creates one revocable, customer-specific link for that invoice. The owner can copy/share the link (initially using the phone's native share/SMS flow). This phase does not send SMS automatically and does not include online payment, pre-invoices, customer accounts/credit, or changes to accounting, stock, invoice numbering, or payment posting.
+Phase 1 adds a shareable, read-only web view for an already-posted **sales invoice**. The app creates one revocable, hard-to-guess link for that invoice. The owner can copy/share the link (initially using the phone's native share/SMS flow). The customer opens a simple, read-only invoice page directly in a browser: no account, sign-up, password, or one-time code. The link is not bound to a phone number; anyone who has the link can view that one invoice. This phase does not send SMS automatically and does not include online payment, pre-invoices, customer accounts/credit, or changes to accounting, stock, invoice numbering, or payment posting.
 
 The feature is deliberately separate from the accounting core. It must not be required for creating, posting, printing, syncing, or backing up invoices.
 
@@ -28,7 +28,7 @@ No paid domain, paid hosting, new production Supabase project, or production dep
 - Use constant-time hash comparison where applicable, rate-limit token resolution, avoid logging raw tokens, and return a generic not-found response for invalid/revoked/expired tokens.
 - Allow the owner to revoke a link. Expiry is optional and should be configurable; do not silently expire links without a product decision.
 - A link is a bearer credential: anyone who receives or forwards it can view that invoice until it expires or is revoked. The UI must explain this when generating the link.
-- Do not claim that a link is restricted to a particular phone number. Phone-number binding would require an additional verification flow and is out of Phase 1.
+- No OTP, SMS verification, customer login, or phone-number binding in Phase 1 by deliberate product decision: keep access friction low. Clearly tell the owner when creating the link that anyone who receives/forwards it can view the invoice. The random token limits guessing; it does not prevent forwarding.
 
 ## Eligibility and consistency
 
@@ -47,7 +47,7 @@ Add a small **Share invoice link** action to the sales-invoice detail/actions ar
 4. On mobile, allow the operating system share sheet to send it by SMS or a supported messenger. SMS charges are the user's carrier charges; this feature itself does not send SMS.
 5. Show link status and offer Revoke.
 
-The Windows UI should provide Copy link; the user may then send it through an available messaging app or service. Do not promise automatic SMS from Windows.
+The Windows UI should provide Copy link; the user may then send it through an available messaging app or service. Do not promise automatic SMS from Windows. The public page should present the invoice as a clean, mobile-friendly table with item description, quantity, unit price, discount, line total, and invoice total.
 
 ## Future phases (not in Phase 1)
 
@@ -68,7 +68,7 @@ Payment confirmation must be verified server-to-server with the provider. A brow
 - Repeated create/copy operations do not create unintended duplicate active links.
 - Only posted sales invoices can be shared; draft, purchase, return, and cancelled invoices are rejected.
 - Offline invoice cannot be shared until server sync is confirmed.
-- Public viewer works without a customer account and is read-only.
+- Public viewer works without a customer account, password, or OTP and is read-only; the link grants access to anyone who holds it.
 - Automated tests cover endpoint authorization, token hashing, rate limiting, and the customer-facing field allowlist.
 
 ## Rollout boundary
