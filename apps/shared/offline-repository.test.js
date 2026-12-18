@@ -720,3 +720,29 @@ test('clears provisional invoice posting when server sync rejects or conflicts t
     assert.equal(saved.pendingSync, true);
   }
 });
+
+
+test('clears provisional invoice posting when a pulled server revision conflicts with the local draft', async () => {
+  const db = createFakeDatabase();
+  const invoiceId = 'e2b3c4d5-1111-4222-8333-123456789abc';
+  const key = [mutationContext.storeId,'invoices',invoiceId].join('|');
+  db.stores.get('local_entities').set(key, {
+    key, storeId: mutationContext.storeId, entityTable: 'invoices',
+    entityId: invoiceId, serverRevision: 0, entityRevision: 1,
+    deleted: false, pendingSync: true, syncState: 'pending',
+    payload: { id: invoiceId, store_id: mutationContext.storeId, status: 'draft' },
+    localMetadata: { locallyPosted: true, localPostedAt: '2026-12-18T10:00:00.000Z', keepThis: 'yes' }
+  });
+  const result = await applyRemoteChanges([{
+    revision: 3, entity_table: 'invoices', entity_id: invoiceId,
+    operation: 'update',
+    payload: { id: invoiceId, store_id: mutationContext.storeId, status: 'posted' }
+  }], mutationContext, { db });
+  assert.equal(result.conflicts, 1);
+  const saved = db.stores.get('local_entities').get(key);
+  assert.equal(saved.localMetadata.locallyPosted, undefined);
+  assert.equal(saved.localMetadata.localPostedAt, undefined);
+  assert.equal(saved.localMetadata.keepThis, 'yes');
+  assert.equal(saved.syncState, 'conflict');
+  assert.equal(db.stores.get('local_conflicts').size, 1);
+});
