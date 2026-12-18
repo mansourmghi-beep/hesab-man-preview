@@ -1,5 +1,7 @@
 \set ON_ERROR_STOP on
 
+begin;
+
 -- Disposable local database only: verify the authenticated sync boundary
 -- preserves and validates the durable stock ordering envelope.
 
@@ -186,3 +188,5 @@ $test$;
 
 reset role;
 select 'stock sync envelope tests passed' as result;
+
+rollback;
