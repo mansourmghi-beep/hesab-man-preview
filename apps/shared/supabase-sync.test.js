@@ -332,7 +332,23 @@ test('keeps unsupported durable command contracts queued without blocking suppor
       stock_basis: { version: 1, products: [] }
     }
   };
-  const queue = queueMock([stockPostIntent, command]);
+  const legacyStockCommand = {
+    ...command,
+    commandId: 'fa3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+    entityType: 'stock_commands',
+    entityId: 'fa3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+    stockSequence: 2,
+    stockBasis: { version: 1, product_id: 'd2b3c4d5-1111-4222-8333-123456789abc', base_stock_revision: 0 },
+    payload: {
+      id: 'fa3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+      store_id: context.storeId,
+      action: 'adjustment_in',
+      product_id: 'd2b3c4d5-1111-4222-8333-123456789abc',
+      quantity: 1,
+      unit_cost_toman: 10
+    }
+  };
+  const queue = queueMock([stockPostIntent, legacyStockCommand, command]);
   const supabase = fakeSupabase({
     inboxRows: [{ id: 'inbox-1', idempotency_key: command.commandId, status: 'applied', result: { status: 'applied' } }]
   });
@@ -342,10 +358,12 @@ test('keeps unsupported durable command contracts queued without blocking suppor
   const receive = supabase.calls.find(([name]) => name === 'receive_sync_batch');
   assert.equal(result.pushedCommands, 1);
   assert.equal(result.deferredUnsupportedCommands, 1);
-  assert.equal(result.skippedLocalCommands, 1);
+  assert.equal(result.deferredStockBasisCommands, 1);
+  assert.equal(result.skippedLocalCommands, 2);
   assert.equal(receive[1].p_changes.length, 1);
   assert.equal(receive[1].p_changes[0].entity_table, 'products');
   assert.equal(queue.calls.some(([name, id]) => name === 'sending' && id === stockPostIntent.commandId), false);
+  assert.equal(queue.calls.some(([name, id]) => name === 'sending' && id === legacyStockCommand.commandId), false);
 });
 
 test('defers invoice payment commands while their invoice is still a draft', async () => {
