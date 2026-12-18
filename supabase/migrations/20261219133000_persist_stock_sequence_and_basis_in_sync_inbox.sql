@@ -155,7 +155,7 @@ begin
 
     v_current := null;
     v_server := null;
-    if v_table = 'stock_commands' then
+    if v_table in ('stock_commands','payment_commands','independent_payment_commands','staff_transaction_commands','staff_personal_expense_commands') then
       v_status := 'queued';
     elsif v_op in ('update','delete') then
       execute format(
