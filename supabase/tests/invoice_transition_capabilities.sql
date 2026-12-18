@@ -218,4 +218,26 @@ begin
 end;
 $assert$;
 
+-- Cancellation must acquire the same stable product-row locks as all other
+-- stock mutation paths before it reads the ledger to validate a reversal.
+do $lock_assert$
+declare
+  v_def text;
+  v_lock_pos integer;
+  v_check_pos integer;
+begin
+  v_def:=lower(pg_get_functiondef(
+    'private.cancel_unpaid_posted_invoice_core(uuid,text)'::regprocedure
+  ));
+  v_lock_pos:=position('perform 1' in v_def);
+  v_check_pos:=position('select coalesce(sum(quantity_delta),0)' in v_def);
+  if v_lock_pos=0 or v_check_pos=0 or v_lock_pos>=v_check_pos then
+    raise exception 'invoice_cancellation_must_lock_products_before_stock_validation';
+  end if;
+  if position('for update' in substring(v_def from v_lock_pos for v_check_pos-v_lock_pos))=0 then
+    raise exception 'invoice_cancellation_product_lock_missing';
+  end if;
+end;
+$lock_assert$;
+
 select 'invoice transition capability tests passed' as result;
