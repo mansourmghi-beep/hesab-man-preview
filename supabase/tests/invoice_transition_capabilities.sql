@@ -135,6 +135,40 @@ begin
 end;
 $test$;
 
+-- Authenticated users must not invoke mutation cores directly; public RPC
+-- wrappers below are the supported entry points.
+do $test$
+begin
+  begin
+    perform private.post_invoice_core('11111111-1111-4111-8111-111111111111');
+    raise exception 'direct_post_core_was_not_rejected';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform private.record_invoice_payment_core(
+      '22222222-2222-4222-8222-222222222222',
+      'receipt','cash',1,now(),true,null,null
+    );
+    raise exception 'direct_payment_core_was_not_rejected';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform private.cancel_unpaid_posted_invoice_core(
+      '11111111-1111-4111-8111-111111111111','forbidden direct call'
+    );
+    raise exception 'direct_cancel_core_was_not_rejected';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform private.reverse_invoice_payment_core(
+      '55555555-5555-4555-8555-555555555555','forbidden direct call'
+    );
+    raise exception 'direct_payment_reversal_core_was_not_rejected';
+  exception when insufficient_privilege then null;
+  end;
+end;
+$test$;
+
 -- Authenticated users must not call the internal settlement mutator directly.
 -- Trusted SECURITY DEFINER payment/check workflows above still call it as owner.
 do $test$
