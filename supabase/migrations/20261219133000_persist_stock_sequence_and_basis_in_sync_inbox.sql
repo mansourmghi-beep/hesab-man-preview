@@ -17,7 +17,7 @@ alter table public.sync_inbox
       and jsonb_typeof(stock_basis) = 'object'
       and stock_basis - array['version','products']::text[] = '{}'::jsonb
       and stock_basis ?& array['version','products']
-      and stock_basis->>'version' = '1'
+      and stock_basis->>'version' is not distinct from '1'
       and jsonb_typeof(stock_basis->'products') = 'array'
       and case when jsonb_typeof(stock_basis->'products') = 'array' then jsonb_array_length(stock_basis->'products') > 0 else false end)
     or
@@ -50,7 +50,7 @@ begin
   if jsonb_typeof(p_basis) is distinct from 'object' then return false; end if;
   if p_basis - array['version','products']::text[] <> '{}'::jsonb then return false; end if;
   if not (p_basis ?& array['version','products']) then return false; end if;
-  if p_basis->>'version' <> '1' then return false; end if;
+  if p_basis->>'version' is distinct from '1' then return false; end if;
   if jsonb_typeof(p_basis->'products') is distinct from 'array' then return false; end if;
   if jsonb_array_length(p_basis->'products') <> 1 then return false; end if;
   if coalesce(p_product_id,'') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then return false; end if;
