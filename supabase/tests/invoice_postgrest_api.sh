@@ -31,6 +31,18 @@ TOKEN_JSON=$(cat /tmp/invoice-api-token.json)
 ACCESS_TOKEN=$(printf '%s' "$TOKEN_JSON" | jq -er '.access_token')
 AUTH_HEADERS=(-H "apikey: $ANON_KEY" -H "Authorization: Bearer $ACCESS_TOKEN" -H "Content-Type: application/json")
 
+rpc_post() {
+  local name="$1" payload="$2" output="/tmp/invoice-api-rpc.json" status
+  status=$(curl -sS -o "$output" -w '%{http_code}' "$API_URL/rest/v1/rpc/$name" \
+    "${AUTH_HEADERS[@]}" -d "$payload")
+  if [[ "$status" -lt 200 || "$status" -ge 300 ]]; then
+    echo "Authenticated RPC $name failed with HTTP $status:"
+    cat "$output"
+    exit 1
+  fi
+  cat "$output"
+}
+
 # Direct table mutation must be denied even to the store owner.
 DIRECT_STATUS=$(curl -sS -o /tmp/direct-invoice-patch.json -w '%{http_code}' \
   -X PATCH "$API_URL/rest/v1/invoices?id=eq.11111111-1111-4111-8111-111111111111" \
@@ -42,21 +54,15 @@ if [[ "$DIRECT_STATUS" -lt 400 ]]; then
 fi
 
 # Public RPC must post through the protected core.
-curl -fsS "$API_URL/rest/v1/rpc/post_invoice" "${AUTH_HEADERS[@]}" \
-  -d '{"p_invoice_id":"11111111-1111-4111-8111-111111111111"}' >/tmp/post-invoice.json
+rpc_post post_invoice '{"p_invoice_id":"11111111-1111-4111-8111-111111111111"}' >/tmp/post-invoice.json
 
 # Payment and reversal must remain functional through their public RPC wrappers.
-curl -fsS "$API_URL/rest/v1/rpc/post_invoice" "${AUTH_HEADERS[@]}" \
-  -d '{"p_invoice_id":"22222222-2222-4222-8222-222222222222"}' >/dev/null
-PAYMENT_ID=$(curl -fsS "$API_URL/rest/v1/rpc/record_invoice_payment" "${AUTH_HEADERS[@]}" \
-  -d '{"p_invoice_id":"22222222-2222-4222-8222-222222222222","p_kind":"receipt","p_method":"cash","p_amount_toman":200,"p_is_cleared":true}' | tr -d '"')
-curl -fsS "$API_URL/rest/v1/rpc/reverse_invoice_payment" "${AUTH_HEADERS[@]}" \
-  -d "$(jq -n --arg id "$PAYMENT_ID" '{p_payment_id:$id,p_reason:"local PostgREST API test"}')" >/dev/null
+rpc_post post_invoice '{"p_invoice_id":"22222222-2222-4222-8222-222222222222"}' >/dev/null
+PAYMENT_ID=$(rpc_post record_invoice_payment '{"p_invoice_id":"22222222-2222-4222-8222-222222222222","p_kind":"receipt","p_method":"cash","p_amount_toman":200,"p_is_cleared":true}' | tr -d '"')
+rpc_post reverse_invoice_payment "$(jq -n --arg id "$PAYMENT_ID" '{p_payment_id:$id,p_reason:"local PostgREST API test"}')" >/dev/null
 
 # Cancellation must also remain functional through its public RPC wrapper.
-curl -fsS "$API_URL/rest/v1/rpc/post_invoice" "${AUTH_HEADERS[@]}" \
-  -d '{"p_invoice_id":"33333333-3333-4333-8333-333333333333"}' >/dev/null
-curl -fsS "$API_URL/rest/v1/rpc/cancel_unpaid_posted_invoice" "${AUTH_HEADERS[@]}" \
-  -d '{"p_invoice_id":"33333333-3333-4333-8333-333333333333","p_reason":"local PostgREST API test"}' >/dev/null
+rpc_post post_invoice '{"p_invoice_id":"33333333-3333-4333-8333-333333333333"}' >/dev/null
+rpc_post cancel_unpaid_posted_invoice '{"p_invoice_id":"33333333-3333-4333-8333-333333333333","p_reason":"local PostgREST API test"}' >/dev/null
 
 echo "Authenticated PostgREST invoice mutation tests passed."
