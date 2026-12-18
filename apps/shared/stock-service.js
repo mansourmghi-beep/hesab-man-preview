@@ -204,12 +204,15 @@ export async function getProductInventory(context, productId, { db } = {}) {
     .filter(record => record.payload.product_id === id && !records.some(movement =>
       String(movement.payload?.idempotency_key || '').toLowerCase() === String(record.entityId).toLowerCase()
     ))
-    .map(record => ({
-      at: record.localUpdatedAt || '',
-      sequence: record.localMetadata?.stockSequence ?? null,
-      baseStockRevision: record.localMetadata?.stockBasis?.base_stock_revision,
-      movement: mapPendingStockCommand(record)
-    }))
+    .map(record => {
+      const basisProduct = record.localMetadata?.stockBasis?.products?.find(entry => entry.product_id === id);
+      return {
+        at: record.localUpdatedAt || '',
+        sequence: record.localMetadata?.stockSequence ?? null,
+        baseStockRevision: basisProduct?.base_stock_revision ?? record.localMetadata?.stockBasis?.base_stock_revision,
+        movement: mapPendingStockCommand(record)
+      };
+    })
     .filter(item => item.movement);
 
   // Locally posted invoices affect stock immediately, before the server
