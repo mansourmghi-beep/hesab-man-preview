@@ -525,16 +525,39 @@ test('saves a product and its opening stock command atomically', async () => {
       notes: 'موجودی افتتاحیه'
     }
   };
-  const results = await saveLocalEntityBatch([productMutation, stockMutation], { db });
-  assert.equal(results.length, 2);
+  const secondStockCommandId = '7a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10';
+  const adjustmentMutation = {
+    context: mutationContext,
+    entityTable: 'stock_commands',
+    entityId: secondStockCommandId,
+    commandId: secondStockCommandId,
+    operation: 'insert',
+    baseRevision: 0,
+    payload: {
+      id: secondStockCommandId,
+      store_id: mutationContext.storeId,
+      action: 'adjustment_in',
+      product_id: localEntityId,
+      quantity: 1,
+      unit_cost_toman: 250,
+      notes: 'اصلاح موجودی'
+    }
+  };
+  const results = await saveLocalEntityBatch([productMutation, stockMutation, adjustmentMutation], { db });
+  assert.equal(results.length, 3);
   assert.equal(results.every(result => result.duplicate === false), true);
-  assert.equal(db.stores.get('local_entities').size, 2);
-  assert.equal(db.stores.get('sync_commands').size, 2);
+  assert.equal(db.stores.get('local_entities').size, 3);
+  assert.equal(db.stores.get('sync_commands').size, 3);
   const queuedOpening = db.stores.get('sync_commands').get(stockCommandId);
+  const queuedAdjustment = db.stores.get('sync_commands').get(secondStockCommandId);
   assert.equal(queuedOpening.stockSequence, 1);
+  assert.deepEqual(queuedOpening.stockBasis.products[0].predecessor_stock_command_ids, []);
+  assert.equal(queuedAdjustment.stockSequence, 2);
+  assert.deepEqual(queuedAdjustment.stockBasis.products[0].predecessor_stock_command_ids, [stockCommandId]);
+  assert.deepEqual(results[2].stockBasis, queuedAdjustment.stockBasis);
   assert.equal(db.stores.get('device_settings').get(
     'stock-sequence:' + mutationContext.storeId + ':' + mutationContext.deviceId
-  ).value, 1);
+  ).value, 2);
   const product = await getLocalEntity({
     storeId: mutationContext.storeId, entityTable: 'products', entityId: localEntityId
   }, { db });
