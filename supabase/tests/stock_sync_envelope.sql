@@ -144,7 +144,7 @@ begin
         )
       ))
     );
-  exception when sqlstate 'P0001' then
+  exception when sqlstate '22023' then
     v_rejected := true;
   end;
   if not v_rejected then
