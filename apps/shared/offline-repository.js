@@ -704,7 +704,7 @@ async function saveSequencedStockCommand(input, { db } = {}) {
                   stockBasis: { version: 1, product_id: productId, base_stock_revision: baseStockRevision }
                 }
               });
-              const queuedCommand = { ...plan.command, stockSequence: sequence, status: 'pending', attempts: 0 };
+              const queuedCommand = { ...plan.command, stockSequence: sequence, stockBasis: { version: 1, product_id: productId, base_stock_revision: baseStockRevision }, status: 'pending', attempts: 0 };
               const sequencedEntity = {
                 ...plan.entity,
                 localMetadata: {
