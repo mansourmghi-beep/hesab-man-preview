@@ -173,7 +173,7 @@ test('two tabs atomically allocate distinct stock sequences and preserve invoice
   const stockCommands = finalState.commands.filter(row => row.entityType === 'stock_commands');
   assert.equal(stockCommands.length, 1);
   assert.equal(stockCommands[0].stockSequence, 3);
-  assert.equal(finalState.settings.find(row => row.key === 'stock-sequence:' + storeId + ':' + deviceId).value, 3);
+  assert.equal(finalState.settings.find(row => row.key === 'stock-sequence:' + storeId + ':' + deviceId).value, 4);
   const localInvoices = finalState.entities.filter(row => row.entityTable === 'invoices');
   assert.ok(localInvoices.every(row =>
     row.localMetadata?.locallyPosted && row.localMetadata?.stockPostCommandId &&
