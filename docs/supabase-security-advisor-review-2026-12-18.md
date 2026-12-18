@@ -79,16 +79,15 @@ The eventual guarded invoice migration must be a coordinated, reviewed migration
 The Supabase CLI was not available in the prior working container check. Per Supabase's current guidance, migration files must be created with `supabase migration new <name>`; do not invent a timestamped migration filename. Therefore this checkpoint intentionally adds documentation only. Do not apply DDL through MCP until the migration workflow and rollback strategy are ready and the exact SQL has been reviewed.
 
 
-## Critical migration-source completeness finding
+## Migration-source recovery checkpoint
 
-A direct comparison of the staging migration registry with the work-branch tree found:
+The initial comparison found 69 applied migration records in staging but only 11 migration SQL files in the work-branch repository. The complete SQL statements were then recovered from the authoritative `supabase_migrations.schema_migrations.statements` records (all 69 rows contained SQL).
 
-- Staging database migration registry: **69 applied migration records**.
-- Repository `supabase/migrations/` directory on this branch: **11 SQL migration files**.
-- The 11 tracked files cover only selected late changes (staff sync, check/payment idempotency, print bridge, etc.). They do not include the full baseline and the majority of migrations represented in the staging registry.
+Recovery commit: `89c4925aad6bc06cbc42f40a277690806ad648bc`.
 
-**Impact:** this repository branch cannot currently recreate the staging schema from an empty Supabase project using its checked-in migration directory. A new migration added on top of this incomplete history would not be a reproducible clean-install path. It also makes review/rollback harder because much of the active database contract exists only in the live staging database and migration registry, not as version-controlled SQL source in this repo.
+- All **69** applied migrations are now present under `supabase/migrations/` with canonical `<version>_<name>.sql` filenames.
+- The previous **11** non-canonical files were preserved under `supabase/migrations-legacy/`; none were silently discarded.
+- A read-only follow-up confirmed 69 active migration files in the branch and 69 registered migration rows in staging.
+- No migration was re-applied, no schema/data/grants were changed, and no database was reset.
 
-**Required action before guarded invoice migration:** recover/export the complete canonical migration SQL history from the trusted source, compare it against the current staging schema, and place the ordered baseline into version control without re-applying it to the existing staging project. Then verify a clean disposable database can replay the full history. Do not fabricate missing migrations from current schema alone, and do not reset or alter the existing staging database to solve this gap.
-
-The Supabase CLI was not available in the prior working container check, so the exact supported recovery/export workflow still needs to be established. This is now a separate release blocker alongside the posting bypass closure.
+**Remaining verification:** compare every recovered SQL file against the corresponding registry statement array, then replay the full sequence on a disposable empty database using the supported Supabase CLI workflow. The CLI was unavailable in the prior working container check, so clean-room replay is not yet verified. Do not apply a new guarded-invoice migration until this replay and the posting-bypass design review are complete.
