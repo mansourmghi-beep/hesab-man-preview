@@ -131,7 +131,7 @@ export function captureStockBasisFromSnapshot({
         if (type === 'stock_commands') {
           return String(row.idempotency_key || '').toLowerCase() === String(command.commandId).toLowerCase();
         }
-        return String(row.source_id || row.invoice_id || '').toLowerCase() === String(command.payload?.invoice_id || '').toLowerCase();
+        return (row.source_type === 'invoice' && String(row.source_id || '').toLowerCase() === String(command.payload?.invoice_id || '').toLowerCase()) || String(row.invoice_id || '').toLowerCase() === String(command.payload?.invoice_id || '').toLowerCase();
       })
     );
 
