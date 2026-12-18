@@ -67,3 +67,19 @@ The work-branch source confirms the app uses one shared posting service:
 - `apps/shared/invoice-service.js` contains the shared implementation. When online and the caller has a manager role, it invokes `supabase.rpc('post_invoice', { p_invoice_id })` after sync. Offline it marks the local invoice as locally posted and queues it; it does not yet create/use the stock-post intent.
 
 This means the mobile and Windows UI call paths can be migrated centrally in the shared service, but the server RPC and direct status-update bypasses still have to be closed independently. The current service also retains a legacy remote-draft path, so regression tests must cover both local-entity and remote-only callers.
+
+
+## Additional critical finding: caller-forgeable cancellation and settlement flags
+
+The trigger definition was inspected directly. It trusts the custom settings `app.allow_invoice_cancel='on'` and `app.allow_invoice_settlement='on'` when allowing status-only updates to posted invoices. These are ordinary custom PostgreSQL GUCs; an authenticated SQL/PostgREST client can set custom `app.*` settings in its own session. Because authenticated managers have UPDATE privilege and the RLS update policy allows owner/admin/manager, these settings are not secure authorization tokens.
+
+Consequences to prevent:
+
+- A manager may be able to set `app.allow_invoice_cancel=on` and directly change a posted invoice to `cancelled` without executing the cancellation core's checks, payment-reversal checks, or stock-reversal ledger writes.
+- A manager may be able to set `app.allow_invoice_settlement=on` and directly change a posted invoice to `settled` or `partially_paid` without payment allocation/check evidence. This can falsify receivable/payable balances.
+
+The trusted `cancel_unpaid_posted_invoice_core` and `recalculate_invoice_settlement` functions perform business checks/calculation when invoked, but that does not make the GUC itself safe against direct table updates. The audit also confirmed that `cancel_unpaid_posted_invoice_core`, `recalculate_invoice_settlement`, `record_invoice_payment_core`, and the legacy `post_invoice_core` currently have EXECUTE granted to `authenticated`; their individual behavior and intended public wrappers must be reviewed before privilege changes.
+
+**Required correction:** Replace all trigger authorization based solely on caller-settable `app.*` flags with protected transaction-scoped capability records (or an equally unforgeable mechanism). Use distinct purposes such as `invoice_post`, `invoice_cancel`, and `invoice_settlement`. Only the relevant trusted SECURITY DEFINER core may mint the capability after performing its complete business validation; the trigger verifies transaction ID + invoice ID + purpose. The capability table must be inaccessible to authenticated users, and no general-purpose capability-minting RPC may exist. Preserve legitimate cancellation, payment settlement, and reversal workflows with regression tests.
+
+This finding elevates the migration gate: do not ship only a draft-to-posted guard. Harden every privileged invoice status transition currently authorized by these GUCs in the same reviewed migration set.
