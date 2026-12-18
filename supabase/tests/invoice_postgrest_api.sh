@@ -15,7 +15,11 @@ USER_JSON=$(curl -fsS "$API_URL/auth/v1/admin/users" \
   -H "Authorization: Bearer $SERVICE_ROLE_KEY" \
   -H "Content-Type: application/json" \
   -d "$ADMIN_JSON")
-USER_ID=$(printf '%s' "$USER_JSON" | jq -er '.id')
+if ! USER_ID=$(printf '%s' "$USER_JSON" | jq -er '.id'); then
+  echo "Local GoTrue admin user creation returned no user id:"
+  printf '%s\n' "$USER_JSON"
+  exit 1
+fi
 
 psql "$DB_URL" -v ON_ERROR_STOP=1 -v user_id="$USER_ID" -f supabase/tests/invoice_postgrest_fixtures.sql
 
@@ -28,7 +32,11 @@ if [[ "$TOKEN_STATUS" != "200" ]]; then
   exit 1
 fi
 TOKEN_JSON=$(cat /tmp/invoice-api-token.json)
-ACCESS_TOKEN=$(printf '%s' "$TOKEN_JSON" | jq -er '.access_token')
+if ! ACCESS_TOKEN=$(printf '%s' "$TOKEN_JSON" | jq -er '.access_token'); then
+  echo "Local GoTrue returned HTTP 200 but no usable access_token:"
+  cat /tmp/invoice-api-token.json
+  exit 1
+fi
 AUTH_HEADERS=(-H "apikey: $ANON_KEY" -H "Authorization: Bearer $ACCESS_TOKEN" -H "Content-Type: application/json")
 
 rpc_post() {
