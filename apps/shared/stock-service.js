@@ -164,6 +164,32 @@ export function orderProvisionalStockOperations(entries) {
   return [...entries].sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
 }
 
+/**
+ * A provisional operation is safe to project only against the server stock
+ * checkpoint it actually observed when it was created. Newer, unexplained
+ * server movements may belong to another device and make valuation ambiguous.
+ */
+export function orderStockProjectionAgainstServer(serverRecords, provisionalEntries) {
+  if (!Array.isArray(serverRecords) || !Array.isArray(provisionalEntries)) {
+    throw new TypeError('stock_projection_snapshot_required');
+  }
+  for (const entry of provisionalEntries) {
+    const base = entry.baseStockRevision;
+    if (!Number.isSafeInteger(base) || base < 0) {
+      throw new Error('stock_projection_checkpoint_missing');
+    }
+    const newer = serverRecords.some(record => {
+      const revision = Number(record.serverRevision || 0);
+      if (!Number.isSafeInteger(revision) || revision < 0) {
+        throw new Error('stock_projection_server_revision_invalid');
+      }
+      return revision > base;
+    });
+    if (newer) throw new Error('stock_projection_needs_reconciliation');
+  }
+  return orderProvisionalStockOperations(provisionalEntries);
+}
+
 export async function getProductInventory(context, productId, { db } = {}) {
   const storeId = String(context?.storeId || '').trim();
   const id = String(productId || '').trim();
@@ -175,10 +201,13 @@ export async function getProductInventory(context, productId, { db } = {}) {
     .map(movementForInventory);
   const pendingCommands = await listLocalEntities({ storeId, entityTable: 'stock_commands' }, { db });
   const provisional = pendingCommands
-    .filter(record => record.payload.product_id === id)
+    .filter(record => record.payload.product_id === id && !records.some(movement =>
+      String(movement.payload?.idempotency_key || '').toLowerCase() === String(record.entityId).toLowerCase()
+    ))
     .map(record => ({
       at: record.localUpdatedAt || '',
       sequence: record.localMetadata?.stockSequence ?? null,
+      baseStockRevision: record.localMetadata?.stockBasis?.base_stock_revision,
       movement: mapPendingStockCommand(record)
     }))
     .filter(item => item.movement);
@@ -218,14 +247,18 @@ export async function getProductInventory(context, productId, { db } = {}) {
       if (!Number.isSafeInteger(costAmount) || costAmount < 0) {
         throw new Error('local_invoice_stock_cost_snapshot_missing');
       }
+      const basisProduct = invoice.localMetadata?.stockBasis?.products?.find(entry => entry.product_id === id);
       provisional.push({
         at: invoice.localMetadata.localPostedAt || invoice.localUpdatedAt || '',
         sequence: invoice.localMetadata.stockSequence ?? null,
+        baseStockRevision: basisProduct?.base_stock_revision,
         movement: { type, quantity: parseStockQuantity(item.quantity), costAmount }
       });
     }
   }
-  const orderedProvisional = orderProvisionalStockOperations(provisional);
+  const orderedProvisional = orderStockProjectionAgainstServer(records.filter(record =>
+    record.payload.product_id === id
+  ), provisional);
   return calculateInventoryState({ movements: [...movements, ...orderedProvisional.map(item => item.movement)] });
 }
 
