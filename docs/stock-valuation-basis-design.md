@@ -227,3 +227,28 @@ This helper is pure and is not yet called by `postInvoiceDraft`. It does not ope
 Retries discover the command ID from invoice-local metadata and return the original command without consuming a second sequence. A pending predecessor with no durable sequence fails closed and aborts the transaction, leaving the invoice marker, outbox, and counter unchanged. Focused repository tests cover atomic success, retry, and fail-closed rollback.
 
 **Enablement boundary:** this API is deliberately not yet wired into `postInvoiceDraft`. The current online posting path still invokes the legacy `post_invoice` RPC directly, which has no stock-basis validation. Wiring this local capture into that path before the guarded server protocol exists would create a false safety guarantee. The intent entity remains excluded from Supabase sync; no schema migration, staging write, or production change has been made.
+
+
+## Server posting and inbox audit — 2026-12-18
+
+A read-only inspection of the isolated staging database verified the active server behavior and exposed the remaining enforcement boundary:
+
+- `public.post_invoice(uuid)` is executable by `authenticated` and directly calls `private.post_invoice_core(uuid)`. The wrapper itself is invoker, but the core is `SECURITY DEFINER`; the core checks store membership/role and invoice arithmetic/stock quantity, not a stock-basis token or predecessor chain. A client-side guard or a new inbox-only handler would therefore be bypassable through this existing RPC.
+- `private.process_sync_inbox_core` currently dispatches invoice drafts/items, payments, staff commands, and manual stock commands. It has no `stock_post_intents` branch.
+- `private.process_sync_inbox_batch_core` orders invoice headers, return headers, invoice items, and command entities by broad entity class and `received_at`. It has no device stock-sequence dependency resolver.
+- `private.apply_invoice_draft_sync_core` strictly rejects unknown invoice header keys and explicitly inserts/updates the invoice columns. It does not persist a stock basis on invoice drafts.
+- The current manual stock-command payload is strict and does not include the local `stockSequence`. That sequence currently exists only as client outbox metadata; the sync serializer omits it. The server therefore cannot yet verify a declared order among multiple manual stock commands from one offline device.
+
+### Required server protocol refinement
+
+The implementation must make the server, not the client, authoritative for the order:
+
+1. Extend the wire contract for **both** manual stock commands and invoice-post intents with a validated per-device sequence. Persist a unique `(store_id, device_id, sequence)` receipt/operation record. Keep the existing manual-stock ledger semantics; do not reinterpret a stock adjustment as an invoice.
+2. Add a dedicated intent dispatch branch. It must verify device ownership, actor/store membership, invoice ownership and active draft status, exact payload keys, sequence uniqueness, and every predecessor's applied receipt and lower sequence.
+3. At posting time, lock the invoice and all affected product rows in stable UUID order. For each product, inspect stock-movement sync revisions after the captured base checkpoint. Every intervening movement must map to a declared predecessor for that product; any undeclared movement creates a durable valuation conflict and leaves invoice status and stock ledger unchanged.
+4. A predecessor may itself be waiting in the inbox. The batch processor must defer a dependent intent until its predecessor receipt is applied; it must not mark the dependent intent rejected merely because the predecessor has not yet been processed. A predecessor conflict/rejection must durably block all descendants.
+5. The guarded posting core must be the only code path that inserts invoice stock movements. Keep the legacy `post_invoice(uuid)` signature only if it is changed to require an already validated intent/receipt; otherwise revoke its authenticated execution and provide a safe replacement. Do not leave an alternate RPC that can post without validation.
+6. Persist an idempotent posting receipt keyed by the intent command ID and invoice ID. Retries return the prior result without duplicating stock movements or audit entries.
+7. Only after server receipt and stock movements are confirmed should local invoice projections transition from locally queued to server-posted. Until then, keep local projection separate and visibly pending/conflicted.
+
+No schema, grants, function definitions, or staging data were changed during this audit. The client sequence metadata is not yet a server guarantee, and the legacy posting RPC remains a known bypass.
