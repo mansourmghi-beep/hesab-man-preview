@@ -74,7 +74,7 @@ rpc_post() {
 
 # Direct table mutation must be denied even to the store owner.
 DIRECT_STATUS=$(curl -sS -o /tmp/direct-invoice-patch.json -w '%{http_code}' \
-  -X PATCH "$API_URL/rest/v1/invoices?id=eq.11111111-1111-4111-8111-111111111111" \
+  -X PATCH "$API_URL/rest/v1/invoices?id=eq.51111111-5111-4111-8111-511111111111" \
   "${AUTH_HEADERS[@]}" -H "Prefer: return=representation" -d '{"status":"posted"}')
 echo "Direct invoice PATCH returned HTTP $DIRECT_STATUS"
 cat /tmp/direct-invoice-patch.json
@@ -87,23 +87,23 @@ fi
 # Confirm the rejected direct PATCH left the draft unchanged and inspect the
 # active trigger implementation before testing the trusted RPC path.
 echo "Invoice state after rejected direct PATCH:"
-psql "$DB_URL" -v ON_ERROR_STOP=1 -c "select id,status from public.invoices where id='11111111-1111-4111-8111-111111111111';"
+psql "$DB_URL" -v ON_ERROR_STOP=1 -c "select id,status from public.invoices where id='51111111-5111-4111-8111-511111111111';"
 echo "Active invoice mutation trigger definition markers:"
 psql "$DB_URL" -v ON_ERROR_STOP=1 -c "select position('invoice_status_transition_requires_trusted_core' in pg_get_functiondef('private.guard_invoice_mutation()'::regprocedure)) as trusted_core_guard, position('invalid_invoice_status_transition' in pg_get_functiondef('private.guard_invoice_mutation()'::regprocedure)) as legacy_guard;"
 
 # Public RPC must post through the protected core.
 echo "Testing post_invoice RPC"
-rpc_post post_invoice '{"p_invoice_id":"11111111-1111-4111-8111-111111111111"}' >/tmp/post-invoice.json
+rpc_post post_invoice '{"p_invoice_id":"51111111-5111-4111-8111-511111111111"}' >/tmp/post-invoice.json
 
 # Payment and reversal must remain functional through their public RPC wrappers.
 echo "Testing payment and reversal RPCs"
-rpc_post post_invoice '{"p_invoice_id":"22222222-2222-4222-8222-222222222222"}' >/dev/null
-PAYMENT_ID=$(rpc_post record_invoice_payment '{"p_invoice_id":"22222222-2222-4222-8222-222222222222","p_kind":"receipt","p_method":"cash","p_amount_toman":200,"p_is_cleared":true}' | tr -d '"')
+rpc_post post_invoice '{"p_invoice_id":"52222222-5222-4222-8222-522222222222"}' >/dev/null
+PAYMENT_ID=$(rpc_post record_invoice_payment '{"p_invoice_id":"52222222-5222-4222-8222-522222222222","p_kind":"receipt","p_method":"cash","p_amount_toman":200,"p_is_cleared":true}' | tr -d '"')
 rpc_post reverse_invoice_payment "$(jq -n --arg id "$PAYMENT_ID" '{p_payment_id:$id,p_reason:"local PostgREST API test"}')" >/dev/null
 
 # Cancellation must also remain functional through its public RPC wrapper.
 echo "Testing cancellation RPCs"
-rpc_post post_invoice '{"p_invoice_id":"33333333-3333-4333-8333-333333333333"}' >/dev/null
-rpc_post cancel_unpaid_posted_invoice '{"p_invoice_id":"33333333-3333-4333-8333-333333333333","p_reason":"local PostgREST API test"}' >/dev/null
+rpc_post post_invoice '{"p_invoice_id":"53333333-5333-4333-8333-533333333333"}' >/dev/null
+rpc_post cancel_unpaid_posted_invoice '{"p_invoice_id":"53333333-5333-4333-8333-533333333333","p_reason":"local PostgREST API test"}' >/dev/null
 
 echo "Authenticated PostgREST invoice mutation tests passed."
