@@ -1,6 +1,7 @@
 \set ON_ERROR_STOP on
 
 -- Disposable local database only. These fixed fixtures never target staging or production.
+set session_replication_role = replica;
 insert into auth.users(id)
 values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')
 on conflict (id) do nothing;
@@ -67,6 +68,8 @@ insert into public.invoice_items(
   'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
   'Capability test item',1,'عدد',200,10,0,200
 );
+
+set session_replication_role = origin;
 
 set role authenticated;
 select set_config('request.jwt.claim.sub','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',false);
