@@ -25,6 +25,13 @@ begin
   loop
     select coalesce(sum(quantity_delta),0)
       into v_stock
+    from public.stock_movements
+    where store_id=v_invoice.store_id and product_id=v_movement.product_id
+      and deleted_at is null;
+    if v_stock - v_movement.original_delta < 0 then
+      raise exception 'cancellation_would_make_negative_stock_for_product %',v_movement.product_id;
+    end if;
+  end loop;
 $old$;
 
   v_new := $new$
@@ -56,6 +63,13 @@ $old$;
   loop
     select coalesce(sum(quantity_delta),0)
       into v_stock
+    from public.stock_movements
+    where store_id=v_invoice.store_id and product_id=v_movement.product_id
+      and deleted_at is null;
+    if v_stock - v_movement.original_delta < 0 then
+      raise exception 'cancellation_would_make_negative_stock_for_product %',v_movement.product_id;
+    end if;
+  end loop;
 $new$;
 
   if position(v_old in v_def)=0
