@@ -14,8 +14,11 @@ begin
   -- stock branch remains unreachable until the receipt processor replaces it.
   select pg_get_functiondef('private.process_sync_inbox_core(uuid)'::regprocedure)
     into v_definition;
-  if position('(''products'',''suppliers'',''staff'',''stock_commands'')' in v_definition) > 0 then
+  if position('(''products'',''suppliers'',''staff'',''stock_commands'',''store_expenses'')' in v_definition) > 0 then
     raise exception 'legacy_stock_single_item_allowlist_still_open';
+  end if;
+  if position('(''products'',''suppliers'',''staff'',''store_expenses'')' in v_definition) = 0 then
+    raise exception 'single_item_sync_allowlist_unexpected';
   end if;
   if position('private.apply_offline_stock_batch_core' in v_definition) = 0 then
     raise exception 'legacy_stock_single_item_branch_missing_for_guard_review';
