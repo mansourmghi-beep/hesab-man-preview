@@ -88,6 +88,36 @@ begin
 end;
 $assert$;
 
+-- The batch processor must leave the newly staged stock command queued.
+-- It must not route it through the legacy stock batch core or write a movement.
+do $held$
+declare
+  v_result jsonb;
+begin
+  v_result := public.process_sync_inbox_batch(
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',25
+  );
+  if coalesce((v_result->>'processed')::integer,-1) <> 0 then
+    raise exception 'legacy_batch_processor_consumed_held_stock_command: %',v_result;
+  end if;
+  if not exists (
+    select 1 from public.sync_inbox
+    where store_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+      and idempotency_key='11111111-1111-4111-8111-111111111111'
+      and status='queued'
+  ) then
+    raise exception 'held_stock_command_did_not_remain_queued';
+  end if;
+  if exists (
+    select 1 from public.stock_movements
+    where store_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+      and product_id='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
+  ) then
+    raise exception 'legacy_batch_processor_wrote_stock_movement';
+  end if;
+end;
+$held$;
+
 -- An exact retry is accepted idempotently; reusing the command id with
 -- different sequence/basis metadata must be rejected.
 select public.receive_sync_batch(
