@@ -110,11 +110,30 @@ begin
     null;
   end;
 
+  -- Queued receipts cannot be edited in place; only a terminal transition is allowed.
+  begin
+    update public.stock_operation_receipts
+    set result='{"status":"still_queued"}'::jsonb
+    where id='11111111-1111-4111-8111-111111111111';
+    raise exception 'queued_receipt_mutation_was_allowed';
+  exception when sqlstate '55000' then
+    null;
+  end;
+
   -- The only permitted terminal transition is queued -> terminal.
   update public.stock_operation_receipts
   set status='applied', processed_at=now(),
       result='{"status":"applied"}'::jsonb
   where id='11111111-1111-4111-8111-111111111111';
+
+  begin
+    update public.stock_operation_receipts
+    set result='{"status":"rewritten"}'::jsonb
+    where id='11111111-1111-4111-8111-111111111111';
+    raise exception 'terminal_receipt_result_mutation_was_allowed';
+  exception when sqlstate '55000' then
+    null;
+  end;
 
   begin
     update public.stock_operation_receipts
