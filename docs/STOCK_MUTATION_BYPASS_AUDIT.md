@@ -1,8 +1,8 @@
 # Stock mutation and invoice transition bypass audit
 
-Status: source review only — no database or permission changes.
+Status: source review plus disposable clean-room migration/test verification — no live database or permission changes.
 Reviewed branch: `hesab-man-21-offline-foundation`.
-Date: 2026-12-18.
+Date: 2026-12-19.
 
 ## Executive finding
 
@@ -27,7 +27,7 @@ The remaining key gap is the set of authenticated manual-stock RPCs. These are c
 | `public.adjust_stock(...)` | Authenticated public wrapper calls private adjustment core | **Outstanding stock-chain bypass:** same issue as opening stock. |
 | `public.apply_offline_stock_batch(...)` | Authenticated public wrapper calls private batch core; batch validates actor/device and each command, but processes commands independently | **Outstanding stock-chain bypass:** no shared predecessor chain with invoice intents; replace with receipt intake or disable in coordinated release. |
 | `private.set_opening_stock_core(...)`, `private.adjust_stock_core(...)`, `private.apply_offline_stock_batch_core(...)` | Private SECURITY DEFINER cores; direct authenticated EXECUTE revoked | Internal implementation functions; ensure no additional public wrapper or indirect authenticated EXECUTE path is introduced. |
-| Sync inbox stock command branch | Strict payload allowlist and idempotent inbox delivery; calls legacy offline batch core | It stages/applies manual stock commands but does not yet use a durable common receipt row or support invoice-post intent dependencies. |
+| Sync inbox stock command branch | New migrations persist sequence/basis metadata and exclude `stock_commands` from both the batch processor and single-item core allowlist. The old legacy branch remains in the function body but is unreachable through those processors. | New commands are staged with ordering metadata and deliberately remain queued; they are not yet applied through receipts. Older queued commands are also held pending a compatibility/reconciliation path. |
 
 ## Verified protections
 
@@ -60,6 +60,32 @@ The remaining key gap is the set of authenticated manual-stock RPCs. These are c
 - The server receipt, movements, invoice status transition and audit result must commit atomically.
 - The sync inbox must distinguish deferred predecessor from terminal rejection.
 - Do not revoke existing manual-stock functionality until the replacement wrapper is ready and the client has been switched; avoid an outage or loss of queued commands.
+
+## Interim receipt foundation and legacy processor containment — 2026-12-19
+
+The following changes are now present on the work branch:
+
+- `20261219120000_stock_operation_receipt_foundation.sql` creates the private-by-privilege receipt table with per-store device-sequence and command uniqueness, immutable payload identity, and a one-time queued-to-terminal state transition.
+- `20261219133000_persist_stock_sequence_and_basis_in_sync_inbox.sql` validates and persists stock sequence/basis metadata at the authenticated sync intake boundary. It accepts legacy rows with both metadata fields null so existing inbox records are not made un-updatable by the new shape constraint.
+- `20261219140000_hold_legacy_stock_inbox_processing.sql` prevents queued stock commands from entering the old batch processor.
+- `20261219143000_guard_single_item_legacy_stock_processing.sql` removes stock commands from the single-item processor allowlist, closing the second inbox route to the legacy stock batch core.
+- `supabase/tests/stock_operation_receipt_schema.sql`, `stock_sync_envelope.sql`, and `stock_sync_legacy_processor_guard.sql` cover receipt immutability, envelope validation, and both legacy processor guards.
+
+### Clean-room CI result
+
+On commit `1a712dc9fecc19d52f4bb2b6bc37ea4da9f9f236`:
+
+- Accounting core tests: **success** (workflow run `50422762566`).
+- Supabase migration clean-room replay and its schema/envelope/legacy-guard tests: **success** (workflow run `50422756454`).
+
+These are disposable local database tests only. They do not mean any of these migrations have been applied to the live `hesab-man-test` Supabase project.
+
+### Remaining limits
+
+- The receipt table is still dormant: no intake RPC inserts receipts and no processor validates dependencies or applies their stock mutations.
+- The authenticated manual-stock public wrappers (`set_opening_stock`, `adjust_stock`, `apply_offline_stock_batch`) remain active legacy bypasses outside the sync inbox. They must be switched to the receipt protocol in the same coordinated release; they have not been revoked.
+- The current inbox hold intentionally trades availability for correctness: stock commands remain queued until the receipt processor and client acknowledgement/reconciliation path exist.
+- Do not interpret a green clean-room replay as proof of live catalog grants, live RLS, or real two-device server behavior.
 
 ## Required privilege inventory before migration
 
