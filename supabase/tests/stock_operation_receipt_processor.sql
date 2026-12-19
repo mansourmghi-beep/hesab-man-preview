@@ -40,6 +40,8 @@ declare
   v_receipt jsonb;
   v_result jsonb;
   v_cmd5_receipt uuid;
+  v_cmd6_receipt uuid;
+  v_cmd7_receipt uuid;
   v_count integer;
   v_qty numeric;
   v_revision bigint;
@@ -165,6 +167,7 @@ begin
     ))
   );
   v_receipt := public.submit_stock_operation_receipt(v_op);
+  v_cmd6_receipt := (v_receipt->>'receipt_id')::uuid;
   -- Intentionally leave sequence 6 queued.
 
   v_op := jsonb_build_object(
@@ -181,7 +184,8 @@ begin
     ))
   );
   v_receipt := public.submit_stock_operation_receipt(v_op);
-  v_result := public.process_stock_operation_receipt((v_receipt->>'receipt_id')::uuid);
+  v_cmd7_receipt := (v_receipt->>'receipt_id')::uuid;
+  v_result := public.process_stock_operation_receipt(v_cmd7_receipt);
   if v_result->>'status'<>'queued'
      or v_result->>'reason'<>'earlier_device_stock_receipt_pending' then
     raise exception 'receipt_processor_omitted_earlier_predecessor_not_deferred: %',v_result;
@@ -189,16 +193,11 @@ begin
 
   -- Apply the earlier command; retrying the later command must now conflict
   -- on the changed stock watermark rather than silently overtake it.
-  v_op := null;
-  select public.process_stock_operation_receipt(r.id) into v_result
-  from public.stock_operation_receipts r
-  where r.command_id='66666666-6666-4666-8666-666666666666';
+  v_result := public.process_stock_operation_receipt(v_cmd6_receipt);
   if v_result->>'status'<>'applied' then
     raise exception 'receipt_processor_earlier_queued_command_not_applied: %',v_result;
   end if;
-  select public.process_stock_operation_receipt(r.id) into v_result
-  from public.stock_operation_receipts r
-  where r.command_id='77777777-7777-4777-8777-777777777777';
+  v_result := public.process_stock_operation_receipt(v_cmd7_receipt);
   if v_result->>'status'<>'conflict'
      or v_result->>'error_code'<>'stock_basis_has_unaccounted_server_movement' then
     raise exception 'receipt_processor_omitted_predecessor_was_not_conflicted: %',v_result;
