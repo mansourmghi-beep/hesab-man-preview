@@ -56,6 +56,10 @@ jobs:
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/invoice_transition_capabilities.sql
       - name: Test authenticated PostgREST invoice mutations
         run: bash supabase/tests/invoice_postgrest_api.sh
+      - name: Test invoice posting product lock order
+        run: |
+          eval "$(supabase status -o env)"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/invoice_posting_lock_order.sql
       - name: Stop disposable local Supabase stack
         if: always() && steps.setup-cli.outcome == 'success'
         run: supabase stop --no-backup
