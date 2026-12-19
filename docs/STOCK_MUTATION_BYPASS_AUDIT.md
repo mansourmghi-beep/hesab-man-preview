@@ -129,3 +129,22 @@ A follow-up source review traced the client-side invoice and manual-stock paths,
 5. Provide an explicit reconciliation/migration path for older provisional invoices that were marked locally posted without a stock sequence/basis; current behavior intentionally fails closed rather than inventing their order.
 
 This is an additional release blocker: passing the current local browser sequence tests does not prove that the full user-facing invoice-post flow is connected to that sequence protocol.
+
+
+## Follow-up verification — 2026-12-19, commit 308e1aa
+
+The latest clean-room run adds a behavioral check, not only a function-definition assertion:
+
+- A valid new stock command is staged with its device sequence and product basis.
+- Calling the public batch inbox processor returns zero processed rows for that store while the stock command remains queued.
+- The test verifies no stock movement was created by the legacy batch processor.
+- The separate single-item allowlist guard remains in place, so neither inbox processing route can reach the old stock batch core for stock commands.
+- The CI workflow also replays all migrations on an empty disposable local Supabase database and runs receipt schema, stock envelope, legacy processor guard, invoice transition, and authenticated PostgREST invoice mutation tests.
+
+Latest commit `308e1aa113e795a1c2a50f8b738aa19536c0b7ed`:
+- Accounting core tests: **success**, workflow run `50426755962`.
+- Supabase migration clean-room replay: **success**, workflow run `50426752089`.
+
+This verifies that the inbox hold works in the disposable test database. It does **not** close the separate direct-RPC bypasses: authenticated `public.set_opening_stock`, `public.adjust_stock`, and `public.apply_offline_stock_batch` still invoke legacy cores. Do not revoke them until a replacement receipt-backed RPC and client compatibility path are ready. Online invoice posting also still uses the legacy `public.post_invoice` route. The receipt table remains unused by a live intake/processing path.
+
+No live Supabase migration, grant, schema, or data change was performed. PR #1 remains draft and unmerged.
