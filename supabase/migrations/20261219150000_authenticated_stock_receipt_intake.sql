@@ -71,7 +71,7 @@ begin
   v_payload := p_operation->'payload';
   v_basis := p_operation->'stock_basis';
 
-  if v_kind not in ('manual_stock','invoice_post','invoice_cancel') then
+  if v_kind is null or v_kind not in ('manual_stock','invoice_post','invoice_cancel') then
     raise exception 'stock_receipt_operation_kind_invalid' using errcode='22023';
   end if;
   if jsonb_typeof(v_payload) is distinct from 'object' then
@@ -240,9 +240,6 @@ begin
     end if;
     v_basis_products := array_append(v_basis_products,v_product);
 
-    foreach v_seen slice 1 in array array[]::uuid[] loop
-      null;
-    end loop;
     v_seen := array[]::uuid[];
     for v_value in select value from jsonb_array_elements(v_item->'predecessor_invoice_ids') loop
       if jsonb_typeof(v_value) is distinct from 'string'
