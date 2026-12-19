@@ -39,6 +39,7 @@ declare
   v_op jsonb;
   v_receipt jsonb;
   v_result jsonb;
+  v_cmd5_receipt uuid;
   v_count integer;
   v_qty numeric;
 begin
@@ -112,7 +113,8 @@ begin
     ))
   );
   v_receipt := public.submit_stock_operation_receipt(v_op);
-  v_result := public.process_stock_operation_receipt((v_receipt->>'receipt_id')::uuid);
+  v_cmd5_receipt := (v_receipt->>'receipt_id')::uuid;
+  v_result := public.process_stock_operation_receipt(v_cmd5_receipt);
   if v_result->>'status'<>'queued' or (v_result->>'deferred')::boolean is not true then
     raise exception 'receipt_processor_missing_predecessor_not_deferred: %',v_result;
   end if;
@@ -136,17 +138,13 @@ begin
     raise exception 'receipt_processor_late_predecessor_not_applied: %',v_result;
   end if;
 
-  v_result := public.process_stock_operation_receipt(
-    (select id from public.stock_operation_receipts where store_id=v_store and command_id=v_cmd5)
-  );
+  v_result := public.process_stock_operation_receipt(v_cmd5_receipt);
   if v_result->>'status'<>'applied' then
     raise exception 'receipt_processor_deferred_descendant_not_applied: %',v_result;
   end if;
 
   -- Retry is terminal/idempotent and must not create another movement.
-  v_result := public.process_stock_operation_receipt(
-    (select id from public.stock_operation_receipts where store_id=v_store and command_id=v_cmd5)
-  );
+  v_result := public.process_stock_operation_receipt(v_cmd5_receipt);
   if v_result->>'status'<>'applied' then
     raise exception 'receipt_processor_terminal_retry_failed: %',v_result;
   end if;
@@ -160,14 +158,17 @@ begin
 end;
 $test$;
 
--- A different member cannot process another actor's receipt.
+-- Capture the opaque receipt ID as database owner, then verify actor isolation.
+reset role;
+select set_config('test.receipt_id',id::text,true)
+from public.stock_operation_receipts
+where command_id='11111111-1111-4111-8111-111111111111';
 set local request.jwt.claim.sub = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+set local role authenticated;
 do $unauthorized$
 declare
-  v_receipt_id uuid;
+  v_receipt_id uuid := current_setting('test.receipt_id')::uuid;
 begin
-  select id into v_receipt_id from public.stock_operation_receipts
-  where command_id='11111111-1111-4111-8111-111111111111';
   begin
     perform public.process_stock_operation_receipt(v_receipt_id);
     raise exception 'receipt_processor_other_actor_was_authorized';
