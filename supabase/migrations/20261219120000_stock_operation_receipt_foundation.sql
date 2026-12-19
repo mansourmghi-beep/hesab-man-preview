@@ -72,11 +72,14 @@ begin
     raise exception 'stock_operation_receipt_payload_immutable' using errcode = '55000';
   end if;
 
-  if new.status is distinct from old.status then
-    if old.status <> 'queued'
-       or new.status not in ('applied','conflict','rejected','blocked') then
-      raise exception 'invalid_stock_operation_receipt_transition' using errcode = '55000';
-    end if;
+  -- A receipt is writable exactly once: queued -> one terminal state.
+  -- No queued->queued edits and no terminal result/error rewrites are allowed.
+  if old.status <> 'queued' then
+    raise exception 'stock_operation_receipt_terminal_immutable' using errcode = '55000';
+  end if;
+
+  if new.status not in ('applied','conflict','rejected','blocked') then
+    raise exception 'invalid_stock_operation_receipt_transition' using errcode = '55000';
   end if;
 
   new.updated_at := now();
