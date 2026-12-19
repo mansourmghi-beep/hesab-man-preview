@@ -191,6 +191,48 @@ begin
 end;
 $behavior$;
 
+-- Arrival order is deliberately not constrained by device_sequence.
+-- The server intake layer must persist a later sequence before an earlier retry
+-- without treating arrival order as execution order. This is schema behavior
+-- only: no processor exists yet, so both receipts must remain queued.
+insert into public.stock_operation_receipts(
+  store_id,device_id,actor_user_id,device_sequence,command_id,
+  operation_kind,entity_id,payload,payload_hash,affected_product_ids,stock_basis
+) values (
+  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+  'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+  3,'55555555-5555-4555-8555-555555555555',
+  'manual_stock','55555555-5555-4555-8555-555555555555',
+  '{"action":"adjustment_in","quantity":3}'::jsonb,repeat('d',64),
+  array['eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'::uuid],
+  '{"version":1,"products":[]}'::jsonb
+);
+insert into public.stock_operation_receipts(
+  store_id,device_id,actor_user_id,device_sequence,command_id,
+  operation_kind,entity_id,payload,payload_hash,affected_product_ids,stock_basis
+) values (
+  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+  'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+  2,'66666666-6666-4666-8666-666666666666',
+  'manual_stock','66666666-6666-4666-8666-666666666666',
+  '{"action":"adjustment_in","quantity":2}'::jsonb,repeat('e',64),
+  array['eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'::uuid],
+  '{"version":1,"products":[]}'::jsonb
+);
+
+do $arrival_order$
+begin
+  if (select count(*) from public.stock_operation_receipts
+      where store_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+        and device_id='cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+        and device_sequence in (2,3) and status='queued') <> 2 then
+    raise exception 'out_of_order_receipts_not_preserved_as_queued';
+  end if;
+end;
+$arrival_order$;
+
 select 'stock_operation_receipt_schema_ok' as result;
 
 rollback;
