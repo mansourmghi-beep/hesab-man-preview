@@ -122,3 +122,17 @@ Still required:
 The behavioral test stages a valid stock command with sequence/basis, calls the public batch inbox processor, verifies zero rows processed and confirms no stock movement was created. The single-item allowlist guard is also present. The workflow replays all migrations on an empty disposable local Supabase database and runs receipt schema, stock envelope, legacy processor guard, invoice transition and authenticated PostgREST invoice mutation tests.
 
 No live Supabase migration, grant, schema or data change was performed.
+
+
+## Manual stock RPC access-boundary regression — 2026-12-19
+
+Added `supabase/tests/stock_manual_rpc_access_boundary.sql` and wired it into `supabase-migration-replay.yml`.
+
+The test asserts for all three legacy manual-stock public RPCs that:
+- the public wrapper still exists and retains its authenticated EXECUTE grant;
+- the wrapper remains SECURITY INVOKER, not SECURITY DEFINER;
+- authenticated cannot EXECUTE the corresponding private mutation core.
+
+This guards against accidentally turning the old RPCs back into a working direct-mutation path before receipt-backed replacements exist. It does not test the live Supabase catalog and does not restore the blocked manual-stock API.
+
+The new test and workflow are committed separately; their CI runs are pending at the time of this update.
