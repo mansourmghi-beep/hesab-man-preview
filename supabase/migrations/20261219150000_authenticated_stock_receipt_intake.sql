@@ -49,7 +49,7 @@ begin
     v_device := (p_operation->>'device_id')::uuid;
     v_command := (p_operation->>'command_id')::uuid;
     v_entity := (p_operation->>'entity_id')::uuid;
-    if jsonb_typeof(p_operation->'device_sequence') <> 'number'
+    if jsonb_typeof(p_operation->'device_sequence') is distinct from 'number'
        or (p_operation->>'device_sequence') !~ '^[1-9][0-9]*$' then
       raise exception 'stock_receipt_sequence_invalid' using errcode='22023';
     end if;
@@ -58,7 +58,7 @@ begin
     raise exception 'stock_receipt_identity_invalid' using errcode='22023';
   end;
 
-  if p_operation->>'operation_kind' <> 'manual_stock' then
+  if coalesce(p_operation->>'operation_kind','') <> 'manual_stock' then
     raise exception 'stock_receipt_operation_kind_not_yet_supported' using errcode='0A000';
   end if;
   v_payload := p_operation->'payload';
@@ -81,7 +81,7 @@ begin
      or not (v_payload ?& array['id','store_id','action','product_id','quantity'])
      or (v_payload->>'id')::uuid is distinct from v_command
      or (v_payload->>'store_id')::uuid is distinct from v_store
-     or v_payload->>'action' not in ('opening','adjustment_in','adjustment_out')
+     or coalesce(v_payload->>'action','') not in ('opening','adjustment_in','adjustment_out')
      or jsonb_typeof(v_payload->'quantity') is distinct from 'number'
      or (v_payload->>'quantity')::numeric <= 0
      or round((v_payload->>'quantity')::numeric,3) <> (v_payload->>'quantity')::numeric then
