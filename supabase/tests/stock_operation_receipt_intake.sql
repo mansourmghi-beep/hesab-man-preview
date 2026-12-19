@@ -68,6 +68,25 @@ begin
     raise exception 'receipt_intake_retry_not_idempotent';
   end if;
 
+  -- Explicit JSON nulls must not slip through SQL three-valued IF logic.
+  begin
+    perform public.submit_stock_operation_receipt(
+      jsonb_set(v_op,'{operation_kind}','null'::jsonb)
+    );
+    raise exception 'receipt_intake_null_operation_kind_was_accepted';
+  exception when sqlstate '0A000' then
+    if sqlerrm<>'stock_receipt_operation_kind_not_yet_supported' then raise; end if;
+  end;
+
+  begin
+    perform public.submit_stock_operation_receipt(
+      jsonb_set(v_op,'{payload,action}','null'::jsonb)
+    );
+    raise exception 'receipt_intake_null_action_was_accepted';
+  exception when sqlstate '22023' then
+    if sqlerrm<>'manual_stock_payload_invalid' then raise; end if;
+  end;
+
   v_changed := jsonb_set(v_op,'{payload,quantity}','11'::jsonb);
   begin
     perform public.submit_stock_operation_receipt(v_changed);
