@@ -38,23 +38,24 @@ The receipt table exists but is not connected to an intake or processor. Stock i
 4. `20261218133000_serialize_invoice_cancellation_stock_locks.sql`: adds stable-order product row locks before cancellation validates and reverses invoice stock movements.
 5. Manual stock cores validate store role/device, lock product rows and use idempotency keys. Those controls do not establish a shared receipt/predecessor chain.
 
-## Additional posting-lock finding — 2026-12-19
+## Posting/cancellation product-lock order — source-audit correction, 2026-12-19
 
-A focused source comparison of the original posting core and the cancellation lock migration found that invoice posting does **not** currently acquire one complete, globally sorted product-lock set:
+The earlier version of this audit incorrectly reported that invoice posting locked products one at a time in invoice-item ID order. That conclusion was based on the older `20261215211635_atomic_invoice_posting_payments_and_numbering.sql` function body and did not account for the later replacement in `20261215211819_atomic_invoice_posting_and_payment_safety.sql`.
 
-- The posting core iterates invoice items with `order by id`.
-- It locks a product row only inside the negative-stock-delta branch, one item at a time.
-- Positive-delta purchase / sale-return items do not acquire a product row lock in that loop.
-- The cancellation migration, by contrast, explicitly locks all products affected by the invoice in `order by product_id` before validation/reversal.
+The later posting implementation already does the required serialization:
 
-Consequences:
-- Two concurrent multi-product sales can acquire overlapping product locks in different item-ID orders and deadlock.
-- A positive-delta posting can interleave with another stock mutation without sharing the same explicit product-row serialization boundary.
-- The cancellation migration's comment that its lock order matches invoice posting is not supported by the posting function body currently present in the branch.
+- Before stock validation or stock movement insertion, it selects every distinct product referenced by the invoice.
+- It locks those product rows in ascending `p.id` order (`order by p.id for update of p`).
+- The lock pass is independent of the stock delta sign, so purchase / sale-return (positive) and sale / purchase-return (negative) lines are covered by the same lock set.
+- Stock validation then aggregates quantities by product, and movement insertion happens only after that validation pass.
+- The later transaction-capability migration patches the invoice status transition but does not remove this earlier product-lock pass.
+- The cancellation migration also locks affected products in ascending product UUID order before validation/reversal.
 
-Required correction before enabling the receipt processor: refactor the trusted posting core to first collect the distinct affected product IDs and lock all of them in ascending UUID order, before stock validation or movement insertion. Keep invoice row locking and the transaction-scoped invoice-post capability. Add disposable SQL concurrency/lock-order coverage for two invoices whose item-ID order conflicts with product-ID order, plus a mixed positive/negative multi-product invoice. Do not patch this by weakening stock checks or by regranting the legacy private core.
+**Corrected conclusion:** the source migration chain currently has a consistent ascending product-ID lock order for invoice posting and cancellation. The previously described posting deadlock scenario is not supported by the current function definition, and no posting-lock refactor is warranted on that basis.
 
-This is a source-level finding, not a claim that a live database has been changed. The clean-room replay is still pending and must verify the eventual migration.
+A regression test, `supabase/tests/invoice_posting_lock_order.sql`, now checks the installed private posting-core definition in the disposable clean-room database. It verifies that the complete product lock pass appears before stock validation and movement insertion. This is a structural regression guard, not a substitute for a future two-session concurrency test of the receipt processor.
+
+This correction is source-level and clean-room only. It does not claim that any live Supabase database has been changed.
 
 ## Gaps and implementation requirements
 
