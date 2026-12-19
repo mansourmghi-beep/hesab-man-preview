@@ -1,0 +1,73 @@
+name: Supabase migration clean-room replay
+
+on:
+  push:
+    branches:
+      - hesab-man-21-offline-foundation
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-migration-replay-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout migration files
+        uses: actions/checkout@v4
+      - name: Set up Supabase CLI
+        id: setup-cli
+        uses: supabase/setup-cli@v1
+        with:
+          version: 2.67.1
+      - name: Initialize local Supabase config if absent
+        run: |
+          if [ ! -f supabase/config.toml ]; then
+            supabase init
+          fi
+      - name: Start disposable local Supabase stack
+        run: supabase start -x studio,mailpit,edge-runtime,logflare,vector
+      - name: Replay all migrations on an empty local database
+        run: supabase db reset --local
+      - name: Test server stock receipt schema and access boundary
+        run: |
+          eval "$(supabase status -o env)"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/stock_operation_receipt_schema.sql
+      - name: Test authenticated stock receipt intake RPC
+        run: |
+          eval "$(supabase status -o env)"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/stock_operation_receipt_intake.sql
+      - name: Test manual stock receipt processor
+        run: |
+          eval "$(supabase status -o env)"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/stock_operation_receipt_processor.sql
+      - name: Test legacy manual stock RPC access boundary
+        run: |
+          eval "$(supabase status -o env)"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/stock_manual_rpc_access_boundary.sql
+      - name: Test stock sync sequence and basis envelope
+        run: |
+          eval "$(supabase status -o env)"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/stock_sync_envelope.sql
+      - name: Test legacy stock processor guard and sync entity compatibility
+        run: |
+          eval "$(supabase status -o env)"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/stock_sync_legacy_processor_guard.sql
+      - name: Test protected invoice status transitions
+        run: |
+          eval "$(supabase status -o env)"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/invoice_transition_capabilities.sql
+      - name: Test authenticated PostgREST invoice mutations
+        run: bash supabase/tests/invoice_postgrest_api.sh
+      - name: Test invoice posting product lock order
+        run: |
+          eval "$(supabase status -o env)"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/invoice_posting_lock_order.sql
+      - name: Stop disposable local Supabase stack
+        if: always() && steps.setup-cli.outcome == 'success'
+        run: supabase stop --no-backup

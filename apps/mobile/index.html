@@ -534,14 +534,14 @@
 
   <!-- Products -->
   <div class="page" id="page-products">
-    <input type="text" class="search-box" id="productSearch" placeholder="جستجوی کالا..." oninput="renderProducts()" />
+    <div class="flex" style="gap:8px"><input type="text" class="search-box" id="productSearch" placeholder="جستجوی نام، کد یا بارکد کالا..." oninput="renderProducts()" /><button class="btn btn-outline" type="button" onclick="scanMobileBarcode('productSearch')">اسکن</button></div>
     <div class="flex mb-2"><button class="btn btn-primary flex-1" onclick="openProductModal()">+ کالای جدید</button><button class="btn btn-outline flex-1" onclick="openCategoryManager()">مدیریت دسته‌بندی‌ها</button></div>
     <div id="productsList" class="grid-products"></div>
   </div>
 
   <!-- Sale -->
   <div class="page" id="page-sale">
-    <input type="text" class="search-box" id="saleSearch" placeholder="جستجوی کالا برای فروش..." oninput="renderSaleProducts()" />
+    <div class="flex" style="gap:8px"><input type="text" class="search-box" id="saleSearch" placeholder="جستجوی کالا برای فروش..." oninput="renderSaleProducts()" /><button class="btn btn-outline" type="button" onclick="scanMobileBarcode(null,'sale')">اسکن و افزودن</button></div>
     <div id="saleProducts" class="grid-products"></div>
     <div class="cart-bar" id="saleCartBar">
       <div>
@@ -721,17 +721,18 @@
   <div class="page" id="page-backup">
     <div class="card">
       <div class="section-title" style="margin-top:0">پشتیبان‌گیری</div>
-      <p class="text-muted mb-2">تمام اطلاعات (کالا، فاکتور، طرف‌حساب، چک، اسناد پرداختی و یادداشت‌ها) در یک فایل ذخیره می‌شود.</p>
+      <p class="text-muted mb-2">تمام اطلاعات این دستگاه، سوابق مالی و عملیات همگام‌نشده در یک فایل JSON ذخیره می‌شود؛ بدون نیاز به اینترنت. برای انتقال صف اصلی همگام‌سازی به دستگاه دیگر، ابتدا همین دستگاه را آنلاین و کاملاً همگام کنید و سپس فایل تازه بگیرید.</p>
       <button class="btn btn-primary btn-block" onclick="exportBackup()">دانلود بک‌آپ</button>
     </div>
     <div class="card">
       <div class="section-title" style="margin-top:0">بازیابی از بک‌آپ</div>
-      <p class="text-muted mb-2">فایل بک‌آپ قبلی را انتخاب کنید. اطلاعات فعلی جایگزین می‌شود.</p>
-      <input type="file" id="backupFile" accept=".json" onchange="importBackup(event)" />
+      <p class="text-muted mb-2">فایل JSON را انتخاب کنید. ابتدا بررسی می‌شود؛ اطلاعات موجود جایگزین یا حذف نمی‌شود و در صورت تعارض، بازیابی متوقف خواهد شد.</p>
+      <input type="file" id="backupFile" accept=".json,application/json" onchange="importBackup(event)" />
+      <div id="backupRestorePreview" class="text-muted mt-2" aria-live="polite"></div>
     </div>
     <div class="card">
       <div class="section-title" style="margin-top:0">هشدار</div>
-      <p class="text-muted">داده‌ها فقط روی همین گوشی ذخیره می‌شوند. حتماً به‌طور منظم بک‌آپ بگیرید.</p>
+      <p class="text-muted">فایل پشتیبان بین موبایل و ویندوز قابل استفاده است. تنظیمات هویتی هر دستگاه هنگام بازیابی حفظ می‌شود. فایل‌های JSON قدیمی موبایل هم برای بازیابی پشتیبانی می‌شوند.</p>
     </div>
   </div>
 
@@ -875,7 +876,7 @@
 
     // ========== Database (IndexedDB) ==========
     const DB_NAME = 'HesabManDB';
-    const DB_VERSION = 4;
+    const DB_VERSION = 8;
     let db;
 
     function openDB() {
@@ -907,9 +908,56 @@
           if (!database.objectStoreNames.contains('storeExpenses')) {
             database.createObjectStore('storeExpenses', { keyPath: 'id', autoIncrement: true });
           }
+          if (!database.objectStoreNames.contains('sync_commands')) {
+            const commands = database.createObjectStore('sync_commands', { keyPath: 'commandId' });
+            commands.createIndex('by_store', 'storeId', { unique: false });
+            commands.createIndex('by_status', 'status', { unique: false });
+            commands.createIndex('by_created_at', 'createdAt', { unique: false });
+          }
+          if (!database.objectStoreNames.contains('sync_cursors')) database.createObjectStore('sync_cursors', { keyPath: 'storeId' });
+          if (!database.objectStoreNames.contains('sync_conflicts')) {
+            const conflicts = database.createObjectStore('sync_conflicts', { keyPath: 'conflictId' });
+            conflicts.createIndex('by_command', 'commandId', { unique: false });
+            conflicts.createIndex('by_store', 'storeId', { unique: false });
+          }
+          if (!database.objectStoreNames.contains('check_transition_commands')) {
+            const transitions = database.createObjectStore('check_transition_commands', { keyPath: 'commandId' });
+            transitions.createIndex('by_store', 'storeId', { unique: false });
+            transitions.createIndex('by_check', 'checkId', { unique: false });
+            transitions.createIndex('by_status', 'status', { unique: false });
+          }
+          if (!database.objectStoreNames.contains('payment_reversal_commands')) {
+            const reversals = database.createObjectStore('payment_reversal_commands', { keyPath: 'commandId' });
+            reversals.createIndex('by_store', 'storeId', { unique: false });
+            reversals.createIndex('by_payment', 'paymentId', { unique: false });
+            reversals.createIndex('by_status', 'status', { unique: false });
+          }
+          if (!database.objectStoreNames.contains('print_job_outbox')) {
+            const printJobs = database.createObjectStore('print_job_outbox', { keyPath: 'jobId' });
+            printJobs.createIndex('by_store', 'storeId', { unique: false });
+            printJobs.createIndex('by_status', 'status', { unique: false });
+            printJobs.createIndex('by_created_at', 'createdAt', { unique: false });
+          }
+          if (!database.objectStoreNames.contains('device_settings')) database.createObjectStore('device_settings', { keyPath: 'key' });
+          if (!database.objectStoreNames.contains('local_entities')) {
+            const entities = database.createObjectStore('local_entities', { keyPath: 'key' });
+            entities.createIndex('by_store', 'storeId', { unique: false });
+            entities.createIndex('by_store_table', ['storeId', 'entityTable'], { unique: false });
+            entities.createIndex('by_revision', ['storeId', 'serverRevision'], { unique: false });
+          }
+          if (!database.objectStoreNames.contains('local_conflicts')) {
+            const conflicts = database.createObjectStore('local_conflicts', { keyPath: 'conflictId' });
+            conflicts.createIndex('by_store', 'storeId', { unique: false });
+            conflicts.createIndex('by_entity', ['storeId', 'entityTable', 'entityId'], { unique: false });
+          }
         };
-        req.onsuccess = (e) => { db = e.target.result; resolve(db); };
+        req.onsuccess = (e) => {
+          db = e.target.result;
+          db.onversionchange = () => { db.close(); db = null; };
+          resolve(db);
+        };
         req.onerror = (e) => reject(e.target.error);
+        req.onblocked = () => reject(new Error('database_upgrade_blocked_close_old_tabs'));
       });
     }
 
@@ -1152,7 +1200,7 @@
     function renderProducts() {
       const q = (document.getElementById('productSearch')?.value || '').trim().toLowerCase();
       let list = products;
-      if (q) list = products.filter(p => p.name.toLowerCase().includes(q) || (p.category || '').toLowerCase().includes(q));
+      if (q) list = products.filter(p => [p.name,p.category,p.barcode,p.sku].some(value => String(value || '').toLocaleLowerCase('fa').includes(q)));
       const el = document.getElementById('productsList');
       if (!list.length) {
         el.innerHTML = '<div class="empty-state" style="grid-column:1/-1"><div class="icon">📦</div>کالایی ثبت نشده</div>';
@@ -1161,7 +1209,7 @@
       el.innerHTML = list.map(p => `
         <div class="product-tile" onclick="openProductModal(${p.id})">
           <div class="name">${p.name}</div>
-          <div class="stock">موجودی: ${(p.stock || 0).toLocaleString('fa-IR')}</div>${p.description?`<div class="text-muted text-sm" style="margin-top:4px">${escapeCategoryHtml(p.description)}</div>`:''}
+          <div class="stock">موجودی: ${p.inventoryStatus === 'reconciliation_required' ? 'نیازمند تطبیق؛ فروش موقتاً متوقف است' : (p.stock ?? 0).toLocaleString('fa-IR')}</div>${p.description?`<div class="text-muted text-sm" style="margin-top:4px">${escapeCategoryHtml(p.description)}</div>`:''}
           <div class="price">${formatMoney(p.salePrice || 0)}</div>
         </div>
       `).join('');
@@ -1205,7 +1253,8 @@
         <h3>${p ? 'ویرایش کالا' : 'کالای جدید'}</h3>
         <div class="form-row"><label>نام کالا</label><input id="p-name" value="${escapeCategoryHtml(p?.name || '')}" placeholder="مثال: مانتو مشکی" /></div>
         <div class="form-row"><label>دسته‌بندی (اختیاری) — همه دسته‌ها</label><select id="p-cat-select"><option value="">بدون دسته‌بندی</option>${categoryOptions}<option value="__new__">+ ثبت دسته‌بندی جدید</option></select><input id="p-cat-new" style="display:none;margin-top:6px" placeholder="نام دسته‌بندی جدید را بنویسید" /></div>
-        <div class="form-row"><label>قیمت خرید (مخفی)</label><div class="flex" style="gap:8px"><input id="p-buy" type="password" inputmode="numeric" value="${p?.buyPrice || 0}" placeholder="••••••" readonly /><button class="btn btn-outline btn-sm" type="button" onclick="unlockProductBuyPrice()" aria-label="نمایش قیمت خرید"><span id="buy-eye-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></span></button></div></div>
+        <div class="form-row"><label>بارکد</label><div class="flex" style="gap:8px"><input id="p-barcode" inputmode="numeric" value="${escapeCategoryHtml(p?.barcode || '')}" placeholder="شماره بارکد کالا" /><button class="btn btn-outline btn-sm" type="button" onclick="scanMobileBarcode('p-barcode')">اسکن با دوربین</button></div></div>
+         <div class="form-row"><label>قیمت خرید (مخفی)</label><div class="flex" style="gap:8px"><input id="p-buy" type="password" inputmode="numeric" value="${p?.buyPrice || 0}" placeholder="••••••" readonly /><button class="btn btn-outline btn-sm" type="button" onclick="unlockProductBuyPrice()" aria-label="نمایش قیمت خرید"><span id="buy-eye-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></span></button></div></div>
         <div class="form-row"><label>قیمت فروش</label><input id="p-sale" type="number" value="${p?.salePrice || ''}" placeholder="0" /></div>
         <div class="form-row"><label>موجودی فعلی</label><input id="p-stock" type="number" value="${p?.stock ?? 0}" /></div><div class="form-row"><label>توضیحات کالا</label><textarea id="p-description" rows="2" placeholder="مثلاً ۲۰ عدد مشکی، ۱۰ عدد آبی">${escapeCategoryHtml(p?.description || '')}</textarea></div>
         <div class="flex mt-2">
@@ -1258,6 +1307,21 @@
       }catch(error){toast('حذف دسته‌بندی انجام نشد: '+error.message);}
     }
 
+    async function scanMobileBarcode(targetId, cartKind) {
+      try {
+        const core=globalThis.HesabManCore;
+        if(!core?.scanBarcode)throw new Error('barcode_scanner_not_ready');
+        const code=await core.scanBarcode({title:'اسکن بارکد کالا'});
+        if(!code)return;
+        if(targetId){const field=document.getElementById(targetId);if(field){field.value=code;field.dispatchEvent(new Event('input',{bubbles:true}));}return;}
+        const normalize=core.normalizeBarcode||((value)=>String(value||'').trim());
+        const product=products.find(item=>normalize(item.barcode)===normalize(code));
+        if(!product)return toast('کالایی با این بارکد ثبت نشده است؛ ابتدا کالا را تعریف کنید.');
+        if(cartKind==='sale')await addToSaleCart(product.id);
+        else if(cartKind==='purchase')addToPurchaseCart(product.id);
+      }catch(error){toast(error.message==='barcode_camera_requires_secure_context'?'برای استفاده از دوربین، برنامه باید از نشانی امن HTTPS باز شود.':error.message==='barcode_scanner_library_unavailable'?'ماژول اسکن بارکد هنوز بارگذاری نشده است.':'دسترسی دوربین ممکن نشد؛ مجوز دوربین را بررسی کنید.');}
+    }
+
     async function saveProduct(id) {
       const name = document.getElementById('p-name').value.trim();
       if (!name) return toast('نام کالا را وارد کنید');
@@ -1269,6 +1333,7 @@
         salePrice: Number(document.getElementById('p-sale').value) || 0,
         stock: Number(document.getElementById('p-stock').value) || 0,
         description: document.getElementById('p-description').value.trim(),
+        barcode: globalThis.HesabManCore?.normalizeBarcode(document.getElementById('p-barcode').value) || null,
         ...(existing?.cloudId ? { cloudId: existing.cloudId } : {})
       };
       if (id) {
@@ -1331,7 +1396,7 @@
     function renderSaleProducts() {
       const q = (document.getElementById('saleSearch')?.value || '').trim().toLowerCase();
       let list = products;
-      if (q) list = products.filter(p => p.name.toLowerCase().includes(q));
+      if (q) list = products.filter(p => [p.name,p.barcode,p.sku].some(value => String(value || '').toLocaleLowerCase('fa').includes(q)));
       const el = document.getElementById('saleProducts');
       if (!list.length) {
         el.innerHTML = '<div class="empty-state" style="grid-column:1/-1"><div class="icon">📦</div>کالایی نیست</div>';
@@ -1376,6 +1441,105 @@
       document.getElementById('saleCartTotal').textContent = formatMoney(saleCart.reduce((s, c) => s + c.qty * c.price, 0));
     }
 
+    async function loadMobilePrintDevices(selectId) {
+      const select=document.getElementById(selectId);
+      const context=globalThis.HesabManContext;
+      const core=globalThis.HesabManCore;
+      if(!select||!context?.storeId)return;
+      const key='hesab-man-print-target-'+context.storeId;
+      const saved=localStorage.getItem(key)||'';
+      let devices=[];
+      if(navigator.onLine&&core?.listWindowsPrintDevices){
+        try{
+          const supabase=await core.getSupabaseClient();
+          devices=await core.listWindowsPrintDevices(supabase,context.storeId);
+        }catch(error){console.warn('Windows print device discovery deferred:',error);}
+      }
+      select.innerHTML='<option value="">انتخاب لپ‌تاپ ویندوزی</option>'+
+        devices.map(device=>'<option value="'+escapeCategoryHtml(device.id)+'">'+escapeCategoryHtml(device.device_label||'ویندوز')+' · '+escapeCategoryHtml(device.id.slice(0,8))+'</option>').join('');
+      if(saved&&!devices.some(device=>device.id===saved)){
+        select.insertAdjacentHTML('beforeend','<option value="'+escapeCategoryHtml(saved)+'">لپ‌تاپ ذخیره‌شده · '+escapeCategoryHtml(saved.slice(0,8))+'</option>');
+      }
+      if(saved)select.value=saved;
+      select.onchange=()=>{if(select.value)localStorage.setItem(key,select.value);};
+      if(!devices.length&&!saved){
+        select.innerHTML='<option value="">ابتدا لپ‌تاپ ویندوزی را آنلاین وارد حساب کنید</option>';
+      }
+    }
+
+    async function queueMobileInvoicePrint(inv,calculation,targetDeviceId,paperWidthMm) {
+      const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
+      if(!core||!context?.deviceId||!inv.cloudId)throw new Error('برای ارسال چاپ، فاکتور باید شناسه دفتر مشترک داشته باشد.');
+      const isReturn=['saleReturn','purchaseReturn'].includes(inv.type);
+      const documents=isReturn?[]:await getAll('paymentDocuments');
+      const paymentStatus=isReturn
+        ?{clearedAmount:calculation.total,pendingChequeAmount:0,remainingToSettle:0}
+        :core.calculateLegacyPaymentStatus({invoice:inv,paymentDocuments:documents});
+      const receiptKind=inv.type==='saleReturn'?'sale_return':inv.type==='purchaseReturn'?'purchase_return':inv.type;
+      const receiptCalculation=isReturn?{
+        lines:(calculation.items||[]).map(item=>({
+          productNameSnapshot:item.name,
+          quantity:item.qty,
+          unitPriceSnapshot:item.price,
+          lineDiscount:0,
+          finalAmount:item.finalAmount
+        })),
+        subtotal:calculation.subtotal,
+        lineDiscountTotal:0,
+        invoiceDiscount:0,
+        total:calculation.total
+      }:calculation;
+      let invoiceNumber=inv.invoiceNumber||'';
+      if(navigator.onLine){
+        try{
+          const supabase=await core.getSupabaseClient();
+          const {data}=await supabase.from('invoices').select('internal_number,external_number').eq('id',inv.cloudId).maybeSingle();
+          invoiceNumber=data?.internal_number||data?.external_number||invoiceNumber;
+        }catch(error){console.warn('Canonical invoice number lookup deferred:',error);}
+      }
+      const meta={
+        invoiceNumber:invoiceNumber||String(inv.cloudId),
+        date:jalaliParts(inv.date),
+        counterpartyName:inv.partyName||'',
+        paymentStatus:{
+          clearedAmount:paymentStatus.clearedAmount,
+          pendingChequeAmount:paymentStatus.pendingChequeAmount,
+          remainingToSettle:paymentStatus.remainingToSettle
+        },
+        notes:inv.note||'',
+        ...(inv.type==='purchase'||inv.type==='purchaseReturn'?{supplier:{name:inv.partyName||''}}:{})
+      };
+      const localJob=await core.createLocalPrintJob({
+        storeId:context.storeId,
+        invoiceId:inv.cloudId,
+        sourceDeviceId:context.deviceId,
+        targetDeviceId,
+        paperWidthMm:Number(paperWidthMm||58),
+        payload:{kind:receiptKind,calculation:receiptCalculation,meta}
+      });
+      if(navigator.onLine){
+        const results=await flushMobilePrintOutbox();
+        const failed=results.find(result=>result.jobId===localJob.jobId&&result.status==='failed');
+        if(failed)throw new Error(failed.error?.message||'ثبت درخواست چاپ در سرور رد شد');
+      }
+      return true;
+    }
+
+    async function flushMobilePrintOutbox(notifyFailure=false) {
+      const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
+      if(!navigator.onLine||!core||!context)return [];
+      try{
+        const supabase=await core.getSupabaseClient();
+        const results=await core.flushLocalPrintJobs({supabase,context});
+        const failed=results.filter(result=>result.status==='failed');
+        if(notifyFailure&&failed.length)toast('یک درخواست چاپ ارسال نشد؛ فاکتور حفظ شده است. جزئیات: '+(failed[0].error?.message||'خطای مجوز یا داده'));
+        return results;
+      }catch(error){
+        console.warn('Mobile print jobs remain safely queued:',error);
+        return [];
+      }
+    }
+
     function openSaleCheckout() {
       if (!saleCart.length) return;
       let itemsHtml = saleCart.map((c, i) => `
@@ -1414,12 +1578,16 @@
         </div>
         <div id="sale-pay-details"></div>
         <div class="form-row"><label>توضیحات (اختیاری)</label><input id="sale-note" placeholder="..." /></div>
+        <div class="form-row"><label>ارسال چاپ به لپ‌تاپ ویندوزی</label><select id="sale-print-device"><option value="">فقط ثبت فاکتور</option></select></div>
+        <div class="form-row"><label>اندازه رسید</label><select id="sale-print-width"><option value="58">۵۸ میلی‌متر</option><option value="80">۸۰ میلی‌متر</option></select></div>
         <div class="flex">
-          <button class="btn btn-primary flex-1" onclick="saveSaleInvoice()">ثبت نهایی</button>
+          <button class="btn btn-primary flex-1" onclick="saveSaleInvoice(false)">ثبت فاکتور</button>
+          <button class="btn btn-outline flex-1" onclick="saveSaleInvoice(true)">ثبت و ارسال برای چاپ</button>
           <button class="btn btn-outline" onclick="closeModal()">انصراف</button>
         </div>
       `);
       toggleSalePayDetails();
+      void loadMobilePrintDevices('sale-print-device');
     }
 
     let salePaidManual = false;
@@ -1457,10 +1625,12 @@
       else closeModal();
     }
 
-    async function saveSaleInvoice() {
+    async function saveSaleInvoice(shouldPrint=false) {
       const requestedDiscount = Number(document.getElementById('sale-discount')?.value || 0);
       const core = globalThis.HesabManCore;
       if (!core?.prepareLegacyInvoice) return toast('هسته محاسباتی هنوز بارگذاری نشده؛ چند لحظه بعد دوباره تلاش کنید');
+      const printTargetId=shouldPrint?document.getElementById('sale-print-device')?.value||'': '';
+      if(shouldPrint&&!printTargetId)return toast('برای ارسال چاپ، لپ‌تاپ ویندوزی را انتخاب کنید.');
       const cartSnapshot = saleCart.map(item => ({...item}));
       for(const item of cartSnapshot){
         const product=products.find(p=>Number(p.id)===Number(item.productId));
@@ -1526,20 +1696,22 @@
       inv.id = await add('invoices', inv);
       await addInvoicePaymentDocs(inv,'sale');
       const cloudResult = await syncLegacyInvoiceToCloud(inv,cartSnapshot,requestedDiscount);
+      let printMessage='';
+      if(shouldPrint){try{await queueMobileInvoicePrint(inv,calculation,printTargetId,document.getElementById('sale-print-width')?.value);printMessage=' درخواست چاپ در صف لپ‌تاپ قرار گرفت یا برای ارسال بعدی ذخیره شد.';}catch(error){console.warn('Sale print request remains local:',error);printMessage=' فاکتور ذخیره شد، اما درخواست چاپ ثبت نشد: '+error.message;}}
       saleCart = [];
       await loadAll();
       closeModal();
       updateSaleCartBar();
       renderSaleProducts();
-      toast(cloudResult.message||'فاکتور فروش ثبت شد');
+      toast((cloudResult.message||'فاکتور فروش ثبت شد')+printMessage);
       showPage('dashboard');
     }
 
     // ========== Purchase Cart ==========
     function renderPurchaseProducts() {
-      const q = (document.getElementById('purchaseSearch')?.value || '').trim().toLowerCase();
+      const q = (document.getElementById('purchaseSearch')?.value || '').trim().toLocaleLowerCase('fa');
       let list = products;
-      if (q) list = products.filter(p => p.name.toLowerCase().includes(q));
+      if (q) list = products.filter(p => [p.name,p.barcode,p.sku].some(value => String(value || '').toLocaleLowerCase('fa').includes(q)));
       const el = document.getElementById('purchaseProducts');
       if (!list.length) {
         el.innerHTML = '<div class="empty-state" style="grid-column:1/-1"><div class="icon">📦</div>کالایی نیست. اول کالا تعریف کنید</div>';
@@ -1618,12 +1790,16 @@
         </div>
         <div id="purchase-pay-details"></div>
         <div class="form-row"><label>توضیحات</label><input id="purchase-note" /></div>
+        <div class="form-row"><label>ارسال چاپ به لپ‌تاپ ویندوزی</label><select id="purchase-print-device"><option value="">فقط ثبت فاکتور</option></select></div>
+        <div class="form-row"><label>اندازه رسید</label><select id="purchase-print-width"><option value="58">۵۸ میلی‌متر</option><option value="80">۸۰ میلی‌متر</option></select></div>
         <div class="flex">
-          <button class="btn btn-primary flex-1" onclick="savePurchaseInvoice()">ثبت نهایی</button>
+          <button class="btn btn-primary flex-1" onclick="savePurchaseInvoice(false)">ثبت فاکتور</button>
+          <button class="btn btn-outline flex-1" onclick="savePurchaseInvoice(true)">ثبت و ارسال برای چاپ</button>
           <button class="btn btn-outline" onclick="closeModal()">انصراف</button>
         </div>
       `);
       togglePurchasePayDetails();
+      void loadMobilePrintDevices('purchase-print-device');
     }
 
     function updatePurchaseDiscountTotal() {
@@ -1772,11 +1948,13 @@
       else { inv.paidAmount=0; await put('invoices',inv); }
     }
 
-    async function savePurchaseInvoice() {
+    async function savePurchaseInvoice(shouldPrint=false) {
       const partyId = document.getElementById('purchase-party')?.value;
       const requestedDiscount = Number(document.getElementById('purchase-discount')?.value || 0);
       const core = globalThis.HesabManCore;
       if (!core?.prepareLegacyInvoice) return toast('هسته محاسباتی هنوز بارگذاری نشده؛ چند لحظه بعد دوباره تلاش کنید');
+      const printTargetId=shouldPrint?document.getElementById('purchase-print-device')?.value||'': '';
+      if(shouldPrint&&!printTargetId)return toast('برای ارسال چاپ، لپ‌تاپ ویندوزی را انتخاب کنید.');
       let calculation;
       try {
         calculation = core.prepareLegacyInvoice({
@@ -1836,12 +2014,14 @@
       inv.id = await add('invoices', inv);
       await addInvoicePaymentDocs(inv,'purchase');
       const cloudResult = await syncLegacyInvoiceToCloud(inv,cartSnapshot,requestedDiscount);
+      let printMessage='';
+      if(shouldPrint){try{await queueMobileInvoicePrint(inv,calculation,printTargetId,document.getElementById('purchase-print-width')?.value);printMessage=' درخواست چاپ در صف لپ‌تاپ قرار گرفت یا برای ارسال بعدی ذخیره شد.';}catch(error){console.warn('Purchase print request remains local:',error);printMessage=' فاکتور ذخیره شد، اما درخواست چاپ ثبت نشد: '+error.message;}}
       purchaseCart = [];
       await loadAll();
       closeModal();
       updatePurchaseCartBar();
       renderPurchaseProducts();
-      toast(cloudResult.message||'فاکتور خرید ثبت شد');
+      toast((cloudResult.message||'فاکتور خرید ثبت شد')+printMessage);
       showPage('dashboard');
     }
 
@@ -2461,10 +2641,10 @@
           const invoiceNumber=invoice?(invoice.invoiceNumber||invoice.internalNumber||invoice.externalNumber||invoice.id):'—';
           let due='—';
           if(check.due_date){try{due=core.gregorianToJalali(check.due_date).iso;}catch{due=check.due_date;}}
-          const actions=check.status==='pending'&&manager
+          const actions=check.status==='pending'&&manager&&!check.pendingTransitionStatus
             ? '<div class="flex" style="flex-wrap:wrap;gap:5px"><button class="btn btn-primary btn-sm" data-mobile-check="'+escapeCategoryHtml(check.id)+'" data-status="cleared">وصول شد</button><button class="btn btn-outline btn-sm" data-mobile-check="'+escapeCategoryHtml(check.id)+'" data-status="bounced">برگشت خورد</button><button class="btn btn-outline btn-sm" data-mobile-check="'+escapeCategoryHtml(check.id)+'" data-status="returned">عودت شد</button><button class="btn btn-outline btn-sm" data-mobile-check="'+escapeCategoryHtml(check.id)+'" data-status="cancelled">باطل شد</button></div>'
             : '—';
-          return '<div class="list-item"><div style="min-width:0"><b>'+escapeCategoryHtml(check.serial_number||'چک بدون شماره')+'</b><div class="text-muted text-sm">'+(check.check_direction==='received'?'دریافتی':'پرداختی')+' · '+escapeCategoryHtml(check.bank_name||'بانک نامشخص')+' · سررسید '+escapeCategoryHtml(due)+'</div><div class="text-muted text-sm">فاکتور '+escapeCategoryHtml(invoiceNumber)+' · '+escapeCategoryHtml(statusLabels[check.status]||check.status||'—')+'</div></div><div style="text-align:left;min-width:110px"><b>'+formatMoney(Number(check.amount_toman||0))+'</b> تومان'+actions+'</div></div>';
+          return '<div class="list-item"><div style="min-width:0"><b>'+escapeCategoryHtml(check.serial_number||'چک بدون شماره')+'</b><div class="text-muted text-sm">'+(check.check_direction==='received'?'دریافتی':'پرداختی')+' · '+escapeCategoryHtml(check.bank_name||'بانک نامشخص')+' · سررسید '+escapeCategoryHtml(due)+'</div><div class="text-muted text-sm">فاکتور '+escapeCategoryHtml(invoiceNumber)+' · '+escapeCategoryHtml(check.pendingTransitionStatus?'در صف ثبت: '+(statusLabels[check.pendingTransitionStatus]||check.pendingTransitionStatus):(statusLabels[check.status]||check.status||'—'))+'</div></div><div style="text-align:left;min-width:110px"><b>'+formatMoney(Number(check.amount_toman||0))+'</b> تومان'+actions+'</div></div>';
         }).join('');
         host.innerHTML=rows||'<div class="empty-state">هنوز چکی در دفتر مشترک ثبت نشده است.</div>';
         host.querySelectorAll('[data-mobile-check]').forEach(button=>{
@@ -2479,11 +2659,15 @@
       const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
       if(!core||!context)return toast('سرویس حسابداری آماده نیست.');
       if(!['owner','admin','manager'].includes(context.role))return toast('تغییر وضعیت چک فقط برای مدیر مجاز است.');
-      if(!navigator.onLine)return toast('برای تغییر وضعیت چک، ابتدا اتصال اینترنت را برقرار کنید.');
       const labels={cleared:'وصول‌شده',bounced:'برگشت‌خورده',returned:'عودت‌شده',cancelled:'باطل‌شده'};
       if(!confirm('وضعیت این چک به «'+labels[newStatus]+'» تغییر کند؟ این عملیات در سوابق مالی ثبت می‌شود.'))return;
       try{
-        await core.transitionCheckStatus(context,{checkId,newStatus});
+        const result=await core.transitionCheckStatus(context,{checkId,newStatus});
+        if(result?.queued){
+          toast('درخواست تغییر وضعیت روی همین دستگاه ذخیره شد؛ پس از اتصال و همگام‌سازی، ثبت نهایی و محاسبه مانده انجام می‌شود.');
+          await renderCheckRegister();
+          return;
+        }
         await core.syncNow(context);
         await syncInvoicesFromCloud();
         await loadAll();
@@ -2662,9 +2846,17 @@
       toast('گردش مالی ثبت شد');
     }
 
+    function invoicePaymentProjection(invoice) {
+      const balance=invoice?.localPaymentBalance;
+      if(balance&&Number.isSafeInteger(balance.totalToman)){
+        return {total:balance.totalToman,confirmedPaid:Math.max(0,Number(balance.confirmedClearedToman||0)),queuedPaid:Math.max(0,Number(balance.queuedClearedToman||0)),confirmedRemaining:Math.max(0,Number(balance.confirmedRemainingToman||0)),projectedRemaining:Math.max(0,Number(balance.projectedRemainingToman||0)),pendingCheque:Math.max(0,Number(balance.pendingChequeToman||0)),queuedCheque:Math.max(0,Number(balance.queuedChequeToman||0)),isCloudProjection:true};
+      }
+      const total=Math.max(0,Number(invoice?.total||0)),paid=Math.max(0,Number(invoice?.paidAmount||0));
+      return {total,confirmedPaid:paid,queuedPaid:0,confirmedRemaining:Math.max(0,total-paid),projectedRemaining:Math.max(0,total-paid),pendingCheque:Math.max(0,Number(invoice?.pendingChequeAmount||0)),queuedCheque:0,isCloudProjection:false};
+    }
+
     function renderInvoiceReport(type) {
       const isSale=type==='sale';
-      if(!isSale&&!purchaseReportsUnlocked){const t=document.getElementById('reportPurchases');if(t)t.innerHTML='';return;}
       if(!isSale&&!purchaseReportsUnlocked){const t=document.getElementById('reportPurchases');if(t)t.innerHTML='';return;}
       const searchId=isSale?'invoiceSalesSearch':'invoicePurchasesSearch';
       const sortId=isSale?'invoiceSalesSort':'invoicePurchasesSort';
@@ -2674,10 +2866,20 @@
       let arr=invoices.filter(i=>isSale?['sale','saleReturn'].includes(i.type):['purchase','purchaseReturn'].includes(i.type));
       if(q)arr=arr.filter(i=>String(i.id).includes(q)||String(i.invoiceNumber||'').toLowerCase().includes(q)||invoicePartyName(i).toLowerCase().includes(q)||invoiceKindLabel(i.type).toLowerCase().includes(q));
       arr.sort((a,b)=>sort==='old'?a.date-b.date:sort==='high'?(b.total||0)-(a.total||0):sort==='low'?(a.total||0)-(b.total||0):b.date-a.date);
-      const render=items=>items.length?items.map(i=>{const unsettled=i.type==='sale'&&!saleIsSettled(i);const displayedAmount=unsettled?Math.max(0,Number(i.total||0)-Number(i.paidAmount||0)):Number(i.total||0);return `<div class="list-item" style="cursor:pointer" onclick="viewInvoice(${i.id})"><div><div><b>${invoiceKindLabel(i.type)}${i.invoiceNumber ? ' · شماره ' + i.invoiceNumber : ''}</b> · ${jalaliParts(i.date)}</div><div class="text-muted text-sm">${invoicePartyName(i)||'بدون طرف‌حساب'} · ${(i.items||[]).length} قلم${unsettled?' · <span style="color:var(--warning)">مانده بدهی</span>':''}${i.type==='sale'&&Number(i.paidAmount||0)>0?` · دریافتی ${formatMoney(i.paidAmount)}`:''}</div></div><div style="font-weight:600">${formatMoney(displayedAmount)}${unsettled?'<div class="text-muted text-sm">مانده</div>':''}</div></div>`}).join(''):'<div class="text-muted">فاکتوری یافت نشد</div>';
+      const render=items=>items.length?items.map(i=>{
+        const p=invoicePaymentProjection(i),unsettled=i.type==='sale'&&!saleIsSettled(i);
+        const displayedAmount=unsettled?p.projectedRemaining:Number(i.total||0);
+        const statusParts=[];
+        if(p.confirmedRemaining>0)statusParts.push('مانده قطعی '+formatMoney(p.confirmedRemaining));
+        if(p.queuedPaid>0)statusParts.push('پس از ثبت دریافتی در صف '+formatMoney(p.projectedRemaining));
+        if(p.pendingCheque>0)statusParts.push('چک وصول‌نشده '+formatMoney(p.pendingCheque));
+        if(p.queuedCheque>0)statusParts.push('چک در صف ثبت '+formatMoney(p.queuedCheque));
+        const statusText=statusParts.length?' · '+statusParts.join(' · '):(unsettled?' · مانده بدهی':'');
+        const receivedText=p.confirmedPaid>0?' · دریافتی قطعی '+formatMoney(p.confirmedPaid):'';
+        return `<div class="list-item" style="cursor:pointer" onclick="viewInvoice(${i.id})"><div><div><b>${invoiceKindLabel(i.type)}${i.invoiceNumber ? ' · شماره ' + i.invoiceNumber : ''}</b> · ${jalaliParts(i.date)}</div><div class="text-muted text-sm">${invoicePartyName(i)||'بدون طرف‌حساب'} · ${(i.items||[]).length} قلم${statusText}${receivedText}</div></div><div style="font-weight:600">${formatMoney(displayedAmount)}${unsettled?'<div class="text-muted text-sm">مانده پیش‌بینی‌شده</div>':''}</div></div>`;
+      }).join(''):'<div class="text-muted">فاکتوری یافت نشد</div>';
       document.getElementById(targetId).innerHTML=render(arr);
     }
-
     let activeBalancePeriod='day';
     function storePeriodBounds(period){
       const now=new Date(); let start,end;
@@ -2774,11 +2976,77 @@
       if(activeReportTab==='balance') renderStoreBalance('day');
     }
 
-    function renderPayments() {
-      const el=document.getElementById('paymentsList'), q=(document.getElementById('paymentSearch')?.value||'').trim().toLowerCase();
+    async function renderPayments() {
+      const el=document.getElementById('paymentsList');
+      if(!el)return;
+      const q=(document.getElementById('paymentSearch')?.value||'').trim().toLowerCase();
+      const core=globalThis.HesabManCore,ctx=globalThis.HesabManContext;
+      const manager=['owner','admin','manager'].includes(ctx?.role);
+      let paymentById=new Map(),reversedIds=new Set(),pendingIds=new Set(),checksByPayment=new Map();
+      if(core&&ctx){
+        try{
+          const [rows,commands,cloudChecks]=await Promise.all([
+            core.listLocalEntities({storeId:ctx.storeId,entityTable:'payments'}),
+            core.listPaymentReversalCommands({storeId:ctx.storeId,statuses:['pending','sending']}),
+            core.listChecks(ctx)
+          ]);
+          for(const row of rows){if(!row.deleted){const payment=row.payload;paymentById.set(String(payment.id),payment);if(payment.reversal_of_payment_id)reversedIds.add(String(payment.reversal_of_payment_id));}}
+          for(const command of commands)pendingIds.add(String(command.paymentId));
+          for(const check of cloudChecks)checksByPayment.set(String(check.payment_id),check);
+        }catch(error){console.warn('Payment reversal status unavailable',error);}
+      }
       let docs=[...paymentDocuments].sort((a,b)=>(b.date||0)-(a.date||0));
       if(q) docs=docs.filter(d=>String(d.invoiceId).includes(q)||(d.partyName||'').toLowerCase().includes(q)||paymentMethodLabel(d.method).toLowerCase().includes(q)||(d.checkNum||'').toLowerCase().includes(q));
-      el.innerHTML=docs.length?docs.map(d=>`<div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><b>${d.kind==='partyPayment'?(d.direction==='receive'?'دریافت مستقل':'پرداخت مستقل'):(d.invoiceType==='sale'?'دریافت':'پرداخت')}</b><b>${formatMoney(d.amount)}</b></div><div class="text-muted text-sm">${d.partyName||'بدون طرف‌حساب'} · ${paymentMethodLabel(d.method)} · ${d.jalaliDate||jalaliParts(d.date)}</div>${d.checkNum?`<div class="text-sm">شماره چک: ${d.checkNum} ${d.checkDue?'· سررسید: '+d.checkDue:''}</div>`:''}${d.info?`<div class="text-muted text-sm">${d.info}</div>`:''}${d.pendingSettlement?`<div class="text-sm" style="color:var(--warning)">دریافت ثبت‌شده · فاکتور هنوز تسویه نشده</div>`:''}${d.balance!==undefined?`<div class="text-sm">${d.balance>0?'بدهکار فاکتور':d.balance<0?'بستانکار':'تسویه'}: ${formatMoney(Math.abs(d.balance))}</div>`:''}${d.kind==='partyPayment'?'<div class="text-sm">سند مستقل از فاکتور</div>':`<button class="btn btn-outline btn-sm mt-2" onclick="editPayment(${d.id})">ویرایش سند</button>`}</div>`).join(''):'<div class="empty-state">سند پرداختی ثبت نشده است</div>';
+      el.innerHTML=docs.length?docs.map(d=>{
+        const cloudId=String(d.cloudId||'');
+        const cloudPayment=paymentById.get(cloudId);
+        const pending=pendingIds.has(cloudId)||Boolean(d.pendingReversalCommandId);
+        const reversed=reversedIds.has(cloudId)||Boolean(d.reversalCompleted);
+        const linkedCheck=checksByPayment.get(cloudId);
+        const eligible=manager&&cloudPayment&&cloudPayment.payment_kind!=='reversal'&&!pending&&!reversed&&
+          (cloudPayment.method==='cheque'?linkedCheck?.status==='cleared':cloudPayment.is_cleared===true);
+        const action=eligible?`<button class="btn btn-outline btn-sm mt-2" onclick="reverseMobilePayment(${d.id})">برگشت پرداخت</button>`:pending?'<div class="text-sm" style="color:var(--warning)">در صف ثبت برگشت</div>':reversed?'<div class="text-sm" style="color:var(--muted)">برگشت‌شده</div>':'';
+        const edit=d.kind==='partyPayment'||cloudId?'':`<button class="btn btn-outline btn-sm mt-2" onclick="editPayment(${d.id})">ویرایش سند</button>`;
+        return `<div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><b>${d.kind==='partyPayment'?(d.direction==='receive'?'دریافت مستقل':'پرداخت مستقل'):(d.invoiceType==='sale'?'دریافت':'پرداخت')}</b><b>${formatMoney(d.amount)}</b></div><div class="text-muted text-sm">${d.partyName||'بدون طرف‌حساب'} · ${paymentMethodLabel(d.method)} · ${d.jalaliDate||jalaliParts(d.date)}</div>${d.checkNum?`<div class="text-sm">شماره چک: ${d.checkNum} ${d.checkDue?'· سررسید: '+d.checkDue:''}</div>`:''}${d.info?`<div class="text-muted text-sm">${d.info}</div>`:''}${d.pendingSettlement?`<div class="text-sm" style="color:var(--warning)">دریافت ثبت‌شده · فاکتور هنوز تسویه نشده</div>`:''}${d.balance!==undefined?`<div class="text-sm">${d.balance>0?'بدهکار فاکتور':d.balance<0?'بستانکار':'تسویه'}: ${formatMoney(Math.abs(d.balance))}</div>`:''}${d.kind==='partyPayment'?'<div class="text-sm">سند مستقل از فاکتور</div>':''}${edit}${action}</div>`;
+      }).join(''):'<div class="empty-state">سند پرداختی ثبت نشده است</div>';
+    }
+
+    async function reverseMobilePayment(documentId) {
+      const doc=paymentDocuments.find(item=>Number(item.id)===Number(documentId));
+      if(!doc?.cloudId)return toast('سند همگام‌شده برای برگشت پیدا نشد.');
+      const reason=prompt('علت برگشت پرداخت را بنویسید (حداکثر ۵۰۰ حرف):');
+      if(reason===null)return;
+      if(!reason.trim())return toast('ثبت علت برگشت الزامی است.');
+      if(!confirm('پرداخت با یک سند معکوس ثبت می‌شود و سابقه اصلی حذف نخواهد شد. ادامه می‌دهید؟'))return;
+      const core=globalThis.HesabManCore,ctx=globalThis.HesabManContext;
+      if(!core||!ctx)return toast('سرویس حسابداری آماده نیست.');
+      try{
+        const queued=await core.reverseInvoicePayment(ctx,{paymentId:String(doc.cloudId),reason});
+        doc.pendingReversalCommandId=queued.commandId;
+        await put('paymentDocuments',doc);
+        await loadAll();
+        toast('درخواست برگشت روی همین دستگاه ذخیره شد؛ در حال تلاش برای همگام‌سازی.');
+        try{
+          const sync=await core.syncNow(ctx);
+          const result=(sync.paymentReversalResults||[]).find(item=>item.commandId===queued.commandId);
+          if(result?.status==='applied'){
+            doc.reversalCompleted=true;
+            doc.reversalPaymentId=result.result?.reversal_payment_id||null;
+            delete doc.pendingReversalCommandId;
+            await put('paymentDocuments',doc);
+            await syncInvoicesFromCloud();
+            await loadAll();
+            toast('برگشت پرداخت ثبت شد و مانده فاکتور دوباره محاسبه شد.');
+          }else{
+            toast('درخواست برگشت در صف ثبت باقی ماند؛ تا تأیید سرور، مانده قطعی تغییر نمی‌کند.');
+          }
+        }catch(syncError){
+          toast('درخواست برگشت ذخیره شد؛ پس از اتصال و همگام‌سازی ثبت نهایی انجام می‌شود.');
+        }
+        renderPayments();
+      }catch(error){
+        toast('برگشت پرداخت انجام نشد: '+error.message);
+      }
     }
     function editPayment(id) {
       const d=paymentDocuments.find(x=>x.id===id); if(!d)return;
@@ -2800,6 +3068,7 @@
       const inv = invoices.find(x => x.id === id);
       if (!inv) return toast('فاکتور پیدا نشد');
       const party = inv.partyId ? parties.find(p => p.id === inv.partyId) : null;
+      const paymentProjection=invoicePaymentProjection(inv);
       const itemsHtml = (inv.items || []).map(it => `
         <div class="invoice-item">
           <div>
@@ -2815,7 +3084,7 @@
         ${itemsHtml}
         ${Number(inv.discountAmount||0)>0 ? `<div class="text-muted text-sm">جمع کالاها: ${formatMoney(inv.subtotal ?? (inv.items||[]).reduce((s,it)=>s+it.qty*it.price,0))}</div><div class="text-muted text-sm">تخفیف: − ${formatMoney(inv.discountAmount)}</div>` : ''}
         <div style="margin:14px 0;font-weight:700;font-size:1.1rem">مبلغ نهایی: ${formatMoney(inv.total)}</div>
-        ${inv.type==='sale'?`<div class="card" style="padding:10px;margin-top:8px"><div class="text-sm">مبلغ کل فاکتور: <b>${formatMoney(inv.total||0)}</b></div><div class="text-sm" style="color:var(--success)">مجموع دریافتی: <b>${formatMoney(inv.paidAmount||0)}</b></div><div class="text-sm" style="color:var(--warning);font-weight:700">مانده فاکتور: <b>${formatMoney(Math.max(0,(inv.total||0)-(inv.paidAmount||0)))}</b></div></div><div style="margin:6px 0;font-weight:700;color:${saleIsSettled(inv)?'var(--success)':'var(--warning)'}">${saleIsSettled(inv)?'تسویه کامل و وارد محاسبات مالی':'در انتظار تسویه — فعلاً در گزارش مالی اصلی محاسبه نمی‌شود'}</div>${paymentDocuments.filter(d=>Number(d.invoiceId)===Number(inv.id)).length?`<div class="text-sm" style="margin-top:6px"><b>تاریخچه دریافت‌ها:</b>${paymentDocuments.filter(d=>Number(d.invoiceId)===Number(inv.id)).map(d=>`<div class="text-muted">${d.jalaliDate||jalaliParts(d.date)} · ${paymentMethodLabel(d.method)} · ${formatMoney(d.amount)}</div>`).join('')}</div>`:''}${!saleIsSettled(inv)?`<button class="btn btn-outline btn-block mt-2" onclick="openSalePaymentModal(${inv.id})">ثبت دریافت بعدی</button>`:''}`:''}
+        ${inv.type==='sale'?`<div class="card" style="padding:10px;margin-top:8px"><div class="text-sm">مبلغ کل فاکتور: <b>${formatMoney(inv.total||0)}</b></div><div class="text-sm" style="color:var(--success)">دریافتی قطعی: <b>${formatMoney(paymentProjection.confirmedPaid)}</b></div><div class="text-sm" style="color:var(--warning);font-weight:700">مانده قطعی: <b>${formatMoney(paymentProjection.confirmedRemaining)}</b>${paymentProjection.queuedPaid>0?`<div class="text-sm">دریافتی در صف ثبت: <b>${formatMoney(paymentProjection.queuedPaid)}</b></div><div class="text-sm">مانده پس از ثبت صف: <b>${formatMoney(paymentProjection.projectedRemaining)}</b></div>`:''}${paymentProjection.pendingCheque>0?`<div class="text-sm">چک وصول‌نشده: <b>${formatMoney(paymentProjection.pendingCheque)}</b></div>`:''}${paymentProjection.queuedCheque>0?`<div class="text-sm">چک در صف ثبت: <b>${formatMoney(paymentProjection.queuedCheque)}</b></div>`:''}</div></div><div style="margin:6px 0;font-weight:700;color:${saleIsSettled(inv)?'var(--success)':'var(--warning)'}">${saleIsSettled(inv)?'تسویه کامل و وارد محاسبات مالی':'در انتظار تسویه — فعلاً در گزارش مالی اصلی محاسبه نمی‌شود'}</div>${paymentDocuments.filter(d=>Number(d.invoiceId)===Number(inv.id)).length?`<div class="text-sm" style="margin-top:6px"><b>تاریخچه دریافت‌ها:</b>${paymentDocuments.filter(d=>Number(d.invoiceId)===Number(inv.id)).map(d=>`<div class="text-muted">${d.jalaliDate||jalaliParts(d.date)} · ${paymentMethodLabel(d.method)} · ${formatMoney(d.amount)}</div>`).join('')}</div>`:''}${paymentProjection.projectedRemaining>0?`<button class="btn btn-outline btn-block mt-2" onclick="openSalePaymentModal(${inv.id})">ثبت دریافت بعدی</button>`:''}`:''}
         ${inv.note ? `<div class="text-muted text-sm mb-2">توضیحات: ${inv.note}</div>` : ''}
         <div class="flex mt-2" style="flex-wrap:wrap">
           ${['sale','purchase'].includes(inv.type) ? `<button class="btn btn-primary flex-1" onclick="editInvoice(${inv.id})">ویرایش فاکتور</button><button class="btn btn-outline flex-1" onclick="openReturnModal(${inv.id})">ثبت برگشت</button>` : ''}
@@ -2827,15 +3096,35 @@
 
     function openSalePaymentModal(id) {
       const inv=invoices.find(x=>x.id===id); if(!inv||inv.type!=='sale'||saleIsSettled(inv))return;
-      const remaining=Math.max(0,Number(inv.total||0)-Number(inv.paidAmount||0));
-      showModal(`<h3>ثبت دریافت بابت فاکتور فروش</h3><div class="text-sm">مبلغ نهایی: ${formatMoney(inv.total)} · دریافتی قبلی: ${formatMoney(inv.paidAmount||0)} · مانده: ${formatMoney(remaining)}</div><label>مبلغ دریافتی جدید</label><input type="number" id="sp-amount" min="1" max="${remaining}" value="${remaining}"><label>روش دریافت</label><select id="sp-method"><option value="cash">نقدی</option><option value="card">کارت</option><option value="card2card">کارت به کارت</option><option value="transfer">حواله</option></select><label>تاریخ شمسی</label><input id="sp-date" value="${jalaliToday()}"><label>توضیح</label><input id="sp-info"><div class="flex"><button class="btn btn-primary flex-1" onclick="saveSalePayment(${id})">ثبت دریافت</button><button class="btn btn-outline" onclick="viewInvoice(${id})">انصراف</button></div>`);
+      const remaining=invoicePaymentProjection(inv).projectedRemaining;
+      if(remaining<=0)return toast('با احتساب دریافتی‌های در صف، مانده قابل دریافت صفر است');
+      showModal(`<h3>ثبت دریافت بابت فاکتور فروش</h3><div class="text-sm">مبلغ نهایی: ${formatMoney(inv.total)} · دریافتی قطعی: ${formatMoney(invoicePaymentProjection(inv).confirmedPaid)} · مانده پیش‌بینی‌شده: ${formatMoney(remaining)}</div><label>مبلغ دریافتی جدید</label><input type="number" id="sp-amount" min="1" max="${remaining}" value="${remaining}"><label>روش دریافت</label><select id="sp-method"><option value="cash">نقدی</option><option value="card">کارت</option><option value="card2card">کارت به کارت</option><option value="transfer">حواله</option></select><label>تاریخ شمسی</label><input id="sp-date" value="${jalaliToday()}"><label>توضیح</label><input id="sp-info"><div class="flex"><button class="btn btn-primary flex-1" onclick="saveSalePayment(${id})">ثبت دریافت</button><button class="btn btn-outline" onclick="viewInvoice(${id})">انصراف</button></div>`);
     }
     async function saveSalePayment(id) {
       const inv=invoices.find(x=>x.id===id); if(!inv||inv.type!=='sale')return;
       const amount=Number(document.getElementById('sp-amount').value), method=document.getElementById('sp-method').value, jalali=document.getElementById('sp-date').value.trim(), date=parseJalaliDate(jalali), info=document.getElementById('sp-info').value.trim();
-      const remaining=Math.max(0,Number(inv.total||0)-Number(inv.paidAmount||0));
-      if(!Number.isFinite(amount)||amount<=0||amount>remaining)return toast('مبلغ باید بیشتر از صفر و حداکثر برابر مانده فاکتور باشد');
+      const remaining=invoicePaymentProjection(inv).projectedRemaining;
+      if(!Number.isFinite(amount)||amount<=0||amount>remaining)return toast('مبلغ باید بیشتر از صفر و حداکثر برابر مانده پیش‌بینی‌شده باشد');
       if(!date)return toast('تاریخ شمسی معتبر وارد کنید');
+      if(inv.cloudId&&globalThis.HesabManCore?.recordInvoicePayment&&globalThis.HesabManContext){
+        try{
+          const core=globalThis.HesabManCore,context=globalThis.HesabManContext,paidDate=new Date(date);
+          paidDate.setHours(12,0,0,0);
+          const queuedPayment=await core.recordInvoicePayment(context,{invoiceId:String(inv.cloudId),invoiceKind:'sale',method:method==='card2card'?'card':method,amount,paidAt:paidDate.toISOString(),referenceNumber:info});
+          let synced=false;
+          if(navigator.onLine){try{await core.syncNow(context);synced=true;}catch(error){console.warn('Invoice receipt remains queued:',error);}}
+          await syncInvoicesFromCloud();
+          await loadAll();
+          const paymentRows=await core.listLocalEntities({storeId:context.storeId,entityTable:'payments'});
+          const commandRows=await core.listLocalEntities({storeId:context.storeId,entityTable:'payment_commands'});
+          const canonicalPayment=paymentRows.find(row=>String(row.payload?.id||row.entityId)===String(queuedPayment.paymentId)&&!row.deleted);
+          const paymentCommand=commandRows.find(row=>String(row.payload?.id||row.entityId)===String(queuedPayment.paymentId));
+          const failedCommand=['failed','rejected','conflict'].includes(paymentCommand?.syncState);
+          viewInvoice(id);
+          toast(failedCommand?'سرور دریافت را نپذیرفت؛ وضعیت پرداخت نیاز به بررسی دارد':(synced&&canonicalPayment?'دریافت همگام‌سازی و تأیید شد':'دریافت در صف ثبت باقی ماند'));
+        }catch(error){console.error('Could not queue invoice receipt:',error);toast('ثبت دریافت انجام نشد؛ دوباره تلاش کنید');}
+        return;
+      }
       const newPaid=Number(inv.paidAmount||0)+amount; inv.paidAmount=newPaid; inv.balance=Math.max(0,Number(inv.total||0)-newPaid); inv.payMethod=newPaid<Number(inv.total||0)?'credit':method; await put('invoices',inv);
       await add('paymentDocuments',{...ensurePaymentForInvoice({...inv,paidAmount:amount,payMethod:method,date}),amount,method,info,note:'دریافت تکمیلی',pendingSettlement:newPaid<Number(inv.total||0),date,jalaliDate:jalali,invoiceId:inv.id,invoiceType:'sale'});
       for(const d of paymentDocuments.filter(x=>x.invoiceId===id)) { d.pendingSettlement=newPaid<Number(inv.total||0); await put('paymentDocuments',d); }
@@ -2874,7 +3163,8 @@
     function openReturnModal(id) {
       const inv=invoices.find(x=>x.id===id); if(!inv)return;
       const rows=(inv.items||[]).map((it,n)=>{const returned=invoices.filter(x=>x.originalInvoiceId===id).flatMap(x=>x.items||[]).filter(x=>x.productId===it.productId).reduce((a,x)=>a+x.qty,0);const remaining=Math.max(0,it.qty-returned);return `<div class="card" style="padding:10px"><b>${it.name}</b><div class="text-muted">تعداد اولیه: ${it.qty} · باقی‌مانده قابل برگشت: ${remaining}</div><label>تعداد برگشتی</label><input type="number" min="0" max="${remaining}" id="ret-q-${n}" value="0"></div>`;}).join('');
-      showModal(`<h3>${inv.type==='sale'?'برگشت از فروش':'برگشت از خرید'}</h3><p class="text-muted mb-2">تعداد برگشتی هر کالا را وارد کنید.</p>${rows}<label>تاریخ شمسی</label><input id="ret-date" value="${jalaliToday()}"><label>توضیحات</label><input id="ret-note"><button class="btn btn-primary btn-block" onclick="saveReturn(${id})">ثبت برگشت</button><button class="btn btn-outline btn-block mt-2" onclick="closeModal()">انصراف</button>`);
+      showModal(`<h3>${inv.type==='sale'?'برگشت از فروش':'برگشت از خرید'}</h3><p class="text-muted mb-2">تعداد برگشتی هر کالا را وارد کنید.</p>${rows}<label>تاریخ شمسی</label><input id="ret-date" value="${jalaliToday()}"><label>توضیحات</label><input id="ret-note"><button class="btn btn-primary btn-block" onclick="saveReturn(${id},false)">ثبت برگشت</button><label>ارسال چاپ به لپ‌تاپ ویندوزی</label><select id="return-print-device"><option value="">فقط ثبت برگشت</option></select><label>اندازه رسید</label><select id="return-print-width"><option value="58">۵۸ میلی‌متر</option><option value="80">۸۰ میلی‌متر</option></select><button class="btn btn-outline btn-block mt-2" onclick="saveReturn(${id},true)">ثبت برگشت و ارسال برای چاپ</button><button class="btn btn-outline btn-block mt-2" onclick="closeModal()">انصراف</button>`);
+      void loadMobilePrintDevices('return-print-device');
     }
     async function syncLegacyReturnToCloud(ret,original,requestedItems,dateValue) {
       const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
@@ -2941,11 +3231,13 @@
       }
     }
 
-    async function saveReturn(id) {
+    async function saveReturn(id,shouldPrint=false) {
       const original = invoices.find(x => x.id === id);
       if (!original) return;
       const core = globalThis.HesabManCore;
       if (!core?.prepareLegacyReturn) return toast('هسته محاسباتی هنوز بارگذاری نشده؛ چند لحظه بعد دوباره تلاش کنید');
+      const printTargetId=shouldPrint?document.getElementById('return-print-device')?.value||'':'';
+      if(shouldPrint&&!printTargetId)return toast('برای ارسال چاپ، لپ‌تاپ ویندوزی را انتخاب کنید.');
 
       const requestedItems = (original.items || []).flatMap((item, lineIndex) => {
         const quantity = Number(document.getElementById(`ret-q-${lineIndex}`)?.value || 0);
@@ -2994,9 +3286,11 @@
       ret.id=await add('invoices', ret);
       await put('invoices',ret);
       const cloudResult=await syncLegacyReturnToCloud(ret,original,requestedItems,date);
+      let printMessage='';
+      if(shouldPrint){try{await queueMobileInvoicePrint(ret,calculation,printTargetId,document.getElementById('return-print-width')?.value);printMessage=' درخواست چاپ در صف لپ‌تاپ قرار گرفت یا برای ارسال بعدی ذخیره شد.';}catch(error){console.warn('Return print request remains local:',error);printMessage=' برگشت ذخیره شد، اما درخواست چاپ ثبت نشد: '+error.message;}}
       await loadAll();
       closeModal();
-      toast(cloudResult.message||'برگشت با محاسبه دقیق تخفیف و بهای تاریخی ثبت شد');
+      toast((cloudResult.message||'برگشت با محاسبه دقیق تخفیف و بهای تاریخی ثبت شد')+printMessage);
       showPage('reports');
     }
 
@@ -3026,67 +3320,72 @@
       showPage('dashboard');
     }
 
-    // ========== Backup ==========
+    // ========== Shared offline backup ==========
     async function exportBackup() {
-      const data = {
-        version: 1,
-        exportedAt: new Date().toISOString(),
-        products,
-        parties,
-        invoices,
-        checks,
-        staffNotes,
-        staffPersonalExpenses,
-        storeExpenses,
-        paymentDocuments
-      };
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `hesab-man-backup-${new Date().toISOString().slice(0, 10)}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-      toast('بک‌آپ دانلود شد');
+      try {
+        const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
+        if(!core||!context?.storeId)throw new Error('حساب هنوز آماده نیست');
+        const json=await core.createLocalBackup({context});
+        const blob=new Blob([json],{type:'application/json;charset=utf-8'});
+        const url=URL.createObjectURL(blob);
+        const a=document.createElement('a');
+        a.href=url;
+        a.download=`hesab-man-backup-${new Date().toISOString().slice(0,10)}.json`;
+        document.body.appendChild(a);a.click();a.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),1000);
+        toast('فایل پشتیبان کامل ساخته شد');
+      } catch(err) {
+        console.error('Backup export failed:',err);
+        toast('ساخت پشتیبان انجام نشد: '+(err.message||'خطای نامشخص'));
+      }
     }
 
     async function importBackup(e) {
-      const file = e.target.files[0];
-      if (!file) return;
+      const file=e.target.files?.[0];
+      if(!file)return;
+      const previewNode=document.getElementById('backupRestorePreview');
       try {
-        const text = await file.text();
-        const data = JSON.parse(text);
-        if (!data.products) throw new Error('فایل نامعتبر');
-        // clear and re-import
-        for (const storeName of ['products', 'parties', 'invoices', 'checks', 'staffNotes', 'staffPersonalExpenses', 'storeExpenses', 'paymentDocuments']) {
-          const all = await getAll(storeName);
-          for (const item of all) await remove(storeName, item.id);
+        const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
+        if(!core||!context?.storeId)throw new Error('حساب هنوز آماده نیست');
+        const text=await file.text();
+        previewNode.textContent='در حال بررسی فایل پشتیبان...';
+        const plan=await core.previewLocalBackup(text,{context});
+        if(plan.conflicts.length) {
+          previewNode.textContent='بازیابی متوقف شد؛ '+plan.conflicts.length+' تعارض وجود دارد. هیچ داده‌ای تغییر نکرده است.';
+          toast('تعارض در اطلاعات؛ فایل اعمال نشد');
+          return;
         }
-        for (const p of (data.products || [])) await add('products', p);
-        for (const p of (data.parties || [])) await add('parties', p);
-        for (const i of (data.invoices || [])) await add('invoices', i);
-        for (const c of (data.checks || [])) await add('checks', c);
-        for (const s of (data.staffNotes || [])) await add('staffNotes', s);
-        for (const x of (data.staffPersonalExpenses || [])) await add('staffPersonalExpenses', x);
-        for (const x of (data.storeExpenses || [])) await add('storeExpenses', x);
-        for (const d of (data.paymentDocuments || [])) await add('paymentDocuments', d);
+        previewNode.textContent='آماده افزودن '+plan.additions+' رکورد؛ '+plan.identical+' رکورد یکسان. cursor اختصاصی مبدأ که منتقل نمی‌شود: '+plan.skippedDeviceLocalState+'. اطلاعات فعلی حفظ می‌شود.';
+        if(!confirm('فایل معتبر است. اطلاعات جدید به‌صورت امن اضافه شود؟ هیچ داده فعلی حذف یا جایگزین نمی‌شود.'))return;
+        const result=await core.restoreLocalBackup(text,{context});
+        await syncProductsFromCloud({skipNetworkSync:true});
+        await syncOperationsFromCloud({skipNetworkSync:true});
+        await syncInvoicesFromCloud();
         await loadAll();
-        toast('بازیابی با موفقیت انجام شد');
+        previewNode.textContent='بازیابی انجام شد؛ '+result.added+' رکورد اضافه شد.';
+        toast('بازیابی امن با موفقیت انجام شد');
         showPage('dashboard');
-      } catch (err) {
-        toast('خطا در خواندن فایل');
-        console.error(err);
+      } catch(err) {
+        console.error('Backup restore failed:',err);
+        const message=err.code==='backup_pending_sync_commands_require_source_device'
+          ? 'برای انتقال امن، ابتدا دستگاه مبدأ را آنلاین و کامل همگام کنید و سپس پشتیبان تازه بگیرید.'
+          : 'بازیابی انجام نشد؛ اطلاعات فعلی حفظ شدند. '+(err.code||err.message||'فایل نامعتبر');
+        previewNode.textContent=message;
+        toast(message);
+      } finally {
+        e.target.value='';
       }
-      e.target.value = '';
     }
 
     // ========== Init ==========
     let hesabManStarted = false;
-    async function syncProductsFromCloud({ skipNetworkSync = false } = {}) {
+    async function syncProductsFromCloud({ skipNetworkSync = false, allowPrune = false } = {}) {
       const core = globalThis.HesabManCore;
       const context = globalThis.HesabManContext;
       if (!core || !context) return false;
-      let syncCompleted = skipNetworkSync;
+      // Skipping the network is not proof of a successful authoritative sync.
+      // Only prune cloud-mirrored legacy rows after a successful sync in this session.
+      let syncCompleted = allowPrune;
       if (!skipNetworkSync && navigator.onLine) {
         try {
           await core.syncNow(context);
@@ -3172,7 +3471,10 @@
               localInvoiceId,productIdMap,localSupplierId:supplier?.id||null,
               localOriginalInvoiceId:originalLocalId
             });
-            await put('invoices',mirror.invoice);
+            await put('invoices',{...mirror.invoice,
+              ...(invoice.localPaymentBalance?{localPaymentBalance:invoice.localPaymentBalance}:{}),
+              ...(invoice.localPaymentSummary?{localPaymentSummary:invoice.localPaymentSummary}:{})
+            });
             for(const document of mirror.paymentDocuments){
               const existing=localPayments.find(item=>String(item.cloudId||'')===String(document.cloudId)&&Number(item.invoiceId)===Number(localInvoiceId));
               if(existing){await put('paymentDocuments',{...document,id:existing.id});}
@@ -3215,10 +3517,11 @@
       }catch(error){console.warn('Pending invoice scan deferred:',error);}
     }
 
-    async function syncOperationsFromCloud({skipNetworkSync=false}={}) {
+    async function syncOperationsFromCloud({skipNetworkSync=false,allowPrune=false}={}) {
       const core=globalThis.HesabManCore,context=globalThis.HesabManContext;
       if(!core||!context)return;
-      let syncCompleted=skipNetworkSync;
+      // A local-only refresh after backup restore must never prune existing rows.
+      let syncCompleted=allowPrune;
       if(!skipNetworkSync&&navigator.onLine){
         try{await core.syncNow(context);syncCompleted=true;}
         catch(error){console.warn('Operations sync deferred; local queue preserved:',error);}
@@ -3280,17 +3583,19 @@
           try { await navigator.serviceWorker.register('sw.js'); } catch (e) {}
         }
         void syncProductsFromCloud().then(async completed => {
-          await syncOperationsFromCloud({skipNetworkSync:completed});
+          await syncOperationsFromCloud({skipNetworkSync:completed,allowPrune:completed});
           await syncInvoicesFromCloud();
           await syncPendingInvoicesToCloud();
           await syncInvoicesFromCloud();
+          await flushMobilePrintOutbox(true);
         });
         window.addEventListener('online', async () => {
           const completed = await syncProductsFromCloud();
-          await syncOperationsFromCloud({skipNetworkSync:completed});
+          await syncOperationsFromCloud({skipNetworkSync:completed,allowPrune:completed});
           await syncInvoicesFromCloud();
           await syncPendingInvoicesToCloud();
           await syncInvoicesFromCloud();
+          await flushMobilePrintOutbox(true);
         });
       } catch (error) {
         hesabManStarted = false;
@@ -3306,6 +3611,7 @@
       if (e.target.id === 'modal') closeModal();
     });
   </script>
+<script src="../shared/vendor/html5-qrcode-2.3.9.min.js"></script>
 <script type="module" src="../shared/core-bridge.js"></script>
 <script type="module" src="../shared/supabase-auth-bridge.js"></script>
 </body>

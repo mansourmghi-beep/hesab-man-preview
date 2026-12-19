@@ -415,6 +415,19 @@ export async function archiveProduct(context, productId, { db, commandId } = {})
   }, { db });
 }
 
+const STOCK_RECONCILIATION_ERRORS = new Set([
+  'stock_projection_needs_reconciliation',
+  'stock_projection_checkpoint_missing',
+  'stock_projection_mixed_sequence_metadata',
+  'stock_projection_sequence_invalid',
+  'stock_projection_duplicate_sequence',
+  'stock_projection_server_revision_invalid'
+]);
+
+export function isInventoryReconciliationError(error) {
+  return STOCK_RECONCILIATION_ERRORS.has(String(error?.message || error || ''));
+}
+
 export async function listProducts(context, { db, includeInactive = false } = {}) {
   const storeId = requiredText(context?.storeId, 'context_store_id');
   const records = await listLocalEntities({ storeId, entityTable: 'products', includeDeleted: false }, { db });
@@ -422,12 +435,21 @@ export async function listProducts(context, { db, includeInactive = false } = {}
   const categoryRows=await listProductCategories(context,{db});
   const categoryNames=new Map(categoryRows.map(category=>[String(category.id),category.name]));
   const products = await Promise.all(active.map(async record => {
-    const inventory = await getProductInventory(context, record.entityId, { db });
+    let inventory = null;
+    let inventoryError = null;
+    try {
+      inventory = await getProductInventory(context, record.entityId, { db });
+    } catch (error) {
+      if (!isInventoryReconciliationError(error)) throw error;
+      inventoryError = String(error.message || 'stock_reconciliation_required');
+    }
     return Object.freeze({
       ...record.payload,
-      stock: inventory.quantity,
-      inventoryValue: inventory.inventoryValue,
-      averageCost: inventory.averageCost,
+      stock: inventory ? inventory.quantity : null,
+      inventoryValue: inventory ? inventory.inventoryValue : null,
+      averageCost: inventory ? inventory.averageCost : null,
+      inventoryStatus: inventory ? 'available' : 'reconciliation_required',
+      inventoryError,
       legacyId: record.localMetadata?.legacyId ?? null,
       categoryName: record.payload.category_id ? (categoryNames.get(String(record.payload.category_id)) ?? null) : (record.localMetadata?.categoryName ?? null),
       entityRevision: record.entityRevision,

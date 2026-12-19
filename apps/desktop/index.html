@@ -55,6 +55,7 @@
   <div class="crumb"><strong id="pageTitle">نمای کلی</strong><span> / حساب من ۲۱</span></div>
   <div class="top-actions">
     <span class="desktop-connection" id="desktopConnectionStatus">در حال بررسی اتصال…</span>
+    <button class="btn soft" id="desktopPrintQueueButton" type="button" onclick="setPage('صف چاپ',this)">صف چاپ (۰)</button>
     <button class="btn soft" type="button" onclick="lockDesktopAuth()">خروج از حساب</button>
     <span class="avatar" aria-label="گالری پرشین">گ</span>
   </div>
@@ -69,7 +70,7 @@
 <div class="nav-label">فضای کاری</div>
 <button class="navitem active" onclick="setPage('نمای کلی',this)"><span class="ico">⌂</span>داشبورد</button>
 <button class="navitem" onclick="toggleMenu('inventory',this)"><span class="ico">▦</span>انبار و کالاها <span class="chev">⌄</span></button><div class="submenu open" id="inventory"><button class="subitem selected" onclick="setPage('موجودی انبار',this)">موجودی انبار</button><button class="subitem" onclick="setPage('افزودن کالای جدید',this)">افزودن کالای جدید</button><button class="subitem" onclick="setPage('دسته‌بندی کالاها',this)">دسته‌بندی کالاها</button></div>
-<button class="navitem" onclick="toggleMenu('invoices',this)"><span class="ico">▤</span>فاکتورها <span class="chev">⌄</span></button><div class="submenu" id="invoices"><button class="subitem" onclick="setPage('فاکتور خرید',this)">فاکتور خرید</button><button class="subitem" onclick="setPage('فاکتور فروش',this)">فاکتور فروش</button><button class="subitem" onclick="setPage('فهرست فاکتورها',this)">فهرست فاکتورها</button><button class="subitem" onclick="setPage('برگشت از خرید',this)">فاکتور برگشت از خرید</button><button class="subitem" onclick="setPage('برگشت از فروش',this)">فاکتور برگشت از فروش</button></div>
+<button class="navitem" onclick="toggleMenu('invoices',this)"><span class="ico">▤</span>فاکتورها <span class="chev">⌄</span></button><div class="submenu" id="invoices"><button class="subitem" onclick="setPage('فاکتور خرید',this)">فاکتور خرید</button><button class="subitem" onclick="setPage('فاکتور فروش',this)">فاکتور فروش</button><button class="subitem" onclick="setPage('فهرست فاکتورها',this)">فهرست فاکتورها</button><button class="subitem" onclick="setPage('صف چاپ',this)">صف چاپ رسیدهای موبایل</button><button class="subitem" onclick="setPage('برگشت از خرید',this)">فاکتور برگشت از خرید</button><button class="subitem" onclick="setPage('برگشت از فروش',this)">فاکتور برگشت از فروش</button></div>
 <button class="navitem" onclick="toggleMenu('accounts',this)"><span class="ico">◫</span>حساب‌ها و اسناد <span class="chev">⌄</span></button><div class="submenu" id="accounts"><button class="subitem" onclick="setPage('طرف‌حساب‌ها',this)">طرف‌حساب‌ها</button><button class="subitem" onclick="setPage('هزینه‌های فروشگاه',this)">هزینه‌های فروشگاه</button><button class="subitem" onclick="setPage('اسناد پرداختی',this)">اسناد پرداختی</button><button class="subitem" onclick="setPage('چک‌ها',this)">چک‌ها</button></div>
 <button class="navitem" onclick="toggleMenu('reports',this)"><span class="ico">▥</span>گزارش‌ها <span class="chev">⌄</span></button><div class="submenu" id="reports"><button class="subitem" onclick="setPage('گزارش فروش',this)">گزارش فروش</button><button class="subitem" onclick="setPage('گزارش خرید',this)">گزارش خرید</button><button class="subitem" onclick="setPage('گردش کالا',this)">گردش کالا</button></div>
 <div class="nav-label">مدیریت</div><button class="navitem" onclick="setPage('فروشنده‌ها',this)"><span class="ico">♙</span>فروشنده‌ها</button><button class="navitem" onclick="setPage('پشتیبان‌گیری',this)"><span class="ico">◷</span>پشتیبان‌گیری</button><button class="navitem" onclick="setPage('تنظیمات',this)"><span class="ico">⚙</span>تنظیمات</button>
@@ -81,6 +82,7 @@ function setPage(name,el){document.getElementById('pageTitle').textContent=name;
 function openProduct(name,emoji,price,stock,cat){document.getElementById('pName').textContent=name;document.getElementById('pEmoji').textContent=emoji;document.getElementById('pPrice').textContent=price+' تومان';document.getElementById('pMeta').textContent=cat+' · موجودی: '+stock;document.getElementById('overlay').classList.add('show')}
 function closeProduct(){document.getElementById('overlay').classList.remove('show')}
 </script>
+<script src="../shared/vendor/html5-qrcode-2.3.9.min.js"></script>
 <script type="module" src="./auth.js"></script>
 <script type="module" src="../shared/core-bridge.js"></script>
 <script type="module" src="../shared/supabase-auth-bridge.js"></script>

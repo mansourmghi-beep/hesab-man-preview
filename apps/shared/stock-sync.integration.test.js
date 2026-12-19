@@ -41,6 +41,8 @@ function makeStockCommand() {
     actorId: userId,
     entityType: 'stock_commands',
     entityId: commandId,
+    stockSequence: 1,
+    stockBasis: { version: 1, products: [{ product_id: productId, base_stock_revision: 0, predecessor_invoice_ids: [], predecessor_stock_command_ids: [] }] },
     operation: 'insert',
     baseRevision: 0,
     createdAt: '2026-12-16T00:00:00.000Z',

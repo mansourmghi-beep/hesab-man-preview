@@ -1,0 +1,1 @@
+drop index if exists public.invoices_store_idempotency_uq; drop index if exists public.payments_store_idempotency_uq; drop index if exists public.stock_movements_store_idempotency_uq;

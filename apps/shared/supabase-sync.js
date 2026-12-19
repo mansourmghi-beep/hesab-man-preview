@@ -7,6 +7,14 @@
 import { getLocalEntity } from './offline-repository.js';
 import {
   listSyncCommands,
+  listCheckTransitionCommands,
+  markCheckTransitionSending,
+  acknowledgeCheckTransitionCommand,
+  failCheckTransitionCommand,
+  listPaymentReversalCommands,
+  markPaymentReversalSending,
+  acknowledgePaymentReversalCommand,
+  failPaymentReversalCommand,
   markSyncCommandSending,
   acknowledgeSyncCommand,
   recordSyncConflict,
@@ -15,6 +23,7 @@ import {
   saveSyncCursor
 } from './sync-queue.js';
 import { markLocalEntitySynced, markLocalEntityConflict, markLocalEntityFailed } from './offline-repository.js';
+import { createStockBasis } from './stock-basis.js';
 
 const SUPPORTED_ENTITIES = new Set([
   'product_categories',
@@ -67,14 +76,32 @@ export function toSupabaseSyncChange(command, context) {
   if (command.entityType === 'stock_commands' && !sameId(command.entityId, command.commandId)) {
     throw new Error('stock_command_id_must_match_idempotency_key');
   }
-  return Object.freeze({
+  const envelope = {
     entity_table: command.entityType,
     entity_id: command.entityId,
     operation: command.operation,
     idempotency_key: command.commandId,
     base_revision: command.baseRevision,
     payload: command.payload
-  });
+  };
+  if (command.entityType === 'stock_commands') {
+    if (!Number.isSafeInteger(command.stockSequence) || command.stockSequence < 1) {
+      throw new Error('stock_command_sequence_required');
+    }
+    let basis;
+    try {
+      basis = createStockBasis(command.stockBasis);
+    } catch {
+      throw new Error('stock_command_basis_required');
+    }
+    if (basis.products.length !== 1 ||
+        basis.products[0].product_id !== String(command.payload.product_id || '').toLowerCase()) {
+      throw new Error('stock_command_basis_product_mismatch');
+    }
+    envelope.device_sequence = command.stockSequence;
+    envelope.stock_basis = basis;
+  }
+  return Object.freeze(envelope);
 }
 
 function assertContext(context) {
@@ -232,6 +259,10 @@ export async function syncWithSupabase({
   applyRemoteChanges,
   queue = {
     listSyncCommands,
+    listCheckTransitionCommands,
+    markCheckTransitionSending,
+    acknowledgeCheckTransitionCommand,
+    failCheckTransitionCommand,
     markSyncCommandSending,
     acknowledgeSyncCommand,
     recordSyncConflict,
@@ -256,6 +287,59 @@ export async function syncWithSupabase({
   if (!Number.isInteger(maxPullPages) || maxPullPages < 1 || maxPullPages > 50) throw new RangeError('invalid_max_pull_pages');
 
   const queueOptions = db ? { db } : {};
+  const paymentReversalResults = [];
+  if (MANAGER_ROLES.has(context.role) && queue.listPaymentReversalCommands) {
+    const reversals = await queue.listPaymentReversalCommands({storeId:context.storeId}, queueOptions);
+    for (const reversal of reversals) {
+      if (!queue.markPaymentReversalSending || !queue.acknowledgePaymentReversalCommand) break;
+      await queue.markPaymentReversalSending(reversal.commandId, queueOptions);
+      const {data,error} = await supabase.rpc('reverse_invoice_payment_idempotent', {
+        p_command_id: reversal.commandId,
+        p_payment_id: reversal.paymentId,
+        p_reason: reversal.reason
+      });
+      if (!error) {
+        await queue.acknowledgePaymentReversalCommand(reversal.commandId,{result:data,...queueOptions});
+        paymentReversalResults.push({commandId:reversal.commandId,status:'applied',result:data});
+      } else if (error.code === '42883' || error.code === 'PGRST202') {
+        paymentReversalResults.push({commandId:reversal.commandId,status:'awaiting_server_support'});
+      } else if (['42501','22023','P0001','23514','23505'].includes(error.code)) {
+        if (queue.failPaymentReversalCommand) await queue.failPaymentReversalCommand(reversal.commandId,error.message||error.code,queueOptions);
+        paymentReversalResults.push({commandId:reversal.commandId,status:'failed'});
+      } else {
+        throw error;
+      }
+    }
+  }
+  const checkTransitionResults = [];
+  if (MANAGER_ROLES.has(context.role) && queue.listCheckTransitionCommands) {
+    const transitions = await queue.listCheckTransitionCommands({storeId:context.storeId}, queueOptions);
+    for (const transition of transitions) {
+      if (!queue.markCheckTransitionSending || !queue.acknowledgeCheckTransitionCommand) break;
+      await queue.markCheckTransitionSending(transition.commandId, queueOptions);
+      const {data,error} = await supabase.rpc('transition_check_idempotent', {
+        p_command_id: transition.commandId,
+        p_check_id: transition.checkId,
+        p_new_status: transition.newStatus,
+        p_cleared_at: transition.clearedAt
+      });
+      if (!error) {
+        await queue.acknowledgeCheckTransitionCommand(transition.commandId,{result:data,...queueOptions});
+        checkTransitionResults.push({commandId:transition.commandId,status:'applied'});
+      } else if (error.code === '42883' || error.code === 'PGRST202') {
+        // The staging RPC migration has not been installed yet. Keep the durable
+        // command for a later sync and continue syncing unrelated accounting data.
+        checkTransitionResults.push({commandId:transition.commandId,status:'awaiting_server_support'});
+      } else if (['42501','22023','P0001','23514','23505'].includes(error.code)) {
+        if (queue.failCheckTransitionCommand) {
+          await queue.failCheckTransitionCommand(transition.commandId,error.message||error.code,queueOptions);
+        }
+        checkTransitionResults.push({commandId:transition.commandId,status:'failed'});
+      } else {
+        throw error;
+      }
+    }
+  }
   const localCommands = await queue.listSyncCommands({
     storeId: context.storeId,
     statuses: ['pending', 'sending']
@@ -263,7 +347,30 @@ export async function syncWithSupabase({
   const roleEligible = COMMAND_ROLES.has(context.role) ? localCommands : [];
   const pending = [];
   let deferredInvoicePaymentCommands = 0;
+  let deferredUnsupportedCommands = 0;
+  let deferredStockBasisCommands = 0;
   for (const command of roleEligible) {
+    // New command contracts stay durable in the outbox until their matching
+    // server RPC/inbox implementation is deployed. Never let one unsupported
+    // command block unrelated accounting synchronization.
+    if (!SUPPORTED_ENTITIES.has(command.entityType)) {
+      deferredUnsupportedCommands += 1;
+      continue;
+    }
+    if (command.entityType === 'stock_commands') {
+      try {
+        const basis = createStockBasis(command.stockBasis);
+        if (basis.products.length !== 1 ||
+            basis.products[0].product_id !== String(command.payload?.product_id || '').toLowerCase()) {
+          throw new Error('stock_command_basis_product_mismatch');
+        }
+      } catch {
+        // Preserve pre-contract commands locally; never guess their missing
+        // predecessor chain or let them block unrelated accounting sync.
+        deferredStockBasisCommands += 1;
+        continue;
+      }
+    }
     if (command.entityType === 'payment_commands') {
       const invoiceId = command.payload?.invoice_id;
       const invoice = invoiceId ? await (queue.getLocalEntity || getLocalEntity)({
@@ -310,9 +417,13 @@ export async function syncWithSupabase({
   });
 
   return Object.freeze({
+    paymentReversalResults: Object.freeze(paymentReversalResults),
+    checkTransitionResults: Object.freeze(checkTransitionResults),
     pushedCommands: pending.length,
     skippedLocalCommands: localCommands.length - pending.length,
     deferredInvoicePaymentCommands,
+    deferredUnsupportedCommands,
+    deferredStockBasisCommands,
     pushBatches: Object.freeze(pushes),
     backgroundInboxProcess,
     pull

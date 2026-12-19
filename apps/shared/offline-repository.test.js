@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {
   prepareRemoteChanges, prepareLocalEntityMutation, saveLocalEntity,
   applyRemoteChanges, getLocalEntity, listLocalConflicts, markLocalEntitySynced,
-  saveLocalEntityBatch
+  markLocalEntityConflict, markLocalEntityFailed,
+  saveLocalEntityBatch, saveStockPostIntent, captureAndSaveStockPostIntent
 } from './offline-repository.js';
 
 const context = { storeId: 'a2b3c4d5-1111-4222-8333-123456789abc' };
@@ -174,7 +175,8 @@ function createFakeDatabase() {
     sync_commands: 'commandId',
     local_conflicts: 'conflictId',
     sync_cursors: 'storeId',
-    device_identity: 'key'
+    device_identity: 'key',
+    device_settings: 'key'
   };
   const stores = new Map(Object.keys(keyPaths).map(name => [name, new Map()]));
   return {
@@ -256,6 +258,137 @@ function createFakeDatabase() {
     }
   };
 }
+
+
+test('captures invoice stock basis and persists intent, local marker and sequence atomically', async () => {
+  const db = createFakeDatabase();
+  const invoiceId = 'e2b3c4d5-1111-4222-8333-123456789abc';
+  const productId = 'f2b3c4d5-1111-4222-8333-123456789abc';
+  const stockCommandId = '1a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10';
+  const invoiceCommandId = '2a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10';
+  const invoiceKey = [mutationContext.storeId,'invoices',invoiceId].join('|');
+  const itemId = '3a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10';
+  db.stores.get('local_entities').set(invoiceKey, {
+    key: invoiceKey, storeId: mutationContext.storeId, entityTable: 'invoices',
+    entityId: invoiceId, serverRevision: 0, entityRevision: 1, deleted: false,
+    payload: { id: invoiceId, store_id: mutationContext.storeId, status: 'draft', invoice_kind: 'sale' },
+    localMetadata: {}
+  });
+  const itemKey = [mutationContext.storeId,'invoice_items',itemId].join('|');
+  db.stores.get('local_entities').set(itemKey, {
+    key: itemKey, storeId: mutationContext.storeId, entityTable: 'invoice_items',
+    entityId: itemId, serverRevision: 0, entityRevision: 1, deleted: false,
+    payload: { id: itemId, store_id: mutationContext.storeId, invoice_id: invoiceId, product_id: productId, quantity: 2 }
+  });
+  const movementKey = [mutationContext.storeId,'stock_movements','4a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10'].join('|');
+  db.stores.get('local_entities').set(movementKey, {
+    key: movementKey, storeId: mutationContext.storeId, entityTable: 'stock_movements',
+    entityId: '4a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10', serverRevision: 14, deleted: false,
+    payload: { id: '4a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10', store_id: mutationContext.storeId, product_id: productId, quantity_delta: 5 }
+  });
+  db.stores.get('sync_commands').set(stockCommandId, {
+    commandId: stockCommandId, storeId: mutationContext.storeId, deviceId: mutationContext.deviceId,
+    actorId: mutationContext.userId, entityType: 'stock_commands', entityId: stockCommandId,
+    operation: 'insert', baseRevision: 0, schemaVersion: 1, stockSequence: 1, status: 'pending',
+    payload: { id: stockCommandId, store_id: mutationContext.storeId, product_id: productId, action: 'opening', quantity: 5 }
+  });
+  db.stores.get('device_settings').set('stock-sequence:' + mutationContext.storeId + ':' + mutationContext.deviceId, {
+    key: 'stock-sequence:' + mutationContext.storeId + ':' + mutationContext.deviceId, value: 1
+  });
+
+  const first = await captureAndSaveStockPostIntent({ context: mutationContext, invoiceId, commandId: invoiceCommandId }, { db });
+  assert.equal(first.duplicate, false);
+  assert.equal(first.sequence, 2);
+  assert.deepEqual(first.stockBasis.products[0], {
+    product_id: productId, base_stock_revision: 14,
+    predecessor_invoice_ids: [], predecessor_stock_command_ids: [stockCommandId]
+  });
+  const savedInvoice = db.stores.get('local_entities').get(invoiceKey);
+  assert.equal(savedInvoice.localMetadata.locallyPosted, true);
+  assert.equal(savedInvoice.localMetadata.stockPostCommandId, invoiceCommandId);
+  assert.equal(db.stores.get('sync_commands').get(invoiceCommandId).payload.device_sequence, 2);
+  assert.equal(db.stores.get('sync_commands').get(invoiceCommandId).stockSequence, 2);
+  assert.equal(db.stores.get('device_settings').get('stock-sequence:' + mutationContext.storeId + ':' + mutationContext.deviceId).value, 2);
+
+  const retry = await captureAndSaveStockPostIntent({ context: mutationContext, invoiceId }, { db });
+  assert.equal(retry.duplicate, true);
+  assert.equal(retry.command.commandId, invoiceCommandId);
+  assert.equal(db.stores.get('device_settings').get('stock-sequence:' + mutationContext.storeId + ':' + mutationContext.deviceId).value, 2);
+});
+
+test('chains a second offline invoice behind the first invoice intent', async () => {
+  const db = createFakeDatabase();
+  const firstInvoiceId = 'e2b3c4d5-1111-4222-8333-123456789abc';
+  const secondInvoiceId = 'f2b3c4d5-1111-4222-8333-123456789abc';
+  const productId = 'a2b3c4d5-2222-4222-8333-123456789abc';
+  const firstItemId = 'b2b3c4d5-2222-4222-8333-123456789abc';
+  const secondItemId = 'c2b3c4d5-2222-4222-8333-123456789abc';
+  const firstCommandId = 'd2b3c4d5-2222-4222-8333-123456789abc';
+  const secondCommandId = 'e2b3c4d5-2222-4222-8333-123456789abc';
+  const firstKey = [mutationContext.storeId,'invoices',firstInvoiceId].join('|');
+  const secondKey = [mutationContext.storeId,'invoices',secondInvoiceId].join('|');
+  for (const [invoiceId,key,itemId] of [
+    [firstInvoiceId,firstKey,firstItemId],
+    [secondInvoiceId,secondKey,secondItemId]
+  ]) {
+    db.stores.get('local_entities').set(key, {
+      key, storeId: mutationContext.storeId, entityTable: 'invoices',
+      entityId: invoiceId, serverRevision: 0, entityRevision: 1, deleted: false,
+      payload: { id: invoiceId, store_id: mutationContext.storeId, status: 'draft', invoice_kind: 'sale' },
+      localMetadata: {}
+    });
+    const itemKey = [mutationContext.storeId,'invoice_items',itemId].join('|');
+    db.stores.get('local_entities').set(itemKey, {
+      key: itemKey, storeId: mutationContext.storeId, entityTable: 'invoice_items',
+      entityId: itemId, serverRevision: 0, entityRevision: 1, deleted: false,
+      payload: { id: itemId, store_id: mutationContext.storeId, invoice_id: invoiceId, product_id: productId, quantity: 1 }
+    });
+  }
+
+  const first = await captureAndSaveStockPostIntent({
+    context: mutationContext, invoiceId: firstInvoiceId, commandId: firstCommandId
+  }, { db });
+  const second = await captureAndSaveStockPostIntent({
+    context: mutationContext, invoiceId: secondInvoiceId, commandId: secondCommandId
+  }, { db });
+
+  assert.equal(first.sequence, 1);
+  assert.equal(second.sequence, 2);
+  assert.deepEqual(second.stockBasis.products[0].predecessor_invoice_ids,[firstInvoiceId]);
+  assert.deepEqual(second.stockBasis.products[0].predecessor_stock_command_ids,[]);
+  assert.equal(db.stores.get('sync_commands').get(secondCommandId).stockSequence,2);
+  assert.equal(db.stores.get('device_settings').get(
+    'stock-sequence:' + mutationContext.storeId + ':' + mutationContext.deviceId
+  ).value,2);
+});
+
+test('fails closed without changing invoice or outbox when predecessor lacks durable sequence', async () => {
+  const db = createFakeDatabase();
+  const invoiceId = 'e2b3c4d5-1111-4222-8333-123456789abc';
+  const productId = 'f2b3c4d5-1111-4222-8333-123456789abc';
+  const stockCommandId = '1a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10';
+  const invoiceKey = [mutationContext.storeId,'invoices',invoiceId].join('|');
+  const itemId = '3a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10';
+  db.stores.get('local_entities').set(invoiceKey, {
+    key: invoiceKey, storeId: mutationContext.storeId, entityTable: 'invoices',
+    entityId: invoiceId, serverRevision: 0, entityRevision: 1, deleted: false,
+    payload: { id: invoiceId, store_id: mutationContext.storeId, status: 'draft' }, localMetadata: {}
+  });
+  const itemKey = [mutationContext.storeId,'invoice_items',itemId].join('|');
+  db.stores.get('local_entities').set(itemKey, {
+    key: itemKey, storeId: mutationContext.storeId, entityTable: 'invoice_items',
+    entityId: itemId, serverRevision: 0, entityRevision: 1, deleted: false,
+    payload: { id: itemId, store_id: mutationContext.storeId, invoice_id: invoiceId, product_id: productId, quantity: 1 }
+  });
+  db.stores.get('sync_commands').set(stockCommandId, {
+    commandId: stockCommandId, storeId: mutationContext.storeId, deviceId: mutationContext.deviceId,
+    entityType: 'stock_commands', entityId: stockCommandId, status: 'pending',
+    payload: { id: stockCommandId, product_id: productId }
+  });
+  await assert.rejects(() => captureAndSaveStockPostIntent({ context: mutationContext, invoiceId }, { db }), /stock_basis_unsequenced_predecessor/);
+  assert.equal(db.stores.get('sync_commands').size, 1);
+  assert.equal(db.stores.get('local_entities').get(invoiceKey).localMetadata.locallyPosted, undefined);
+});
 
 test('saves local entities and outbox commands atomically and retries idempotently', async () => {
   const db = createFakeDatabase();
@@ -392,15 +525,109 @@ test('saves a product and its opening stock command atomically', async () => {
       notes: 'موجودی افتتاحیه'
     }
   };
-  const results = await saveLocalEntityBatch([productMutation, stockMutation], { db });
-  assert.equal(results.length, 2);
+  const secondStockCommandId = '7a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10';
+  const adjustmentMutation = {
+    context: mutationContext,
+    entityTable: 'stock_commands',
+    entityId: secondStockCommandId,
+    commandId: secondStockCommandId,
+    operation: 'insert',
+    baseRevision: 0,
+    payload: {
+      id: secondStockCommandId,
+      store_id: mutationContext.storeId,
+      action: 'adjustment_in',
+      product_id: localEntityId,
+      quantity: 1,
+      unit_cost_toman: 250,
+      notes: 'اصلاح موجودی'
+    }
+  };
+  const results = await saveLocalEntityBatch([productMutation, stockMutation, adjustmentMutation], { db });
+  assert.equal(results.length, 3);
   assert.equal(results.every(result => result.duplicate === false), true);
-  assert.equal(db.stores.get('local_entities').size, 2);
-  assert.equal(db.stores.get('sync_commands').size, 2);
+  assert.equal(db.stores.get('local_entities').size, 3);
+  assert.equal(db.stores.get('sync_commands').size, 3);
+  const queuedOpening = db.stores.get('sync_commands').get(stockCommandId);
+  const queuedAdjustment = db.stores.get('sync_commands').get(secondStockCommandId);
+  assert.equal(queuedOpening.stockSequence, 1);
+  assert.deepEqual(queuedOpening.stockBasis.products[0].predecessor_stock_command_ids, []);
+  assert.equal(queuedAdjustment.stockSequence, 2);
+  assert.deepEqual(queuedAdjustment.stockBasis.products[0].predecessor_stock_command_ids, [stockCommandId]);
+  assert.deepEqual(results[2].stockBasis, queuedAdjustment.stockBasis);
+  assert.equal(db.stores.get('device_settings').get(
+    'stock-sequence:' + mutationContext.storeId + ':' + mutationContext.deviceId
+  ).value, 2);
   const product = await getLocalEntity({
     storeId: mutationContext.storeId, entityTable: 'products', entityId: localEntityId
   }, { db });
   assert.equal(product.localMetadata.categoryName, 'لوازم');
+});
+
+test('standalone manual stock commands share the durable sequence with post intents', async () => {
+  const db = createFakeDatabase();
+  const stockId = '9a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10';
+  const input = {
+    context: mutationContext, entityTable: 'stock_commands',
+    commandId: stockId, operation: 'insert', baseRevision: 0,
+    payload: {
+      id: stockId, store_id: mutationContext.storeId,
+      action: 'adjustment_in', product_id: localEntityId,
+      quantity: 2, unit_cost_toman: 150, notes: 'اصلاح آزمایشی'
+    }
+  };
+  const first = await saveLocalEntity(input, { db });
+  assert.equal(first.sequence, 1);
+  assert.equal(first.command.stockSequence, 1);
+  assert.deepEqual(first.stockBasis.products, [{
+    product_id: localEntityId, base_stock_revision: 0,
+    predecessor_invoice_ids: [], predecessor_stock_command_ids: []
+  }]);
+  assert.deepEqual(first.command.stockBasis, first.stockBasis);
+  const retry = await saveLocalEntity(input, { db });
+  assert.equal(retry.duplicate, true);
+  assert.equal(retry.sequence, 1);
+  assert.equal(db.stores.get('device_settings').get(
+    'stock-sequence:' + mutationContext.storeId + ':' + mutationContext.deviceId
+  ).value, 1);
+});
+
+test('manual stock commands and invoice post intents consume one shared sequence', async () => {
+  const db = createFakeDatabase();
+  const stockId = '9b3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10';
+  const manual = await saveLocalEntity({
+    context: mutationContext, entityTable: 'stock_commands',
+    commandId: stockId, operation: 'insert', baseRevision: 0,
+    payload: {
+      id: stockId, store_id: mutationContext.storeId,
+      action: 'adjustment_in', product_id: localEntityId,
+      quantity: 1, unit_cost_toman: 100, notes: 'اصلاح'
+    }
+  }, { db });
+  const intent = await saveStockPostIntent({
+    context: mutationContext,
+    invoiceId: '5b3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+    commandId: '6b3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+    stockBasis: stockBasisFixture
+  }, { db });
+  assert.equal(manual.sequence, 1);
+  assert.equal(intent.sequence, 2);
+  const secondStockId = 'ac3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10';
+  const secondManual = await saveLocalEntity({
+    context: mutationContext, entityTable: 'stock_commands',
+    commandId: secondStockId, operation: 'insert', baseRevision: 0,
+    payload: {
+      id: secondStockId, store_id: mutationContext.storeId,
+      action: 'adjustment_out', product_id: localEntityId,
+      quantity: 1, unit_cost_toman: null, notes: 'اصلاح بعدی'
+    }
+  }, { db });
+  assert.equal(secondManual.sequence, 3);
+  assert.deepEqual(secondManual.stockBasis.products[0].predecessor_stock_command_ids, [stockId]);
+  assert.deepEqual(secondManual.stockBasis.products[0].predecessor_invoice_ids, [intent.command.payload.invoice_id]);
+  assert.equal(db.stores.get('device_settings').get(
+    'stock-sequence:' + mutationContext.storeId + ':' + mutationContext.deviceId
+  ).value, 3);
 });
 
 test('batch save is atomic when any mutation is invalid', async () => {
@@ -428,4 +655,135 @@ test('batch save is atomic when any mutation is invalid', async () => {
   await assert.rejects(() => saveLocalEntityBatch([productMutation, invalidStock], { db }), /local_payload_identity_mismatch/);
   assert.equal(db.stores.get('local_entities').size, 0);
   assert.equal(db.stores.get('sync_commands').size, 0);
+});
+
+
+const stockBasisFixture = {
+  version: 1,
+  products: [{
+    product_id: 'd2b3c4d5-1111-4222-8333-123456789abc',
+    base_stock_revision: 4,
+    predecessor_invoice_ids: [],
+    predecessor_stock_command_ids: []
+  }]
+};
+
+test('allocates durable per-device stock sequence and stores the command atomically', async () => {
+  const db = createFakeDatabase();
+  const input = {
+    context: mutationContext,
+    invoiceId: '5a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+    commandId: '6a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+    stockBasis: stockBasisFixture,
+    createdAt: '2026-12-18T00:00:00.000Z'
+  };
+  const first = await saveStockPostIntent(input, { db });
+  assert.equal(first.sequence, 1);
+  assert.equal(first.duplicate, false);
+  assert.equal(first.command.entityType, 'stock_post_intents');
+  assert.equal(first.command.payload.device_sequence, 1);
+  assert.equal(db.stores.get('sync_commands').size, 1);
+
+  const retry = await saveStockPostIntent(input, { db });
+  assert.equal(retry.sequence, 1);
+  assert.equal(retry.duplicate, true);
+  assert.equal(db.stores.get('sync_commands').size, 1);
+
+  const next = await saveStockPostIntent({
+    ...input,
+    invoiceId: '7a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+    commandId: '8a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10'
+  }, { db });
+  assert.equal(next.sequence, 2);
+  assert.equal(db.stores.get('device_settings').get(
+    'stock-sequence:' + mutationContext.storeId + ':' + mutationContext.deviceId
+  ).value, 2);
+  assert.equal(db.stores.get('sync_commands').size, 2);
+});
+
+test('rejects reusing a stock post command ID with a different basis', async () => {
+  const db = createFakeDatabase();
+  const input = {
+    context: mutationContext,
+    invoiceId: '5a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+    commandId: '6a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+    stockBasis: stockBasisFixture
+  };
+  await saveStockPostIntent(input, { db });
+  await assert.rejects(() => saveStockPostIntent({
+    ...input,
+    stockBasis: {
+      ...stockBasisFixture,
+      products: [{ ...stockBasisFixture.products[0], base_stock_revision: 5 }]
+    }
+  }, { db }), /idempotency_mismatch/);
+  assert.equal(db.stores.get('device_settings').get(
+    'stock-sequence:' + mutationContext.storeId + ':' + mutationContext.deviceId
+  ).value, 1);
+});
+
+
+test('clears provisional invoice posting when server sync rejects or conflicts the draft', async () => {
+  for (const outcome of ['rejected','conflict']) {
+    const db = createFakeDatabase();
+    const invoiceId = 'e2b3c4d5-1111-4222-8333-123456789abc';
+    const commandId = outcome === 'rejected'
+      ? '1a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10'
+      : '2a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10';
+    const key = [mutationContext.storeId,'invoices',invoiceId].join('|');
+    db.stores.get('local_entities').set(key, {
+      key, storeId: mutationContext.storeId, entityTable: 'invoices',
+      entityId: invoiceId, serverRevision: 0, entityRevision: 1,
+      deleted: false, pendingSync: true, syncState: 'pending',
+      payload: { id: invoiceId, store_id: mutationContext.storeId, status: 'draft' },
+      localMetadata: { locallyPosted: true, localPostedAt: '2026-12-18T10:00:00.000Z', keepThis: 'yes' }
+    });
+    db.stores.get('sync_commands').set(commandId, {
+      commandId, storeId: mutationContext.storeId, deviceId: mutationContext.deviceId,
+      actorId: mutationContext.userId, entityType: 'invoices', entityId: invoiceId,
+      status: 'sending', payload: { id: invoiceId, store_id: mutationContext.storeId }
+    });
+
+    if (outcome === 'rejected') {
+      await markLocalEntityFailed(commandId, 'invoice_transition_denied', { db });
+    } else {
+      await markLocalEntityConflict(commandId, {
+        conflictId: '3a3f6b6d-2f3d-4c87-9d8b-1e4f6c2a8b10',
+        serverRevision: 2, status: 'conflict'
+      }, { db });
+    }
+
+    const saved = db.stores.get('local_entities').get(key);
+    assert.equal(saved.localMetadata.locallyPosted, undefined);
+    assert.equal(saved.localMetadata.localPostedAt, undefined);
+    assert.equal(saved.localMetadata.keepThis, 'yes');
+    assert.equal(saved.syncState, outcome);
+    assert.equal(saved.pendingSync, true);
+  }
+});
+
+
+test('clears provisional invoice posting when a pulled server revision conflicts with the local draft', async () => {
+  const db = createFakeDatabase();
+  const invoiceId = 'e2b3c4d5-1111-4222-8333-123456789abc';
+  const key = [mutationContext.storeId,'invoices',invoiceId].join('|');
+  db.stores.get('local_entities').set(key, {
+    key, storeId: mutationContext.storeId, entityTable: 'invoices',
+    entityId: invoiceId, serverRevision: 0, entityRevision: 1,
+    deleted: false, pendingSync: true, syncState: 'pending',
+    payload: { id: invoiceId, store_id: mutationContext.storeId, status: 'draft' },
+    localMetadata: { locallyPosted: true, localPostedAt: '2026-12-18T10:00:00.000Z', keepThis: 'yes' }
+  });
+  const result = await applyRemoteChanges([{
+    revision: 3, entity_table: 'invoices', entity_id: invoiceId,
+    operation: 'update',
+    payload: { id: invoiceId, store_id: mutationContext.storeId, status: 'posted' }
+  }], mutationContext, { db });
+  assert.equal(result.conflicts, 1);
+  const saved = db.stores.get('local_entities').get(key);
+  assert.equal(saved.localMetadata.locallyPosted, undefined);
+  assert.equal(saved.localMetadata.localPostedAt, undefined);
+  assert.equal(saved.localMetadata.keepThis, 'yes');
+  assert.equal(saved.syncState, 'conflict');
+  assert.equal(db.stores.get('local_conflicts').size, 1);
 });

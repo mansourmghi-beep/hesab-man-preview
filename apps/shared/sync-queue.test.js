@@ -55,9 +55,9 @@ test('rejects non-JSON, undefined, non-finite and circular payload values', () =
   assert.throws(() => canonicalizePayload(circular), /circular/);
 });
 
-test('uses a separate versioned database name for the offline queue', () => {
-  assert.equal(SYNC_DB_NAME, 'HesabManCoreStagingDB');
-  assert.equal(SYNC_DB_VERSION, 4);
+test('uses the unified accounting and sync database with a versioned schema',()=>{
+  assert.equal(SYNC_DB_NAME, 'HesabManDB');
+  assert.equal(SYNC_DB_VERSION, 8);
 });
 
 

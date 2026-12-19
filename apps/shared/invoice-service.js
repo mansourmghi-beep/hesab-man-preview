@@ -1,5 +1,6 @@
 import { createSyncUuid } from './sync-queue.js';
-import { saveLocalEntityBatch, saveLocalEntity, listLocalEntities, getLocalEntity, applyRemoteChanges } from './offline-repository.js';
+import { saveLocalEntityBatch, saveLocalEntity, listLocalEntities, getLocalEntity, updateLocalEntityMetadata, applyRemoteChanges, captureAndSaveStockPostIntent } from './offline-repository.js';
+import { getProductInventory } from './stock-service.js';
 import { syncWithSupabase } from './supabase-sync.js';
 import { getSupabaseClient } from './supabase-client.js';
 import { parseToman } from '../../packages/accounting-core/money.js';
@@ -172,26 +173,224 @@ export async function recordInvoicePayment(context,input,options={}) {
   return Object.freeze({paymentId:prepared.paymentId,status:'queued',result});
 }
 
+export function summarizeQueuedInvoicePayments(invoice, paymentCommandRecords = []) {
+  const invoiceId = String(invoice?.id || '');
+  let queuedClearedToman = 0;
+  let queuedChequeToman = 0;
+  let queuedPaymentCount = 0;
+  for (const record of paymentCommandRecords) {
+    const payment = record?.payload;
+    if (!record?.pendingSync || record.deleted || record.syncState === 'failed' ||
+        String(payment?.invoice_id || '') !== invoiceId) continue;
+    const amount = Number(payment.amount_toman);
+    if (!Number.isSafeInteger(amount) || amount <= 0) continue;
+    queuedPaymentCount += 1;
+    if (payment.method === 'cheque' || payment.is_cleared === false) {
+      queuedChequeToman += amount;
+    } else {
+      queuedClearedToman += amount;
+    }
+  }
+  return Object.freeze({ queuedClearedToman, queuedChequeToman, queuedPaymentCount });
+}
+
+function paymentRecordPayload(record) {
+  return record?.payload && typeof record.payload === 'object' ? record.payload : record;
+}
+
+function safePaymentAmount(value) {
+  const amount=Number(value);
+  return Number.isSafeInteger(amount)&&amount>0?amount:0;
+}
+
+/**
+ * Builds a strictly local projection without changing the invoice's server status.
+ * Canonical payment allocations are authoritative; queued commands are shown
+ * separately and only cleared cash/card/transfer commands reduce the projected
+ * balance. Pending cheques never reduce the balance until a cleared check arrives.
+ */
+export function summarizeInvoicePaymentBalance(invoice, {
+  paymentCommandRecords=[],
+  paymentRecords=[],
+  allocationRecords=[],
+  checkRecords=[]
+}={}) {
+  const invoiceId=String(invoice?.id||'');
+  const total=Number(invoice?.total_toman);
+  const totalValid=Number.isSafeInteger(total)&&total>=0;
+  const payments=new Map();
+  const reversedPaymentIds=new Set();
+  const clearedCheckPaymentIds=new Set();
+
+  for(const record of paymentRecords) {
+    if(record?.deleted||record?.payload?.deleted_at)continue;
+    const payment=paymentRecordPayload(record);
+    const id=String(payment?.id||record?.entityId||'');
+    if(!id)continue;
+    payments.set(id,payment);
+    if(payment.reversal_of_payment_id)reversedPaymentIds.add(String(payment.reversal_of_payment_id));
+  }
+  for(const record of checkRecords) {
+    if(record?.deleted||record?.payload?.deleted_at)continue;
+    const check=paymentRecordPayload(record);
+    if(check?.status==='cleared'&&check.payment_id)clearedCheckPaymentIds.add(String(check.payment_id));
+  }
+
+  let confirmedClearedToman=0;
+  let pendingChequeToman=0;
+  const seenAllocations=new Set();
+  const canonicalAllocatedPaymentIds=new Set();
+  for(const record of allocationRecords) {
+    if(record?.deleted||record?.payload?.deleted_at)continue;
+    const allocation=paymentRecordPayload(record);
+    if(String(allocation?.invoice_id||'')!==invoiceId)continue;
+    const paymentId=String(allocation?.payment_id||'');
+    const payment=payments.get(paymentId);
+    if(!payment||reversedPaymentIds.has(paymentId))continue;
+    canonicalAllocatedPaymentIds.add(paymentId);
+    const amount=safePaymentAmount(allocation.amount_toman);
+    if(!amount)continue;
+    const allocationKey=String(allocation.id||record?.entityId||paymentId+'|'+invoiceId+'|'+amount);
+    if(seenAllocations.has(allocationKey))continue;
+    seenAllocations.add(allocationKey);
+    if(payment.is_cleared===true||clearedCheckPaymentIds.has(paymentId))confirmedClearedToman+=amount;
+    else if(payment.method==='cheque')pendingChequeToman+=amount;
+  }
+
+  let queuedClearedToman=0;
+  let queuedChequeToman=0;
+  let confirmedCommandFallbackToman=0;
+  let queuedPaymentCount=0;
+  let confirmedPaymentCount=0;
+  const seenCommands=new Set();
+  for(const record of paymentCommandRecords) {
+    const payment=paymentRecordPayload(record);
+    if(!payment||String(payment.invoice_id||'')!==invoiceId||record?.deleted||payment.deleted_at)continue;
+    const paymentId=String(payment.id||record.entityId||'');
+    if(!paymentId||seenCommands.has(paymentId)||canonicalAllocatedPaymentIds.has(paymentId))continue;
+    seenCommands.add(paymentId);
+    const amount=safePaymentAmount(payment.amount_toman);
+    if(!amount)continue;
+    const failed=['failed','rejected','conflict'].includes(record.syncState);
+    if(failed)continue;
+    const isCheque=payment.method==='cheque'||payment.is_cleared===false;
+    if(record.pendingSync) {
+      if(!['pending','sending',undefined,null].includes(record.syncState))continue;
+      queuedPaymentCount+=1;
+      if(isCheque)queuedChequeToman+=amount;
+      else if(payment.is_cleared!==false)queuedClearedToman+=amount;
+    } else {
+      // Acknowledged payment commands are server-applied. This fallback covers
+      // the short interval before the canonical payment/allocation changes arrive.
+      confirmedPaymentCount+=1;
+      if(isCheque) {
+        if(clearedCheckPaymentIds.has(paymentId))confirmedCommandFallbackToman+=amount;
+        else pendingChequeToman+=amount;
+      } else if(payment.is_cleared!==false)confirmedCommandFallbackToman+=amount;
+    }
+  }
+
+  confirmedClearedToman+=confirmedCommandFallbackToman;
+  const projectedClearedToman=confirmedClearedToman+queuedClearedToman;
+  return Object.freeze({
+    totalToman:totalValid?total:null,
+    confirmedClearedToman,
+    queuedClearedToman,
+    projectedClearedToman,
+    pendingChequeToman,
+    queuedChequeToman,
+    confirmedRemainingToman:totalValid?Math.max(0,total-confirmedClearedToman):null,
+    projectedRemainingToman:totalValid?Math.max(0,total-projectedClearedToman):null,
+    queuedPaymentCount,
+    confirmedPaymentCount
+  });
+}
+
 export async function listLocalInvoices(context,{db,includeDeleted=false}={}) {
   const ctx=requiredContext(context);
-  const rows=await listLocalEntities({storeId:ctx.storeId,entityTable:'invoices',includeDeleted},{db});
-  return Object.freeze(rows.map(row=>Object.freeze({...row.payload,entityRevision:row.entityRevision,syncState:row.syncState,pendingSync:row.pendingSync,deleted:row.deleted})));
+  const [rows,paymentCommands,payments,allocations,checks]=await Promise.all([
+    listLocalEntities({storeId:ctx.storeId,entityTable:'invoices',includeDeleted},{db}),
+    listLocalEntities({storeId:ctx.storeId,entityTable:'payment_commands'},{db}),
+    listLocalEntities({storeId:ctx.storeId,entityTable:'payments'},{db}),
+    listLocalEntities({storeId:ctx.storeId,entityTable:'payment_allocations'},{db}),
+    listLocalEntities({storeId:ctx.storeId,entityTable:'checks'},{db})
+  ]);
+  return Object.freeze(rows.map(row=>Object.freeze({
+    ...row.payload,entityRevision:row.entityRevision,syncState:row.syncState,
+    pendingSync:row.pendingSync,deleted:row.deleted,localMetadata:row.localMetadata||{},
+    locallyPosted:Boolean(row.localMetadata?.locallyPosted),
+    localPaymentSummary:summarizeQueuedInvoicePayments(row.payload,paymentCommands),
+    localPaymentBalance:summarizeInvoicePaymentBalance(row.payload,{
+      paymentCommandRecords:paymentCommands,paymentRecords:payments,
+      allocationRecords:allocations,checkRecords:checks
+    })
+  })));
 }
 
 export async function postInvoiceDraft(context,invoiceId,options={}) {
   const ctx=requiredContext(context);
   const id=requiredText(invoiceId,'invoice_id');
   const online=options.online ?? globalThis.navigator?.onLine !== false;
-  if(!online)return Object.freeze({status:'queued_offline',invoiceId:id});
+  const canReadLocalDatabase=Boolean(options.db||globalThis.indexedDB?.open);
+  const invoiceRecord=canReadLocalDatabase
+    ? await getLocalEntity({storeId:ctx.storeId,entityTable:'invoices',entityId:id},{db:options.db})
+    : null;
+
+  // The local draft is the source for offline posting. Keep the legacy
+  // server-only call contract for callers that already own a remote draft.
+  if(invoiceRecord) {
+    const invoice=invoiceRecord.payload;
+    if(invoice.status!=='draft') {
+      return Object.freeze({status:invoice.status||'not_draft',invoiceId:id});
+    }
+    const alreadyLocallyPosted=Boolean(invoiceRecord.localMetadata?.locallyPosted);
+    if(!alreadyLocallyPosted) {
+      const itemRows=await listLocalEntities({storeId:ctx.storeId,entityTable:'invoice_items'},{db:options.db});
+      const items=itemRows.filter(row=>row.payload.invoice_id===id).map(row=>row.payload);
+      if(!items.length)throw new Error('invoice_items_missing');
+      const needsStockOut=invoice.invoice_kind==='sale'||invoice.invoice_kind==='purchase_return';
+      if(needsStockOut) {
+        const totals=new Map();
+        for(const item of items)totals.set(item.product_id,(totals.get(item.product_id)||0)+Number(item.quantity));
+        for(const [productId,quantity] of totals) {
+          const inventory=await getProductInventory(ctx,productId,{db:options.db});
+          if(inventory.quantity+1e-9<quantity)throw new Error('insufficient_stock_for_invoice');
+        }
+      }
+    }
+    // A provisional local post must never fall through to the legacy online
+    // post_invoice RPC: it has not yet been accepted by the server receipt
+    // processor. Keep it pending until server-side reconciliation is available.
+    if(online&&alreadyLocallyPosted) {
+      return Object.freeze({status:'awaiting_stock_reconciliation',invoiceId:id,locallyPosted:true});
+    }
+    // Always invoke the idempotent capture on offline requests. Existing
+    // sequenced intents are returned as duplicates; legacy locally-posted
+    // invoices without an intent fail closed instead of silently bypassing
+    // the shared stock sequence.
+    if(!online) {
+      await captureAndSaveStockPostIntent({
+        context:ctx, invoiceId:id
+      },{db:options.db});
+    }
+  }
+
+  if(!online)return Object.freeze({status:'queued_offline',invoiceId:id,locallyPosted:Boolean(invoiceRecord)});
   const supabase=options.supabase||await getSupabaseClient();
   const sync=options.syncNow||((syncOptions={})=>syncWithSupabase({
     supabase,context:ctx,applyRemoteChanges,db:options.db,processInbox:syncOptions.processInbox!==false
   }));
   await sync({processInbox:true});
-  if(!MANAGER_ROLES.has(ctx.role))return Object.freeze({status:'awaiting_manager',invoiceId:id});
+  if(!MANAGER_ROLES.has(ctx.role))return Object.freeze({status:'awaiting_manager',invoiceId:id,locallyPosted:Boolean(invoiceRecord?.localMetadata?.locallyPosted)});
   const {data,error}=await supabase.rpc('post_invoice',{p_invoice_id:id});
   if(error){const wrapped=new Error('invoice_post_failed');wrapped.cause=error;wrapped.code=error.code||null;throw wrapped;}
+  if(invoiceRecord&&!invoiceRecord.localMetadata?.locallyPosted) {
+    await updateLocalEntityMetadata({
+      storeId:ctx.storeId,entityTable:'invoices',entityId:id,
+      patch:{locallyPosted:true,localPostedAt:new Date().toISOString()}
+    },{db:options.db});
+  }
   await sync({processInbox:true});
   await sync({processInbox:true});
-  return Object.freeze({status:'posted',invoiceId:id,data});
+  return Object.freeze({status:'posted',invoiceId:id,data,locallyPosted:Boolean(invoiceRecord)});
 }

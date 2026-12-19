@@ -84,7 +84,7 @@ test('desktop shell registers its own offline service worker', async () => {
 
 test('mobile return handler delegates to the shared return adapter', async () => {
   const mobile = await read(mobilePath);
-  assert.match(mobile, /async function saveReturn\(id\)/);
+  assert.match(mobile, /async function saveReturn\(id,\s*shouldPrint=false\)/);
   assert.match(mobile, /core\.prepareLegacyReturn\(/);
   assert.doesNotMatch(mobile, /async async function saveReturn/);
   assert.match(mobile, /Number\.isSafeInteger\(Number\(it\.finalAmount\)\)/);
@@ -315,7 +315,11 @@ test('mobile staff screen uses shared payroll and separate actual payment comman
 test('mobile operations mirror only prunes after a completed network sync', async () => {
   const mobile = await read(mobilePath);
   assert.match(mobile, /return syncCompleted/);
-  assert.match(mobile, /syncOperationsFromCloud\(\{skipNetworkSync:completed\}\)/);
+  assert.ok(mobile.includes('syncProductsFromCloud({ skipNetworkSync = false, allowPrune = false } = {})'));
+  assert.ok(mobile.includes('syncOperationsFromCloud({skipNetworkSync=false,allowPrune=false}={})'));
+  assert.ok(mobile.includes('let syncCompleted = allowPrune;'));
+  assert.ok(mobile.includes('let syncCompleted=allowPrune;'));
+  assert.ok(mobile.includes('syncOperationsFromCloud({skipNetworkSync:completed,allowPrune:completed})'));
   assert.match(mobile, /const completed = await syncProductsFromCloud\(\)/);
 });
 
@@ -459,7 +463,8 @@ test('desktop exposes payment history and manager-protected check status screens
   assert.match(controller, /core\(\)\.transitionCheckStatus\(context\(\)/);
   assert.match(controller, /if \(name === 'اسناد پرداختی'\)/);
   assert.match(controller, /if \(name === 'چک‌ها'\)/);
-  assert.match(controller, /if\(!navigator\.onLine\)return notice/);
+  assert.doesNotMatch(controller, /if\(!navigator\.onLine\)return notice/);
+  assert.match(controller, /result\?\.queued/);
 });
 
 test('mobile reports expose the check register and keep the balance tab reachable', async () => {
