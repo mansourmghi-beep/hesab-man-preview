@@ -264,12 +264,12 @@ begin
       'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
       jsonb_build_array(jsonb_build_object(
         'entity_table','stock_commands',
-        'entity_id','22222222-2222-4222-8222-222222222222',
+        'entity_id','66666666-6666-4666-8666-666666666666',
         'operation','insert',
-        'idempotency_key','22222222-2222-4222-8222-222222222222',
+        'idempotency_key','66666666-6666-4666-8666-666666666666',
         'base_revision',0,
         'payload',jsonb_build_object(
-          'id','22222222-2222-4222-8222-222222222222',
+          'id','66666666-6666-4666-8666-666666666666',
           'store_id','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
           'action','adjustment_in',
           'product_id','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
