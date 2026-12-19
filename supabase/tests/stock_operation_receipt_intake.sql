@@ -37,7 +37,9 @@ declare
     'operation_kind','manual_stock',
     'entity_id','11111111-1111-4111-8111-111111111111',
     'payload',jsonb_build_object(
-      'action','opening','product_id','ffffffff-ffff-4fff-8fff-ffffffffffff',
+      'action','opening','id','11111111-1111-4111-8111-111111111111',
+      'store_id','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      'product_id','ffffffff-ffff-4fff-8fff-ffffffffffff',
       'quantity',10,'unit_cost_toman',100
     ),
     'affected_product_ids',jsonb_build_array('ffffffff-ffff-4fff-8fff-ffffffffffff'),
@@ -104,7 +106,9 @@ declare
     'operation_kind','manual_stock',
     'entity_id','33333333-3333-4333-8333-333333333333',
     'payload',jsonb_build_object(
-      'action','opening','product_id','ffffffff-ffff-4fff-8fff-ffffffffffff',
+      'action','opening','id','33333333-3333-4333-8333-333333333333',
+      'store_id','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      'product_id','ffffffff-ffff-4fff-8fff-ffffffffffff',
       'quantity',1,'unit_cost_toman',100
     ),
     'affected_product_ids',jsonb_build_array('ffffffff-ffff-4fff-8fff-ffffffffffff'),
