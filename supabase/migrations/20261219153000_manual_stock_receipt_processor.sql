@@ -114,6 +114,23 @@ begin
     return (select result from public.stock_operation_receipts where id=v_receipt.id);
   end if;
 
+  -- Do not let a later command from this device overtake an earlier
+  -- queued command that affects the same product, even if the client omitted
+  -- that predecessor from its declared dependency list.
+  if exists (
+    select 1
+    from public.stock_operation_receipts earlier
+    where earlier.store_id=v_receipt.store_id
+      and earlier.device_id=v_receipt.device_id
+      and earlier.device_sequence < v_receipt.device_sequence
+      and earlier.status='queued'
+      and v_product_id = any(earlier.affected_product_ids)
+  ) then
+    return jsonb_build_object('receipt_id',v_receipt.id,
+      'status','queued','deferred',true,
+      'reason','earlier_device_stock_receipt_pending');
+  end if;
+
   -- Resolve every explicitly declared stock-command predecessor.
   for v_dependency_id in
     select (value #>> '{}')::uuid
