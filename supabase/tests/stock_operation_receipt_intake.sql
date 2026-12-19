@@ -78,6 +78,7 @@ begin
 
   v_second := jsonb_set(v_op,'{command_id}','"22222222-2222-4222-8222-222222222222"'::jsonb);
   v_second := jsonb_set(v_second,'{entity_id}','"22222222-2222-4222-8222-222222222222"'::jsonb);
+  v_second := jsonb_set(v_second,'{payload,id}','"22222222-2222-4222-8222-222222222222"'::jsonb);
   begin
     perform public.submit_stock_operation_receipt(v_second);
     raise exception 'receipt_intake_duplicate_device_sequence_was_accepted';
