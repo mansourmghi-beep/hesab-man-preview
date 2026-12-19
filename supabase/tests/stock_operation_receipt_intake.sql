@@ -105,17 +105,28 @@ begin
     if sqlerrm<>'stock_receipt_device_sequence_already_used' then raise; end if;
   end;
 
+end;
+$test$;
+
+-- Verify private storage and no stock side effect as the migration owner.
+reset role;
+do $private_assertions$
+begin
   if exists(select 1 from public.stock_movements where store_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa') then
     raise exception 'receipt_intake_mutated_stock_before_processing';
   end if;
   if (select count(*) from public.stock_operation_receipts where store_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')<>1 then
     raise exception 'receipt_intake_persisted_unexpected_receipt_count';
   end if;
+  if has_table_privilege('authenticated','public.stock_operation_receipts','SELECT') then
+    raise exception 'authenticated_can_read_private_stock_receipts';
+  end if;
 end;
-$test$;
+$private_assertions$;
 
 -- A viewer role and a device owned by that viewer must still be denied.
 set local request.jwt.claim.sub = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+set local role authenticated;
 do $unauthorized$
 declare
   v_op jsonb := jsonb_build_object(
