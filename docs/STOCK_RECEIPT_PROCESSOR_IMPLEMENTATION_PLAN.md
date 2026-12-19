@@ -16,7 +16,7 @@ Date: 2026-12-19.
 
 ## 2. Non-negotiable invariants
 
-1. A device sequence is unique within a store/device and is never reused, including after rejected commands.
+1. A device sequence is unique within a store/device and is never reused, including after rejected commands. Server receipt arrival may be out of order; predecessor dependencies, not arrival timestamps, determine execution order.
 2. A command ID is idempotent within a store. Same ID + same canonical payload returns the existing receipt; same ID + different payload is rejected.
 3. Server computes canonical payload hash. Never trust a client-supplied hash as proof of payload integrity.
 4. Actor, store, device ownership, role and operation scope are derived/validated server-side from auth and registered device rows. Client cannot choose actor identity.
@@ -42,7 +42,7 @@ The RPC must:
 - validate operation-specific payload shape and ensure affected products exactly match the canonical operation payload (invoice items for invoice post; original stock movements for cancel);
 - normalize/canonicalize JSON on the server and compute SHA-256 hash from the canonical representation;
 - perform idempotency lookup before insert; compare all immutable fields on duplicate;
-- enforce per-device sequence uniqueness and monotonic intake. Gaps may be allowed only if the device sequence allocator contract explicitly supports them; reusing a sequence is never allowed;
+- enforce per-device sequence uniqueness, but do not require receipt arrival order to be monotonic: network retries and multi-batch delivery can make sequence N arrive before N-1. Accept a unique out-of-order receipt as queued, and defer it until every declared predecessor is applied. Never accept a duplicate sequence or infer that a missing sequence is harmless. The client allocator itself must remain strictly monotonic and durable;
 - insert only a queued receipt. Intake must not mutate products, invoices or stock movements.
 
 The receipt table's current unique constraints provide duplicate guards but do not by themselves prove monotonic sequence order or payload-to-affected-product correctness. Those checks belong in the RPC.
