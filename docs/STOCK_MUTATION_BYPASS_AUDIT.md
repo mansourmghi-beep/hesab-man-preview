@@ -38,6 +38,24 @@ The receipt table exists but is not connected to an intake or processor. Stock i
 4. `20261218133000_serialize_invoice_cancellation_stock_locks.sql`: adds stable-order product row locks before cancellation validates and reverses invoice stock movements.
 5. Manual stock cores validate store role/device, lock product rows and use idempotency keys. Those controls do not establish a shared receipt/predecessor chain.
 
+## Additional posting-lock finding — 2026-12-19
+
+A focused source comparison of the original posting core and the cancellation lock migration found that invoice posting does **not** currently acquire one complete, globally sorted product-lock set:
+
+- The posting core iterates invoice items with `order by id`.
+- It locks a product row only inside the negative-stock-delta branch, one item at a time.
+- Positive-delta purchase / sale-return items do not acquire a product row lock in that loop.
+- The cancellation migration, by contrast, explicitly locks all products affected by the invoice in `order by product_id` before validation/reversal.
+
+Consequences:
+- Two concurrent multi-product sales can acquire overlapping product locks in different item-ID orders and deadlock.
+- A positive-delta posting can interleave with another stock mutation without sharing the same explicit product-row serialization boundary.
+- The cancellation migration's comment that its lock order matches invoice posting is not supported by the posting function body currently present in the branch.
+
+Required correction before enabling the receipt processor: refactor the trusted posting core to first collect the distinct affected product IDs and lock all of them in ascending UUID order, before stock validation or movement insertion. Keep invoice row locking and the transaction-scoped invoice-post capability. Add disposable SQL concurrency/lock-order coverage for two invoices whose item-ID order conflicts with product-ID order, plus a mixed positive/negative multi-product invoice. Do not patch this by weakening stock checks or by regranting the legacy private core.
+
+This is a source-level finding, not a claim that a live database has been changed. The clean-room replay is still pending and must verify the eventual migration.
+
 ## Gaps and implementation requirements
 
 - Common receipt intake must cover all three manual-stock actions and invoice stock-post/cancel operations.
