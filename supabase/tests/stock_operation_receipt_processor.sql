@@ -42,6 +42,7 @@ declare
   v_cmd5_receipt uuid;
   v_count integer;
   v_qty numeric;
+  v_revision bigint;
 begin
   -- Sequence 1: opening stock is applied exactly once.
   v_op := jsonb_build_object(
@@ -143,6 +144,66 @@ begin
     raise exception 'receipt_processor_deferred_descendant_not_applied: %',v_result;
   end if;
 
+  -- A client must not bypass an earlier queued same-device receipt by
+  -- omitting it from predecessor_stock_command_ids.
+  select coalesce(max(sc.revision),0) into v_revision
+  from public.sync_changes sc
+  where sc.store_id=v_store and sc.entity_table='stock_movements'
+    and sc.payload->>'product_id'=v_product::text;
+
+  v_op := jsonb_build_object(
+    'store_id',v_store,'device_id',v_device,'device_sequence',6,
+    'command_id','66666666-6666-4666-8666-666666666666',
+    'operation_kind','manual_stock','entity_id','66666666-6666-4666-8666-666666666666',
+    'payload',jsonb_build_object('id','66666666-6666-4666-8666-666666666666',
+      'store_id',v_store,'action','adjustment_in','product_id',v_product,
+      'quantity',1,'unit_cost_toman',100,'notes','earlier queued command'),
+    'affected_product_ids',jsonb_build_array(v_product),
+    'stock_basis',jsonb_build_object('version',1,'products',jsonb_build_array(
+      jsonb_build_object('product_id',v_product,'base_stock_revision',v_revision,
+        'predecessor_invoice_ids','[]'::jsonb,'predecessor_stock_command_ids','[]'::jsonb)
+    ))
+  );
+  v_receipt := public.submit_stock_operation_receipt(v_op);
+  -- Intentionally leave sequence 6 queued.
+
+  v_op := jsonb_build_object(
+    'store_id',v_store,'device_id',v_device,'device_sequence',7,
+    'command_id','77777777-7777-4777-8777-777777777777',
+    'operation_kind','manual_stock','entity_id','77777777-7777-4777-8777-777777777777',
+    'payload',jsonb_build_object('id','77777777-7777-4777-8777-777777777777',
+      'store_id',v_store,'action','adjustment_in','product_id',v_product,
+      'quantity',1,'unit_cost_toman',100,'notes','omitted predecessor'),
+    'affected_product_ids',jsonb_build_array(v_product),
+    'stock_basis',jsonb_build_object('version',1,'products',jsonb_build_array(
+      jsonb_build_object('product_id',v_product,'base_stock_revision',v_revision,
+        'predecessor_invoice_ids','[]'::jsonb,'predecessor_stock_command_ids','[]'::jsonb)
+    ))
+  );
+  v_receipt := public.submit_stock_operation_receipt(v_op);
+  v_result := public.process_stock_operation_receipt((v_receipt->>'receipt_id')::uuid);
+  if v_result->>'status'<>'queued'
+     or v_result->>'reason'<>'earlier_device_stock_receipt_pending' then
+    raise exception 'receipt_processor_omitted_earlier_predecessor_not_deferred: %',v_result;
+  end if;
+
+  -- Apply the earlier command; retrying the later command must now conflict
+  -- on the changed stock watermark rather than silently overtake it.
+  v_op := null;
+  select public.process_stock_operation_receipt(r.id) into v_result
+  from public.stock_operation_receipts r
+  where r.command_id='66666666-6666-4666-8666-666666666666';
+  if v_result->>'status'<>'applied' then
+    raise exception 'receipt_processor_earlier_queued_command_not_applied: %',v_result;
+  end if;
+  select public.process_stock_operation_receipt(r.id) into v_result
+  from public.stock_operation_receipts r
+  where r.command_id='77777777-7777-4777-8777-777777777777';
+  if v_result->>'status'<>'conflict'
+     or v_result->>'error_code'<>'stock_basis_has_unaccounted_server_movement' then
+    raise exception 'receipt_processor_omitted_predecessor_was_not_conflicted: %',v_result;
+  end if;
+
   -- Retry is terminal/idempotent and must not create another movement.
   v_result := public.process_stock_operation_receipt(v_cmd5_receipt);
   if v_result->>'status'<>'applied' then
@@ -152,7 +213,7 @@ begin
   select count(*),sum(quantity_delta) into v_count,v_qty
   from public.stock_movements
   where store_id=v_store and product_id=v_product and deleted_at is null;
-  if v_count<>4 or v_qty<>14 then
+  if v_count<>5 or v_qty<>15 then
     raise exception 'receipt_processor_stock_effect_mismatch: count %, quantity %',v_count,v_qty;
   end if;
 end;
