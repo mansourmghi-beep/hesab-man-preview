@@ -118,6 +118,72 @@ begin
 end;
 $held$;
 
+-- Delivery may be out of order: sequence 3 can be staged before sequence 2.
+-- The receipt processor, not inbox arrival time, will enforce predecessor order.
+select public.receive_sync_batch(
+  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+  jsonb_build_array(jsonb_build_object(
+    'entity_table','stock_commands',
+    'entity_id','55555555-5555-4555-8555-555555555555',
+    'operation','insert','idempotency_key','55555555-5555-4555-8555-555555555555',
+    'base_revision',0,'device_sequence',3,
+    'stock_basis',jsonb_build_object('version',1,'products',jsonb_build_array(jsonb_build_object(
+      'product_id','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee','base_stock_revision',0,
+      'predecessor_invoice_ids','[]'::jsonb,
+      'predecessor_stock_command_ids',jsonb_build_array('22222222-2222-4222-8222-222222222222')
+    ))),
+    'payload',jsonb_build_object(
+      'id','55555555-5555-4555-8555-555555555555',
+      'store_id','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      'action','adjustment_in','product_id','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+      'quantity',3,'unit_cost_toman',100,'notes','arrived first: sequence 3'
+    )
+  ))
+);
+
+-- Now deliver the missing predecessor (sequence 2), which depends on sequence 1.
+select public.receive_sync_batch(
+  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+  jsonb_build_array(jsonb_build_object(
+    'entity_table','stock_commands',
+    'entity_id','22222222-2222-4222-8222-222222222222',
+    'operation','insert','idempotency_key','22222222-2222-4222-8222-222222222222',
+    'base_revision',0,'device_sequence',2,
+    'stock_basis',jsonb_build_object('version',1,'products',jsonb_build_array(jsonb_build_object(
+      'product_id','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee','base_stock_revision',0,
+      'predecessor_invoice_ids','[]'::jsonb,
+      'predecessor_stock_command_ids',jsonb_build_array('11111111-1111-4111-8111-111111111111')
+    ))),
+    'payload',jsonb_build_object(
+      'id','22222222-2222-4222-8222-222222222222',
+      'store_id','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      'action','adjustment_in','product_id','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+      'quantity',2,'unit_cost_toman',100,'notes','arrived second: sequence 2'
+    )
+  ))
+);
+
+do $out_of_order$
+begin
+  if (select count(*) from public.sync_inbox
+      where store_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+        and device_id='cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+        and entity_table='stock_commands'
+        and device_sequence in (1,2,3) and status='queued') <> 3 then
+    raise exception 'out_of_order_stock_receipts_not_all_queued';
+  end if;
+  if (select idempotency_key from public.sync_inbox
+      where store_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+        and device_id='cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+        and device_sequence=3)
+      <> '55555555-5555-4555-8555-555555555555'::uuid then
+    raise exception 'out_of_order_sequence_3_not_preserved';
+  end if;
+end;
+$out_of_order$;
+
 -- An exact retry is accepted idempotently; reusing the command id with
 -- different sequence/basis metadata must be rejected.
 select public.receive_sync_batch(
