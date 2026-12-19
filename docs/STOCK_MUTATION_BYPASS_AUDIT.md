@@ -88,18 +88,18 @@ A follow-up source review traced the client-side invoice and manual-stock paths,
 
 | Client path | Current behavior | Consequence |
 |---|---|---|
-| `captureAndSaveStockPostIntent(...)` | Allocates a durable device sequence, captures per-product predecessors/basis, and atomically saves a local `stock_post_intents` command plus invoice metadata. | Useful protocol foundation, but currently a local preparation API only. |
-| `postInvoiceDraft(...)` while offline | Marks a local invoice `locallyPosted` and returns `queued_offline`; it does not call `captureAndSaveStockPostIntent(...)`. | The provisional invoice can affect local stock without a device sequence/basis. |
-| `postInvoiceDraft(...)` while online as manager | Calls `syncWithSupabase`, then calls `public.post_invoice`, then syncs again. | Online invoice posting still uses the legacy invoice stock core and does not submit a stock receipt/predecessor chain. |
-| `supabase-sync.js` | `SUPPORTED_ENTITIES` includes `stock_commands` but not `stock_post_intents`; unknown command entities are retained locally and deferred. | Invoice stock-post intents are not yet sent to the server. |
-| `getProductInventory(...)` | Projects `locallyPosted` invoices and pending manual stock commands together; it reads invoice `stockSequence` and `stockBasis` when present. | Mixed sequenced and unsequenced provisional operations fail closed instead of guessing order, but older/offline invoice posting can therefore require reconciliation when mixed with sequenced manual stock work. |
+| `captureAndSaveStockPostIntent(...)` | Allocates a durable device sequence, captures per-product predecessors/basis, and atomically saves a local `stock_post_intents` command plus invoice metadata. | Used by the offline invoice-post path; the command remains local/deferred until the guarded server receipt processor exists. |
+| `postInvoiceDraft(...)` while offline | Calls `captureAndSaveStockPostIntent(...)` before returning `queued_offline`; repeated requests reuse the existing intent, while legacy locally-posted invoices without an intent fail closed. | New offline provisional invoice effects now receive durable sequence/basis. |
+| `postInvoiceDraft(...)` while online as manager | For a not-yet-locally-posted invoice, syncs and calls `public.post_invoice`; an invoice already provisionally posted offline returns `awaiting_stock_reconciliation` and does not fall through to the legacy RPC. | Online-first posting still uses the legacy invoice stock core and is not yet unified with stock receipts. |
+| `supabase-sync.js` | `SUPPORTED_ENTITIES` includes `stock_commands` but not `stock_post_intents`; unknown command entities are retained locally and deferred. | Correctly prevents invoice stock-post intents from reaching a server that has no receipt processor yet. |
+| `getProductInventory(...)` | Projects `locallyPosted` invoices and pending manual stock commands together, reading durable invoice/manual sequence and basis metadata. | New offline invoice and manual stock operations share one local sequence; mixed sequenced and legacy provisional operations still fail closed and need an explicit reconciliation path. |
 
 ### Required client-side completion
 
-1. Wire offline invoice posting to `captureAndSaveStockPostIntent(...)` so every new local provisional invoice stock effect receives a durable sequence and captured basis.
+1. **Completed:** wire offline invoice posting to `captureAndSaveStockPostIntent(...)`; browser integration coverage now exercises two invoice intents around a manual stock command and verifies predecessor ordering.
 2. Keep `stock_post_intents` deferred until the server receipt intake and processor can validate them; do not simply add them to the sync allowlist before server support exists.
 3. Route online invoice posting through the same receipt protocol before replacing the existing `post_invoice` behavior.
 4. Add integration tests covering offline invoice -> manual adjustment -> second invoice ordering, duplicate retries, a server movement newer than the captured basis, and mixed legacy/new pending commands.
-5. Provide an explicit reconciliation/migration path for older provisional invoices that were marked locally posted without a stock sequence/basis.
+5. Provide an explicit reconciliation/migration path for older provisional invoices that were marked locally posted without a stock sequence/basis; current behavior intentionally fails closed rather than inventing their order.
 
 This is an additional release blocker: passing the current local browser sequence tests does not prove that the full user-facing invoice-post flow is connected to that sequence protocol.
