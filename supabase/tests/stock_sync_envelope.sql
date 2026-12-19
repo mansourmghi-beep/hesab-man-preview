@@ -184,6 +184,39 @@ begin
 end;
 $out_of_order$;
 
+-- A different command cannot reuse an already received device sequence.
+do $duplicate_sequence$
+declare
+  v_rejected boolean := false;
+begin
+  begin
+    perform public.receive_sync_batch(
+      'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      jsonb_build_array(jsonb_build_object(
+        'entity_table','stock_commands',
+        'entity_id','77777777-7777-4777-8777-777777777777',
+        'operation','insert','idempotency_key','77777777-7777-4777-8777-777777777777',
+        'base_revision',0,'device_sequence',3,
+        'stock_basis',jsonb_build_object('version',1,'products',jsonb_build_array(jsonb_build_object(
+          'product_id','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee','base_stock_revision',0,
+          'predecessor_invoice_ids','[]'::jsonb,'predecessor_stock_command_ids','[]'::jsonb
+        ))),
+        'payload',jsonb_build_object(
+          'id','77777777-7777-4777-8777-777777777777',
+          'store_id','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          'action','adjustment_in','product_id','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+          'quantity',1,'unit_cost_toman',100,'notes','duplicate sequence'
+        )
+      ))
+    );
+  exception when unique_violation then
+    v_rejected := true;
+  end;
+  if not v_rejected then raise exception 'duplicate_device_sequence_was_not_rejected'; end if;
+end;
+$duplicate_sequence$;
+
 -- An exact retry is accepted idempotently; reusing the command id with
 -- different sequence/basis metadata must be rejected.
 select public.receive_sync_batch(
