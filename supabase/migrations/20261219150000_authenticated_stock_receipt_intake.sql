@@ -19,6 +19,7 @@ declare
   v_basis jsonb;
   v_canonical jsonb;
   v_hash text;
+  v_hash_input bytea;
   v_affected uuid[];
   v_basis_products uuid[];
   v_expected uuid[];
@@ -277,7 +278,17 @@ begin
     'payload',v_payload,'affected_product_ids',to_jsonb(v_affected),
     'stock_basis',v_basis
   );
-  v_hash := encode(public.digest(convert_to(v_canonical::text,'UTF8'),'sha256'),'hex');
+  v_hash_input := convert_to(v_canonical::text,'UTF8');
+  -- Supabase installations may place pgcrypto in either extensions or public.
+  if to_regprocedure('extensions.digest(bytea,text)') is not null then
+    execute 'select encode(extensions.digest($1,$2),''hex'')'
+      into v_hash using v_hash_input,'sha256';
+  elsif to_regprocedure('public.digest(bytea,text)') is not null then
+    execute 'select encode(public.digest($1,$2),''hex'')'
+      into v_hash using v_hash_input,'sha256';
+  else
+    raise exception 'stock_receipt_sha256_unavailable';
+  end if;
 
   select * into v_existing
   from public.stock_operation_receipts r
