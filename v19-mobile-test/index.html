@@ -766,7 +766,7 @@
         <img src="icon-192.png?v=6" alt="لوگوی گالری پرشین" style="width:64px;height:64px;border-radius:14px;background:#000;object-fit:cover">
         <div><div style="font-weight:700;font-size:1.05rem">حسابداری گالری پرشین</div><div class="text-muted">مدیریت فروشگاه پوشاک زنانه</div></div>
       </div>
-      <div class="list-item"><span>آخرین نسخه</span><strong id="appVersionLabel">نسخه ۲۱</strong></div>
+      <div class="list-item"><span>آخرین نسخه</span><strong id="appVersionLabel">نسخه ۲۱.۱</strong></div>
       <p class="text-muted" style="margin-top:12px">در هر به‌روزرسانی برنامه، شماره نسخه در همین بخش تغییر می‌کند.</p>
     </div>
   </div>
@@ -823,7 +823,7 @@
   <script>
     // ========== Local app access password ==========
     // Password verifier only; business records remain in the existing IndexedDB format.
-    const AUTH_KEY = 'hesabManAuthV1';
+    const AUTH_KEY = 'hesabManPreview21AuthV1';
     let authMode = 'unlock';
     let authBusy = false;
 
@@ -922,7 +922,7 @@
     }
 
     // ========== Database (IndexedDB) ==========
-    const DB_NAME = 'HesabManDB';
+    const DB_NAME = 'HesabManDB_Test_21';
     const DB_VERSION = 7;
     let db;
 
@@ -1095,8 +1095,8 @@
     }
 
     // ========== Privacy PIN ==========
-    const PRIVACY_PIN_KEY = 'hesab-man-privacy-pin-v1';
-    const PURCHASE_PIN_ENABLED_KEY = 'hesab-man-purchase-pin-enabled-v1';
+    const PRIVACY_PIN_KEY = 'hesab-man-preview-privacy-pin-v1';
+    const PURCHASE_PIN_ENABLED_KEY = 'hesab-man-preview-purchase-pin-enabled-v1';
     let purchasePinEnabled = localStorage.getItem(PURCHASE_PIN_ENABLED_KEY) !== 'false';
     let privacyPinCallback = null;
     let purchasePageUnlocked = !purchasePinEnabled;
