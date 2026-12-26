@@ -1,0 +1,36 @@
+name: Deploy isolated v19 mobile test build
+on:
+  push:
+    branches:
+      - hesab-man-21-v19-mobile-test
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: hesab-man-v19-mobile-test-pages
+  cancel-in-progress: true
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout isolated mobile test branch
+        uses: actions/checkout@v4
+        with:
+          ref: hesab-man-21-v19-mobile-test
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+      - name: Upload preview site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+          name: v19-mobile-preview-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Deploy isolated mobile preview
+        id: deployment
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: v19-mobile-preview-${{ github.run_id }}-${{ github.run_attempt }}
