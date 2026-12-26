@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - hesab-man-21-staging
+      - hesab-man-21-v19-mobile-test
   workflow_dispatch:
 
 permissions:
@@ -12,7 +13,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: hesab-man-21-staging-pages
+  group: hesab-man-preview-pages
   cancel-in-progress: true
 
 jobs:
@@ -22,16 +23,18 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout staging branch only
+      - name: Checkout selected preview branch
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
-      - name: Upload staging site
+      - name: Upload preview site
         uses: actions/upload-pages-artifact@v3
         with:
           path: .
           name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
-      - name: Deploy staging preview
+      - name: Deploy preview
         id: deployment
         uses: actions/deploy-pages@v4
         with:
