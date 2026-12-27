@@ -281,7 +281,7 @@
    return{replacementItems:items};
   }
   if(type==='purchase'){
-   const resultItems=[],processedNew=new Set(),max=Math.max((oldInvoice.items||[]).length,(replacement.items||[]).length);
+   const resultItems=[],processedNew=new Set(),repricedLayerIds=new Set(),max=Math.max((oldInvoice.items||[]).length,(replacement.items||[]).length);
    const processLine=(oldItem,newItem,index)=>{
     const source=newItem||oldItem,pid=Number(source.productId);
     const oldQty=oldItem?Number(oldItem.qty||0):0,newQty=newItem?Number(newItem.qty||0):0;
@@ -316,7 +316,7 @@
      }
      for(const allocation of allocations){
       const layer=layers.find(x=>String(x.id)===String(allocation.layerId));
-      if(layer){layer.unitCost=newCost;allocation.unitCost=newCost;}
+      if(layer){layer.unitCost=newCost;allocation.unitCost=newCost;repricedLayerIds.add(String(layer.id));}
      }
     }else{
      const delta=newQty-oldQty;
@@ -335,7 +335,36 @@
     processLine(oldItem,same?candidate:null,i);
    }
    for(let i=0;i<(replacement.items||[]).length;i++)if(!processedNew.has(i))processLine(null,replacement.items[i],i);
-   return{replacementItems:resultItems.filter(Boolean)};
+   const updatedInvoices=[];
+   if(repricedLayerIds.size){
+    for(const invoice of(allInvoices||[])){
+     if(Number(invoice.id)===Number(oldInvoice.id)||!Array.isArray(invoice.items))continue;
+     let changed=false;
+     const items=invoice.items.map(item=>{
+      const allocations=Array.isArray(item.costAllocations)?item.costAllocations:[];
+      if(!allocations.some(a=>repricedLayerIds.has(String(a.layerId))))return item;
+      const revised=allocations.map(a=>{
+       if(!repricedLayerIds.has(String(a.layerId)))return{...a};
+       const layer=layers.find(x=>String(x.id)===String(a.layerId));
+       if(!layer)throw new Error('Repriced purchase cost layer is missing');
+       return{...a,unitCost:Number(layer.unitCost||0)};
+      });
+      const totals=costOfAllocations(revised),unitCosts=new Set(revised.map(a=>Number(a.unitCost)));
+      changed=true;
+      return{...item,costAllocations:revised,costTotal:totals.totalCost,costPrice:unitCosts.size===1?Number(revised[0].unitCost):null};
+     });
+     if(!changed)continue;
+     const updated={...invoice,items};
+     if(invoice.type==='saleReturn'){
+      updated.profitAmount=items.reduce((sum,item)=>{
+       const qty=Number(item.qty||0),cost=item.costTotal!=null?Number(item.costTotal):qty*Number(item.costPrice||0);
+       return sum+Number(item.price||0)*qty-cost;
+      },0)-Number(invoice.discountAmount||0);
+     }
+     updatedInvoices.push(updated);
+    }
+   }
+   return{replacementItems:resultItems.filter(Boolean),updatedInvoices};
   }
   if(type==='saleReturn'){
    consumeLegacy(oldInvoice.items,'sale-return-edit-reversal');
