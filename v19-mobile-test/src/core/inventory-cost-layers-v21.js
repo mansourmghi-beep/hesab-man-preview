@@ -82,6 +82,41 @@
   }
   return{createdLayers:created,unlayeredQty:remaining<=EPS?0:remaining};
  }
+ function repriceOpeningCostLayer(layers,invoices,productId,newUnitCost){
+  const cost=Number(newUnitCost);
+  if(!Number.isFinite(cost)||cost<0)throw new TypeError('Invalid opening inventory unit cost');
+  const layerId='opening:'+String(productId);
+  const layer=(layers||[]).find(x=>String(x.id)===layerId&&Number(x.productId)===Number(productId));
+  if(!layer)return{changed:false,layerId,updatedInvoices:[]};
+  const previousCost=Number(layer.unitCost||0);
+  if(Math.abs(previousCost-cost)<=EPS)return{changed:false,layerId,updatedInvoices:[]};
+  layer.unitCost=cost;
+  const updatedInvoices=[];
+  for(const invoice of(invoices||[])){
+   if(!Array.isArray(invoice.items))continue;
+   let invoiceChanged=false;
+   const items=invoice.items.map(item=>{
+    const allocations=Array.isArray(item.costAllocations)?item.costAllocations:null;
+    if(!allocations||!allocations.some(a=>String(a.layerId)===layerId))return item;
+    const revised=allocations.map(a=>String(a.layerId)===layerId?{...a,unitCost:cost}:{...a});
+    const totals=costOfAllocations(revised);
+    const unitCosts=new Set(revised.map(a=>Number(a.unitCost)));
+    invoiceChanged=true;
+    return{...item,costAllocations:revised,costTotal:totals.totalCost,costPrice:unitCosts.size===1?Number(revised[0].unitCost):null};
+   });
+   if(!invoiceChanged)continue;
+   const updated={...invoice,items};
+   if(invoice.type==='saleReturn'){
+    updated.profitAmount=items.reduce((sum,item)=>{
+     const qty=Number(item.qty||0);
+     const exactCost=item.costTotal!=null?Number(item.costTotal):qty*Number(item.costPrice||0);
+     return sum+Number(item.price||0)*qty-exactCost;
+    },0)-Number(invoice.discountAmount||0);
+   }
+   updatedInvoices.push(updated);
+  }
+  return{changed:true,layerId,previousCost,newUnitCost:cost,updatedInvoices};
+ }
  function applyProductCostFields(product,layers,stock){
   const qty=Number(stock),value=layerValue(layers,product.id);
   product.stock=qty;product.inventoryValue=value;product.averageCost=qty>EPS?value/qty:0;
@@ -371,5 +406,5 @@
    };
   }).then(()=>result);
  }
- return{EPS,layerValue,layerQuantity,costOfAllocations,allocateCheapest,restoreAllocations,consumeAllocations,addIncomingStock,applyProductCostFields,buildSaleReturnAllocations,buildPurchaseReturnAllocations,applyInvoiceLifecycleCostLayers,ensureCostLayers};
+ return{EPS,layerValue,layerQuantity,costOfAllocations,allocateCheapest,restoreAllocations,consumeAllocations,addIncomingStock,repriceOpeningCostLayer,applyProductCostFields,buildSaleReturnAllocations,buildPurchaseReturnAllocations,applyInvoiceLifecycleCostLayers,ensureCostLayers};
 });

@@ -27,6 +27,8 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ github.ref }}
+      - name: Test opening inventory cost repricing
+        run: node v19-mobile-test/tests/opening-cost-reprice-v21.test.js
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
       - name: Upload preview site
