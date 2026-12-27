@@ -1,0 +1,24 @@
+name: Test purchase cost repricing
+
+on:
+  push:
+    branches:
+      - hesab-man-21-v19-purchase-cost-reprice-fix
+      - hesab-man-21-v19-mobile-test
+  pull_request:
+    branches:
+      - hesab-man-21-v19-mobile-test
+
+permissions:
+  contents: read
+
+jobs:
+  test-cost-repricing:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout preview code
+        uses: actions/checkout@v4
+      - name: Test opening inventory cost repricing
+        run: node v19-mobile-test/tests/opening-cost-reprice-v21.test.js
+      - name: Test purchase invoice cost repricing
+        run: node v19-mobile-test/tests/purchase-cost-reprice-v21.test.js
