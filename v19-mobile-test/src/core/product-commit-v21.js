@@ -17,20 +17,20 @@
 
   const { runAtomic } = atomicApi || {};
   const {balanceForProduct}=stockLedgerApi||{};
-  const {layerValue,allocateCheapest,addIncomingStock,applyProductCostFields}=costLayersApi||{};
+  const {layerValue,allocateCheapest,addIncomingStock,repriceOpeningCostLayer,applyProductCostFields}=costLayersApi||{};
 
   function commitProductV21(db, product, existingId, operationId) {
     if (typeof runAtomic !== 'function') return Promise.reject(new Error('Atomic IndexedDB helper is unavailable'));
     if (!outboxApi || typeof outboxApi.enqueue !== 'function') return Promise.reject(new Error('Sync outbox is unavailable'));
     if(typeof balanceForProduct!=='function')return Promise.reject(new Error('Stock ledger helper unavailable'));
-    if(!layerValue||!allocateCheapest||!addIncomingStock||!applyProductCostFields)return Promise.reject(new Error('Actual-cost layer helper unavailable'));
+    if(!layerValue||!allocateCheapest||!addIncomingStock||!repriceOpeningCostLayer||!applyProductCostFields)return Promise.reject(new Error('Actual-cost layer helper unavailable'));
     if (!product || !String(product.name || '').trim()) return Promise.reject(new Error('A product name is required'));
     if (!Number.isFinite(Number(product.stock))||Number(product.stock)<0) return Promise.reject(new Error('Product stock must be a non-negative finite number'));
     for(const field of['buyPrice','salePrice']){const value=Number(product[field]??0);if(!Number.isFinite(value)||value<0)return Promise.reject(new Error('Product '+field+' must be a non-negative finite number'));}
     if (!operationId) return Promise.reject(new TypeError('A stable operation ID is required'));
 
     const result = { productId: existingId ?? null, duplicate: false };
-    return runAtomic(db, ['products', 'stockMovements', 'inventoryCostLayers', 'operationReceipts', 'syncQueue'], stores => {
+    return runAtomic(db, ['products', 'stockMovements', 'inventoryCostLayers', 'invoices', 'operationReceipts', 'syncQueue'], stores => {
       const receiptRequest = stores.operationReceipts.get(operationId);
       receiptRequest.onsuccess = () => {
         if (receiptRequest.result) {
@@ -72,8 +72,8 @@
           getRequest.onsuccess = () => {
             const previous = getRequest.result;
             if (!previous) { receiptRequest.transaction.abort(); return; }
-            const movementRequest=stores.stockMovements.getAll(),layersRequest=stores.inventoryCostLayers.getAll();
-            let movements,layers,pending=2;
+            const movementRequest=stores.stockMovements.getAll(),layersRequest=stores.inventoryCostLayers.getAll(),invoicesRequest=stores.invoices.getAll();
+            let movements,layers,allInvoices,pending=3;
             const updateFromLedger=()=>{
               if(--pending!==0)return;
               let oldStock;
@@ -83,6 +83,16 @@
               try{
                 if(stockDelta>0)addIncomingStock(layers,existingId,stockDelta,Number(product.buyPrice??previous.buyPrice??0),{sourceType:'manual-adjustment',operationId,note:'Manual stock increase'},'adjustment:'+operationId);
                 else if(stockDelta<0)allocateCheapest(layers,existingId,-stockDelta);
+                const oldBuyPrice=Number(previous.buyPrice??0),newBuyPrice=Number(product.buyPrice??oldBuyPrice);
+                if(newBuyPrice!==oldBuyPrice){
+                  const repriced=repriceOpeningCostLayer(layers,allInvoices,existingId,newBuyPrice);
+                  for(const invoice of repriced.updatedInvoices){
+                    const base=Number.isInteger(invoice.syncRevision)?invoice.syncRevision:0,revision=base+1;
+                    const savedInvoice={...invoice,syncRevision:revision};
+                    stores.invoices.put(savedInvoice);
+                    outboxApi.enqueue(stores.syncQueue,{operationId:operationId+'-opening-cost-invoice-'+invoice.id,entityType:'invoice',entityId:invoice.id,operationType:'opening-cost-reprice',payload:savedInvoice,baseRevision:base,localRevision:revision});
+                  }
+                }
               }catch(_){receiptRequest.transaction.abort();return;}
               for(const layer of layers)if(Number(layer.productId)===Number(existingId))stores.inventoryCostLayers.put(layer);
               const baseRevision=Number.isInteger(previous.syncRevision)?previous.syncRevision:0;
@@ -94,6 +104,7 @@
             };
             movementRequest.onsuccess=()=>{movements=movementRequest.result||[];updateFromLedger();};
             layersRequest.onsuccess=()=>{layers=layersRequest.result||[];updateFromLedger();};
+            invoicesRequest.onsuccess=()=>{allInvoices=invoicesRequest.result||[];updateFromLedger();};
           };
         } else {
           const newProduct={...product};
