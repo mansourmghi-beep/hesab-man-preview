@@ -1,4 +1,5 @@
 name: Deploy Hesab Man 21 staging preview
+# Version 21.2 runs its focused opening-cost regression test before publishing.
 
 on:
   push:
