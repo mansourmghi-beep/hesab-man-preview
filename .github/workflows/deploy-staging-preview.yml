@@ -1,5 +1,5 @@
 name: Deploy Hesab Man 21 staging preview
-# Version 21.2 runs its focused opening-cost regression test before publishing.
+# Version 21.3 runs focused opening- and purchase-cost regression tests before publishing.
 
 on:
   push:
@@ -30,6 +30,8 @@ jobs:
           ref: ${{ github.ref }}
       - name: Test opening inventory cost repricing
         run: node v19-mobile-test/tests/opening-cost-reprice-v21.test.js
+      - name: Test purchase invoice cost repricing
+        run: node v19-mobile-test/tests/purchase-cost-reprice-v21.test.js
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
       - name: Upload preview site
