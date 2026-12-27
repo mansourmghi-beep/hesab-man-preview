@@ -165,6 +165,14 @@
           }
          }
         }catch(_){tx.abort();return;}
+        if(kind==='edit'&&old.type==='purchase'&&Array.isArray(layerResult.updatedInvoices)){
+         for(const row of layerResult.updatedInvoices){
+          const base=Number.isInteger(row.syncRevision)?row.syncRevision:0;
+          const repriced={...row,syncRevision:base+1};
+          s.invoices.put(repriced);
+          enqueue(s.syncQueue,{operationId:operationId+'-reprice-invoice-'+String(row.id),entityType:'invoice',entityId:Number(row.id),operationType:'invoice-cost-repriced',baseRevision:base,localRevision:repriced.syncRevision,payload:{...repriced}});
+         }
+        }
         for(const [id,delta] of deltaMap){
          const p=found.get(id);
          if(!p||!Number.isFinite(Number(p.stock||0))||Number(p.stock||0)+delta<0){tx.abort();return;}
