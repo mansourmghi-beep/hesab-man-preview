@@ -1564,12 +1564,24 @@
       `).join('');
     }
 
+    function renderCartVariantFields(line,index,kind) {
+      const config=window.HesabManProductVariantsV21?.normalizeConfig(products.find(p=>Number(p.id)===Number(line.productId))?.variantConfig)||{enabled:false};
+      if(!config.enabled)return '';
+      const field=(dimension,values,label)=>`<div class="form-row" style="margin:6px 0"><label>${label} *</label><select onchange="setCartVariant('${kind}',${index},'${dimension}',this.value)"><option value="">— انتخاب کنید —</option>${values.map(value=>`<option value="${escapeCategoryHtml(value)}" ${line[dimension]===value?'selected':''}>${escapeCategoryHtml(value)}</option>`).join('')}</select></div>`;
+      return (config.trackColor?field('color',config.colors,'رنگ'):'')+(config.trackSize?field('size',config.sizes,'سایز'):'');
+    }
+    function setCartVariant(kind,index,dimension,value){const cart=kind==='sale'?saleCart:purchaseCart,line=cart[index];if(line)line[dimension]=value;}
+    function validateCartVariants(cart){
+      const api=window.HesabManProductVariantsV21;if(!api?.validateInvoiceLines)throw new Error('موتور مشخصات تنوع کالا بارگذاری نشده است');
+      return api.validateInvoiceLines(new Map(products.map(p=>[Number(p.id),p])),cart);
+    }
     function addToSaleCart(pid) {
       const p = products.find(x => x.id === pid);
       if (!p) return;
-      const existing = saleCart.find(c => c.productId === pid);
+      const config=window.HesabManProductVariantsV21?.normalizeConfig(p.variantConfig);
+      const existing = config?.enabled ? null : saleCart.find(c => c.productId === pid);
       if (existing) existing.qty += 1;
-      else saleCart.push({ productId: pid, name: p.name, price: p.salePrice || 0, qty: 1 });
+      else saleCart.push({ productId: pid, name: p.name, price: p.salePrice || 0, qty: 1, color:'', size:'' });
       updateSaleCartBar();
       toast(p.name + ' اضافه شد');
     }
@@ -1588,6 +1600,7 @@
         <div class="invoice-item">
           <div>
             <div style="font-weight:600">${c.name}</div>
+            ${renderCartVariantFields(c,i,'sale')}
             <div class="form-row" style="margin:6px 0"><label>قیمت واحد (تومان)</label><input type="number" min="0" step="1" value="${c.price}" onchange="setSaleLinePrice(${i},this.value,this)" style="width:140px;padding:8px" /></div>
           </div>
           <div class="qty-control">
@@ -1733,9 +1746,10 @@
       if(!Number.isFinite(paid)||paid<0||paid>total)return toast('مبلغ دریافتی باید بین صفر و مبلغ نهایی فاکتور باشد');
       if(!['cash','card','card2card','transfer','mixed','credit'].includes(payMethod))return toast('روش دریافت فروش معتبر نیست؛ دریافت چک از مشتری پشتیبانی نمی‌شود');
       if(payMethod!=='credit'&&payMethod!=='mixed'&&paid<total)return toast('برای پرداخت کامل، مبلغ دریافتی باید برابر مبلغ نهایی باشد؛ برای بیعانه یا قسط، نسیه / بدهکار را انتخاب کنید');
+      let validatedSaleLines;try{validatedSaleLines=validateCartVariants(saleCart);}catch(error){return toast(error.message||'رنگ و سایز همه ردیف‌ها را انتخاب کنید');}
       const inv = {
         type: 'sale', date: dateStr, invoiceNumber: document.getElementById('sale-invoice-number')?.value.trim() || '',
-        items: saleCart.map(c => ({ productId:c.productId, name:c.name, price:c.price, qty:c.qty })),
+        items: validatedSaleLines.map(c => ({ productId:c.productId, name:c.name, price:c.price, qty:c.qty, color:c.color, size:c.size, variantKey:c.variantKey })),
         subtotal, discountAmount, total, paidAmount:paid, payMethod,
         payInfo:payMethod==='credit'?(document.getElementById('sale-credit-receipt-info')?.value||''):payMethod==='mixed'?'پرداخت ترکیبی':(document.getElementById('sale-pay-info')?.value||''),
         initialReceiptMethod:payMethod==='credit'?(document.getElementById('sale-credit-receipt-method')?.value||'cash'):payMethod,
@@ -1787,9 +1801,10 @@
     function addToPurchaseCart(pid) {
       const p = products.find(x => x.id === pid);
       if (!p) return;
-      const existing = purchaseCart.find(c => c.productId === pid);
+      const config=window.HesabManProductVariantsV21?.normalizeConfig(p.variantConfig);
+      const existing = config?.enabled ? null : purchaseCart.find(c => c.productId === pid);
       if (existing) existing.qty += 1;
-      else purchaseCart.push({ productId: pid, name: p.name, price: p.buyPrice || 0, costPrice: p.buyPrice || 0, qty: 1 });
+      else purchaseCart.push({ productId: pid, name: p.name, price: p.buyPrice || 0, costPrice: p.buyPrice || 0, qty: 1, color:'', size:'' });
       updatePurchaseCartBar();
       toast(p.name + ' اضافه شد');
     }
@@ -1810,6 +1825,7 @@
         <div class="invoice-item">
           <div>
             <div style="font-weight:600">${c.name}</div>
+            ${renderCartVariantFields(c,i,'purchase')}
             <div class="form-row" style="margin:6px 0"><label>قیمت واحد (تومان)</label><input type="number" min="0" step="1" value="${c.price}" onchange="setPurchaseLinePrice(${i},this.value,this)" style="width:140px;padding:8px" /></div>
           </div>
           <div class="qty-control">
@@ -1962,12 +1978,13 @@
         const paid=Number(document.getElementById('purchase-paid-amount')?.value||0);
         if(!Number.isFinite(paid)||Math.abs(paid-total)>0.0001) return toast('برای تسویه کامل، مبلغ پرداختی باید برابر مبلغ فاکتور باشد؛ در غیر این صورت نسیه / بدهکار را انتخاب کنید');
       }
+      let validatedPurchaseLines;try{validatedPurchaseLines=validateCartVariants(purchaseCart);}catch(error){return toast(error.message||'رنگ و سایز همه ردیف‌ها را انتخاب کنید');}
       const inv = {
         type: 'purchase',
         date: dateStr || Date.now(),
         invoiceNumber: document.getElementById('purchase-invoice-number')?.value.trim() || '',
         partyId: partyId ? Number(partyId) : null,
-        items: purchaseCart.map(c => ({ productId: c.productId, name: c.name, price: c.price, costPrice: c.price, qty: c.qty })),
+        items: validatedPurchaseLines.map(c => ({ productId: c.productId, name: c.name, price: c.price, costPrice: c.price, qty: c.qty, color:c.color, size:c.size, variantKey:c.variantKey })),
         subtotal, discountAmount, total,
         paidAmount: Math.min(total, payMethod==='credit' ? 0 : payMethod==='mixed' ? Math.max(0,Number(document.getElementById('purchase-mixed-cash')?.value||0))+Math.max(0,Number(document.getElementById('purchase-mixed-check')?.value||0)) : payMethod==='check' ? Math.max(0,Number(document.getElementById('purchase-check-amount')?.value||0)) : Math.max(0,Number(document.getElementById('purchase-paid-amount')?.value||0)),),
         payMethod,
