@@ -18,6 +18,12 @@
   const {balanceForProduct}=stockLedgerApi||{};
   const {costOfAllocations,applyProductCostFields,buildSaleReturnAllocations,buildPurchaseReturnAllocations}=costLayersApi||{};
 
+  function variantKeyOf(line){
+    if(line&&line.variantKey!==undefined&&line.variantKey!==null)return String(line.variantKey);
+    const color=String(line&&line.color||'').trim(),size=String(line&&line.size||'').trim();
+    return color||size?JSON.stringify([color,size]):'';
+  }
+  function variantGroupKey(line){return String(Number(line&&line.productId))+'|'+variantKeyOf(line);}
   function commitReturnV21(db, invoice, operationId, returnKind) {
     if (typeof runAtomic !== 'function') return Promise.reject(new Error('Atomic IndexedDB helper is unavailable'));
     if (!outboxApi || typeof outboxApi.enqueue !== 'function') return Promise.reject(new Error('Sync outbox is unavailable'));
@@ -28,11 +34,12 @@
     if(!invoice||invoice.type!==returnType)return Promise.reject(new TypeError('Return invoice type does not match return kind'));
     if(!Number.isInteger(Number(invoice.originalInvoiceId))||!Array.isArray(invoice.items)||!invoice.items.length)return Promise.reject(new TypeError('A return requires an original invoice and items'));
     if(!operationId||typeof operationId!=='string')return Promise.reject(new TypeError('A stable operation ID is required'));
-    const grouped=new Map();
+    const grouped=new Map(),requestedVariants=new Map();
     for(const line of invoice.items){
       const id=line&&line.productId,qty=Number(line&&line.qty);
       if(id===undefined||id===null||!Number.isFinite(qty)||qty<=0)return Promise.reject(new Error('Return contains an invalid product or quantity'));
       grouped.set(id,(grouped.get(id)||0)+qty);
+      const key=variantGroupKey(line);requestedVariants.set(key,(requestedVariants.get(key)||0)+qty);
     }
     const result={invoiceId:null,duplicate:false};
     return runAtomic(db,['products','invoices','stockMovements','inventoryCostLayers','operationReceipts','syncQueue'],stores=>{
@@ -47,7 +54,7 @@
           for(const line of original.items){
             const qty=Number(line&&line.qty),id=line&&line.productId;
             if(id===undefined||id===null||!Number.isFinite(qty)||qty<=0){receiptRequest.transaction.abort();return;}
-            purchasedOrSold.set(id,(purchasedOrSold.get(id)||0)+qty);
+            const key=variantGroupKey(line);purchasedOrSold.set(key,(purchasedOrSold.get(key)||0)+qty);
           }
           const returnedAlready=new Map();
           for(const row of allInvoices){
@@ -55,11 +62,11 @@
             for(const line of(row.items||[])){
               const qty=Number(line&&line.qty),id=line&&line.productId;
               if(id===undefined||id===null||!Number.isFinite(qty)||qty<0){receiptRequest.transaction.abort();return;}
-              returnedAlready.set(id,(returnedAlready.get(id)||0)+qty);
+              const key=variantGroupKey(line);returnedAlready.set(key,(returnedAlready.get(key)||0)+qty);
             }
           }
-          for(const [id,qty] of grouped){
-            if(!purchasedOrSold.has(id)||qty+(returnedAlready.get(id)||0)>purchasedOrSold.get(id)){receiptRequest.transaction.abort();return;}
+          for(const [key,qty] of requestedVariants){
+            if(!purchasedOrSold.has(key)||qty+(returnedAlready.get(key)||0)>purchasedOrSold.get(key)){receiptRequest.transaction.abort();return;}
           }
           const movementRequest=stores.stockMovements.getAll(),layerRequest=stores.inventoryCostLayers.getAll();
           let movements,layers,pendingReads=2;
@@ -70,12 +77,12 @@
               const ledgerStocks=new Map(),invoiceItems=[];
               try{
                 for(let lineIndex=0;lineIndex<invoice.items.length;lineIndex++){
-                  const line=invoice.items[lineIndex],productId=Number(line.productId),qty=Number(line.qty);
+                  const line=invoice.items[lineIndex],productId=Number(line.productId),qty=Number(line.qty),variantKey=variantKeyOf(line);
                   const allocations=returnKind==='purchase'
-                    ? buildPurchaseReturnAllocations(layers,original,productId,qty,line.variantKey)
-                    : buildSaleReturnAllocations(layers,original,allInvoices,productId,qty,operationId,lineIndex,null,line.variantKey);
+                    ? buildPurchaseReturnAllocations(layers,original,productId,qty,variantKey)
+                    : buildSaleReturnAllocations(layers,original,allInvoices,productId,qty,operationId,lineIndex,null,variantKey);
                   const cost=costOfAllocations(allocations),unitCosts=new Set(allocations.map(x=>Number(x.unitCost)));
-                  invoiceItems.push({...line,costPrice:unitCosts.size===1?Number(allocations[0].unitCost):null,costTotal:cost.totalCost,costAllocations:allocations});
+                  invoiceItems.push({...line,variantKey,color:line.color||'',size:line.size||'',costPrice:unitCosts.size===1?Number(allocations[0].unitCost):null,costTotal:cost.totalCost,costAllocations:allocations});
                 }
               }catch(_){receiptRequest.transaction.abort();return;}
               for(const [id,qty] of grouped){
