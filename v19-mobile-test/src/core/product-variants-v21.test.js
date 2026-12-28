@@ -132,3 +132,13 @@ test('voiding variant invoices restores or consumes only their exact layers',()=
  assert.equal(purchaseLayers.find(x=>x.id==='black-purchase').remainingQty,0);
  assert.equal(purchaseLayers.find(x=>x.id==='blue-purchase').remainingQty,0);
 });
+
+test('returns reject variants that were not on the original invoice',()=>{
+ const black=JSON.stringify(['مشکی','۴۰']),blue=JSON.stringify(['آبی','۴۲']);
+ const original={id:50,items:[{productId:7,qty:1,variantKey:black,color:'مشکی',size:'۴۰',costPrice:100,costAllocations:[{layerId:'black-original',qty:1,unitCost:100}]}]};
+ const layers=[{id:'black-original',productId:7,variantKey:black,unitCost:100,initialQty:1,remainingQty:0}];
+ assert.throws(()=>costs.buildSaleReturnAllocations(layers,original,[],7,1,'bad-sale-return',0,null,blue),/not present/);
+ assert.throws(()=>costs.buildSaleReturnAllocations(layers,original,[],7,1,'missing-sale-return',0,null,''),/variant is required/);
+ assert.throws(()=>costs.buildPurchaseReturnAllocations(layers,original,7,1,blue),/missing/);
+ assert.throws(()=>costs.buildPurchaseReturnAllocations(layers,original,7,1,''),/variant is required/);
+});
