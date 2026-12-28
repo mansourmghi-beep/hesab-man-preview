@@ -454,5 +454,5 @@
    };
   }).then(()=>result);
  }
- return{EPS,layerValue,layerQuantity,costOfAllocations,allocateCheapest,restoreAllocations,consumeAllocations,addIncomingStock,repriceOpeningCostLayer,applyProductCostFields,buildSaleReturnAllocations,buildPurchaseReturnAllocations,applyInvoiceLifecycleCostLayers,ensureCostLayers};
+ return{EPS,layerValue,layerQuantity,costOfAllocations,allocateCheapest,allocateCheapestForVariant,restoreAllocations,consumeAllocations,addIncomingStock,repriceOpeningCostLayer,applyProductCostFields,buildSaleReturnAllocations,buildPurchaseReturnAllocations,applyInvoiceLifecycleCostLayers,ensureCostLayers};
 });
