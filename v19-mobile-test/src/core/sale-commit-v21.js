@@ -2,26 +2,26 @@
   let atomicApi = root && root.HesabManAtomicIndexedDB;
   let outboxApi = root && root.HesabManSyncOutbox;
   let stockLedgerApi = root && root.HesabManStockLedgerV21;
-  let costLayersApi = root && root.HesabManInventoryCostLayersV21;
+  let costLayersApi = root && root.HesabManInventoryCostLayersV21;\n  let variantsApi = root && root.HesabManProductVariantsV21;
   if (typeof module === 'object' && module.exports) {
     atomicApi = require('./atomic-indexeddb.js');
     outboxApi = require('./sync-outbox-v21.js');
     stockLedgerApi = require('./stock-ledger-v21.js');
-    costLayersApi = require('./inventory-cost-layers-v21.js');
+    costLayersApi = require('./inventory-cost-layers-v21.js');\n    variantsApi = require('./product-variants-v21.js');
   }
-  const api = factory(atomicApi, outboxApi, stockLedgerApi, costLayersApi);
+  const api = factory(atomicApi, outboxApi, stockLedgerApi, costLayersApi, variantsApi);
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) root.HesabManSaleCommit = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (atomicApi, outboxApi, stockLedgerApi, costLayersApi) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (atomicApi, outboxApi, stockLedgerApi, costLayersApi, variantsApi) {
   'use strict';
   const { runAtomic } = atomicApi || {};
   const {balanceForProduct}=stockLedgerApi||{};
-  const {allocateCheapest,costOfAllocations,applyProductCostFields}=costLayersApi||{};
+  const {allocateCheapest,allocateCheapestForVariant,costOfAllocations,applyProductCostFields}=costLayersApi||{};\n  const {normalizeConfig,normalizeSelection}=variantsApi||{};
   function commitSaleV21(db, invoice, paymentTemplates, operationId) {
     if (typeof runAtomic !== 'function') return Promise.reject(new Error('Atomic IndexedDB helper is unavailable'));
     if (!outboxApi || typeof outboxApi.enqueue !== 'function') return Promise.reject(new Error('Sync outbox is unavailable'));
     if (typeof balanceForProduct !== 'function') return Promise.reject(new Error('Stock ledger helper unavailable'));
-    if (!allocateCheapest || !costOfAllocations || !applyProductCostFields) return Promise.reject(new Error('Actual-cost layer helper unavailable'));
+    if (!allocateCheapest || !allocateCheapestForVariant || !costOfAllocations || !applyProductCostFields || !normalizeConfig || !normalizeSelection) return Promise.reject(new Error('Actual-cost layer helper unavailable'));
     if (!invoice || invoice.type !== 'sale') return Promise.reject(new TypeError('A sale invoice is required'));
     if (!Array.isArray(invoice.items) || invoice.items.length === 0) return Promise.reject(new Error('Sale invoice has no items'));
     if (!operationId) return Promise.reject(new TypeError('A stable operation ID is required'));
@@ -69,9 +69,9 @@
             let invoiceItems;
             try{
               invoiceItems=invoice.items.map(line=>{
-                const allocations=allocateCheapest(layers,Number(line.productId),Number(line.qty));
+                const product=found.get(Number(line.productId));\n                const config=normalizeConfig(product&&product.variantConfig);\n                const selection=normalizeSelection(config,line);\n                if(config.enabled&&!selection.variantKey)throw new Error('Missing required product variant');\n                const allocations=selection.variantKey?allocateCheapestForVariant(layers,Number(line.productId),Number(line.qty),selection.variantKey):allocateCheapest(layers,Number(line.productId),Number(line.qty));
                 const cost=costOfAllocations(allocations),unitCosts=new Set(allocations.map(x=>Number(x.unitCost)));
-                return{...line,costPrice:unitCosts.size===1?Number(allocations[0].unitCost):null,costTotal:cost.totalCost,costAllocations:allocations};
+                return{...line,...selection,costPrice:unitCosts.size===1?Number(allocations[0].unitCost):null,costTotal:cost.totalCost,costAllocations:allocations};
               });
             }catch(_){receiptRequest.transaction.abort();return;}
             for(const [id,qty] of grouped){
