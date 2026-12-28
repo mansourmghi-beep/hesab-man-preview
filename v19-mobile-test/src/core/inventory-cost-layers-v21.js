@@ -147,10 +147,13 @@
   let needed=Number(quantity);
   if(!Number.isFinite(needed)||needed<=0)throw new TypeError('Invalid sale return quantity');
   const key=String(variantKey||'');
-  const originals=(originalInvoice.items||[]).filter(x=>Number(x.productId)===Number(productId)&&String(x.variantKey||'')===key).flatMap(x=>Array.isArray(x.costAllocations)?x.costAllocations:[]);
+  const productLines=(originalInvoice.items||[]).filter(x=>Number(x.productId)===Number(productId));
+  if(!key&&productLines.some(x=>String(x.variantKey||'')))throw new Error('A product variant is required for this sale return');
+  const originalLine=productLines.find(x=>String(x.variantKey||'')===key);
+  if(!originalLine)throw new Error('The selected variant is not present on the original sale invoice');
+  const originals=productLines.filter(x=>String(x.variantKey||'')===key).flatMap(x=>Array.isArray(x.costAllocations)?x.costAllocations:[]);
   if(!originals.length){
-   const originalLine=(originalInvoice.items||[]).find(x=>Number(x.productId)===Number(productId)&&String(x.variantKey||'')===key);
-   const fallbackCost=Number(originalLine&&originalLine.costPrice||0);
+   const fallbackCost=Number(originalLine.costPrice||0);
    const id='sale-return:'+String(operationId)+':'+String(lineIndex);
    const added=addIncomingStock(layers,productId,needed,fallbackCost,{sourceType:'sale-return',sourceInvoiceId:null,operationId,sourceLineIndex:lineIndex,note:'Legacy sale return cost layer',variantKey:key,color:String(originalLine&&originalLine.color||''),size:String(originalLine&&originalLine.size||'')},id);
    const allocations=added.createdLayers.map(x=>({layerId:x.id,qty:Number(x.initialQty||0),unitCost:Number(x.unitCost||0)}));
@@ -185,7 +188,10 @@
   const qty=Number(quantity);
   if(!Number.isFinite(qty)||qty<=0)throw new TypeError('Invalid purchase return quantity');
   const key=String(variantKey||'');
-  const originals=(originalInvoice.items||[]).filter(x=>Number(x.productId)===Number(productId)&&String(x.variantKey||'')===key).flatMap(x=>Array.isArray(x.costAllocations)?x.costAllocations:(x.costLayerId?[{layerId:x.costLayerId,qty:Number(x.layeredQty??x.qty),unitCost:Number(x.costPrice||0)}]:[]));
+  const productLines=(originalInvoice.items||[]).filter(x=>Number(x.productId)===Number(productId));
+  if(!key&&productLines.some(x=>String(x.variantKey||'')))throw new Error('A product variant is required for this purchase return');
+  const matchingLines=productLines.filter(x=>String(x.variantKey||'')===key);
+  const originals=matchingLines.flatMap(x=>Array.isArray(x.costAllocations)?x.costAllocations:(x.costLayerId?[{layerId:x.costLayerId,qty:Number(x.layeredQty??x.qty),unitCost:Number(x.costPrice||0)}]:[]));
   let allocations=[];
   if(key&&!originals.length)throw new Error('Original purchase variant cost layer is missing');
   if(originals.length){
