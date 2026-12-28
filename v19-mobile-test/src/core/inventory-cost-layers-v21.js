@@ -206,12 +206,13 @@
  }
  function applyInvoiceLifecycleCostLayers({kind,oldInvoice,replacement,cascadeReturns,allInvoices,layers,operationId}){
   const type=oldInvoice&&oldInvoice.type;
+  const allocateForItem=(item,qty)=>String(item&&item.variantKey||'')?allocateCheapestForVariant(layers,Number(item.productId),qty,String(item.variantKey)):allocateCheapest(layers,Number(item.productId),qty);
   const originalForReturn=(returnInvoice)=>(allInvoices||[]).find(x=>Number(x.id)===Number(returnInvoice.originalInvoiceId));
   const consumeLegacy=(items,sourceTag)=>{
    for(let i=0;i<(items||[]).length;i++){
     const item=items[i],allocations=Array.isArray(item.costAllocations)?item.costAllocations:[];
     if(allocations.length)consumeAllocations(layers,allocations);
-    else consumeAllocations(layers,allocateCheapest(layers,Number(item.productId),Number(item.qty||0)));
+    else consumeAllocations(layers,allocateForItem(item,Number(item.qty||0)));
    }
   };
   const restoreLegacy=(items,sourceTag)=>{
@@ -219,7 +220,7 @@
     const item=items[i],allocations=Array.isArray(item.costAllocations)?item.costAllocations:[];
     if(allocations.length)restoreAllocations(layers,allocations);
     else addIncomingStock(layers,Number(item.productId),Number(item.qty||0),Number(item.costPrice||0),
-     {sourceType:'lifecycle-restore',operationId,note:sourceTag+' restored from legacy invoice'},
+     {sourceType:'lifecycle-restore',operationId,note:sourceTag+' restored from legacy invoice',variantKey:String(item.variantKey||''),color:String(item.color||''),size:String(item.size||'')},
      'lifecycle-restore:'+String(operationId)+':'+String(sourceTag)+':'+String(i));
    }
   };
@@ -250,6 +251,7 @@
    return{replacementItems:null};
   }
   if(kind!=='edit'||!replacement||!Array.isArray(replacement.items))throw new Error('Unsupported cost-layer lifecycle operation');
+  if(['sale','purchase'].includes(type)&&(oldInvoice.items||[]).some(item=>String(item.variantKey||'')))throw new Error('Editing a variant-tracked sale or purchase invoice is temporarily blocked until variant-aware edit allocation is enabled');
   if(type==='sale'){
    const activeReturns=(allInvoices||[]).filter(x=>!x.voided&&Number(x.originalInvoiceId)===Number(oldInvoice.id)&&x.type==='saleReturn');
    const returnedByLayer=new Map(),returnedQtyByProduct=new Map(),legacyReturnsByProduct=new Map();
@@ -394,7 +396,7 @@
    consumeLegacy(oldInvoice.items,'sale-return-edit-reversal');
    const original=originalForReturn(oldInvoice);if(!original||original.voided)throw new Error('Original sale invoice is unavailable');
    const items=(replacement.items||[]).map((item,index)=>{
-    const allocations=buildSaleReturnAllocations(layers,original,allInvoices,Number(item.productId),Number(item.qty),operationId,index,oldInvoice.id);
+    const allocations=buildSaleReturnAllocations(layers,original,allInvoices,Number(item.productId),Number(item.qty),operationId,index,oldInvoice.id,item.variantKey);
     const cost=costOfAllocations(allocations),unitCosts=new Set(allocations.map(x=>Number(x.unitCost)));
     return{...item,costAllocations:allocations,costPrice:unitCosts.size===1?Number(allocations[0].unitCost):null,costTotal:cost.totalCost};
    });
@@ -404,7 +406,7 @@
    restoreLegacy(oldInvoice.items,'purchase-return-edit-reversal');
    const original=originalForReturn(oldInvoice);if(!original||original.voided)throw new Error('Original purchase invoice is unavailable');
    const items=(replacement.items||[]).map(item=>{
-    const allocations=buildPurchaseReturnAllocations(layers,original,Number(item.productId),Number(item.qty));
+    const allocations=buildPurchaseReturnAllocations(layers,original,Number(item.productId),Number(item.qty),item.variantKey);
     const cost=costOfAllocations(allocations),unitCosts=new Set(allocations.map(x=>Number(x.unitCost)));
     return{...item,costAllocations:allocations,costPrice:unitCosts.size===1?Number(allocations[0].unitCost):null,costTotal:cost.totalCost};
    });
