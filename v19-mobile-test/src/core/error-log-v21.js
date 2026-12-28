@@ -9,7 +9,7 @@
  const PREFIXES={product:'PRD',products:'PRD',invoice:'INV',invoices:'INV',purchase:'PUR',sale:'SAL',stock:'STK',inventory:'STK',report:'RPT',sync:'SYN',auth:'AUT',backup:'BKP',payment:'PAY',party:'PTY',check:'CHK',system:'SYS'};
  let memory=[];
  function clean(value,max=240){
-  return String(value??'').replace(/[\r\n\t]+/g,' ').replace(/(?:password|passwd|token|authorization|secret|رمز عبور)\s*[:=]\s*[^\s,;]+/gi,'$1=[حذف شد]').replace(/https?:\/\/[^\s)]+/g,'[نشانی حذف شد]').slice(0,max);
+  return String(value??'').replace(/[\r\n\t]+/g,' ').replace(/(password|passwd|token|authorization|secret|رمز عبور)\s*[:=]\s*[^\s,;]+/gi,'$1=[حذف شد]').replace(/https?:\/\/[^\s)]+/g,'[نشانی حذف شد]').slice(0,max);
  }
  function read(){
   try{const parsed=JSON.parse(root.localStorage?.getItem(STORAGE_KEY)||'[]');return Array.isArray(parsed)?parsed.slice(0,MAX_ENTRIES):[];}catch(_){return memory.slice();}
