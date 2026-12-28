@@ -2053,8 +2053,14 @@
       if(!Number.isFinite(price)||price<0)return toast('قیمت خرید معتبر وارد کنید');
       const line={productId:Number(pid),name:p.name,price,costPrice:price,qty,color:document.getElementById('purchase-draft-color')?.value||'',size:document.getElementById('purchase-draft-size')?.value||''};
       let validated;try{validated=validateCartVariants([line])[0];}catch(error){return toast(error.message||'مشخصات انتخاب‌شده معتبر نیست');}
-      if(editIndex==null)purchaseCart.push(validated);else if(purchaseCart[editIndex])purchaseCart[editIndex]=validated;
-      updatePurchaseCartBar();closeModal();toast(editIndex==null?'ردیف به فاکتور اضافه شد؛ برای افزودن ترکیب بعدی کالا را انتخاب کنید':'ردیف فاکتور ویرایش شد');
+      if(editIndex==null){
+        purchaseCart.push(validated);updatePurchaseCartBar();
+        openPurchaseLineEditor(pid);
+        toast('ردیف اضافه شد؛ مشخصات ترکیب بعدی همین کالا را وارد کنید');
+      }else{
+        if(purchaseCart[editIndex])purchaseCart[editIndex]=validated;
+        updatePurchaseCartBar();closeModal();toast('ردیف فاکتور ویرایش شد');
+      }
     }
     function removePurchaseCartLine(index) {
       if(index<0||index>=purchaseCart.length)return;
