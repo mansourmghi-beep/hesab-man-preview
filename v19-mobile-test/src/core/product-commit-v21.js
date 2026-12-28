@@ -26,6 +26,7 @@
     if(!layerValue||!allocateCheapest||!addIncomingStock||!repriceOpeningCostLayer||!applyProductCostFields)return Promise.reject(new Error('Actual-cost layer helper unavailable'));
     if (!product || !String(product.name || '').trim()) return Promise.reject(new Error('A product name is required'));
     if (!Number.isFinite(Number(product.stock))||Number(product.stock)<0) return Promise.reject(new Error('Product stock must be a non-negative finite number'));
+    if(product.variantConfig?.enabled&&Number(product.stock)>0&&!existingId)return Promise.reject(new Error('Opening stock for a variant-tracked product must be entered through variant-specific purchase lines'));
     for(const field of['buyPrice','salePrice']){const value=Number(product[field]??0);if(!Number.isFinite(value)||value<0)return Promise.reject(new Error('Product '+field+' must be a non-negative finite number'));}
     if (!operationId) return Promise.reject(new TypeError('A stable operation ID is required'));
 
@@ -79,6 +80,7 @@
               let oldStock;
               try{oldStock=balanceForProduct(movements,existingId);}catch(_){receiptRequest.transaction.abort();return;}
               const newStock=Number(product.stock),stockDelta=newStock-oldStock;
+              if(product.variantConfig?.enabled&&Math.abs(stockDelta)>0.0000001){receiptRequest.transaction.abort();return;}
               if(!Number.isFinite(oldStock)||newStock<0){receiptRequest.transaction.abort();return;}
               try{
                 if(stockDelta>0)addIncomingStock(layers,existingId,stockDelta,Number(product.buyPrice??previous.buyPrice??0),{sourceType:'manual-adjustment',operationId,note:'Manual stock increase'},'adjustment:'+operationId);
