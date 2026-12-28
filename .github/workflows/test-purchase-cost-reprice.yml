@@ -31,6 +31,8 @@ jobs:
         run: node --test v19-mobile-test/src/core/product-variants-v21.test.js
       - name: Test product status and profit ranking
         run: node --test v19-mobile-test/src/core/product-status-report-v21.test.js
+      - name: Test central error logging
+        run: node v19-mobile-test/src/core/error-log-v21.test.js
       - name: Validate variant integration syntax
         run: |
           node --check v19-mobile-test/src/core/product-variants-v21.js
@@ -40,5 +42,6 @@ jobs:
           node --check v19-mobile-test/src/core/sale-commit-v21.js
           node --check v19-mobile-test/src/core/return-commit-v21.js
           node --check v19-mobile-test/src/core/product-status-report-v21.js
+          node --check v19-mobile-test/src/core/error-log-v21.js
           node --check v19-mobile-test/src/core/return-commit-v21.js
           node -e "const fs=require('fs');const h=fs.readFileSync('v19-mobile-test/index.html','utf8');for(const m of h.matchAll(/<script(?:\\s[^>]*)?>([\\s\\S]*?)<\\/script>/gi)){if(m[1].trim())new Function(m[1]);}"
