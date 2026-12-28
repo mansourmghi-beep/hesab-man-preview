@@ -4,7 +4,8 @@ const assert=require('node:assert/strict');
 const api=require('./product-variants-v21.js');
 test('variant selection is optional even when a product has configured choices',()=>{
  const config={enabled:true,colors:['مشکی','سرمه‌ای'],sizes:['۴۰','۴۲'],trackColor:true,trackSize:true};
- assert.deepEqual(api.normalizeSelection(config,{}),{color:'',size:'',variantKey:''});\n assert.deepEqual(api.normalizeSelection(config,{color:'مشکی'}),{color:'مشکی',size:'',variantKey:JSON.stringify(['مشکی',''])});
+ assert.deepEqual(api.normalizeSelection(config,{}),{color:'',size:'',variantKey:''});
+ assert.deepEqual(api.normalizeSelection(config,{color:'مشکی'}),{color:'مشکی',size:'',variantKey:JSON.stringify(['مشکی',''])});
  assert.deepEqual(api.normalizeSelection(config,{color:'مشکی',size:'۴۰'}),{color:'مشکی',size:'۴۰',variantKey:JSON.stringify(['مشکی','۴۰'])});
 });
 test('unconfigured product retains plain product behavior',()=>{
