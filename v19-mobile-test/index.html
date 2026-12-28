@@ -1371,6 +1371,11 @@
       const barcode = String(document.getElementById('p-barcode')?.value || '').trim();
       if (barcode && products.some(p => String(p.barcode || '').trim() === barcode && Number(p.id) !== Number(id))) return toast('این بارکد قبلاً برای کالای دیگری ثبت شده است');
       const internalCode = String(document.getElementById('p-internal-code')?.value || '').trim();
+      const chosenColors=[...new Set(document.getElementById('p-colors').value.split(',').map(x=>x.trim()).filter(Boolean))];
+      const chosenSizes=[...new Set(document.getElementById('p-sizes').value.split(',').map(x=>x.trim()).filter(Boolean))];
+      const wantsVariants=chosenColors.length>0||chosenSizes.length>0;
+      const previousProduct=products.find(item=>Number(item.id)===Number(id));
+      if(wantsVariants&&!(previousProduct?.variantConfig?.enabled)&&Number(document.getElementById('p-stock').value||0)>0)return toast('برای فعال‌کردن رنگ و سایز، موجودی اولیه باید صفر باشد؛ موجودی هر تنوع را از طریق ردیف‌های فاکتور خرید ثبت می‌کنیم.');
       if (internalCode && products.some(p => String(p.internalCode || '').trim() === internalCode && Number(p.id) !== Number(id))) return toast('این شناسه اختصاصی قبلاً برای کالای دیگری ثبت شده است');
       const data = {
         name,
