@@ -1,0 +1,55 @@
+name: Deploy isolated product-variants test preview
+
+on:
+  push:
+    branches:
+      - hesab-man-21-v19-variants-dev
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: hesab-man-preview-pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout approved preview site
+        uses: actions/checkout@v4
+        with:
+          ref: hesab-man-21-v19-mobile-test
+          path: site
+      - name: Checkout isolated variants development
+        uses: actions/checkout@v4
+        with:
+          ref: hesab-man-21-v19-variants-dev
+          path: variants
+      - name: Run accounting and variant regression tests
+        working-directory: variants
+        run: |
+          node v19-mobile-test/tests/opening-cost-reprice-v21.test.js
+          node v19-mobile-test/tests/purchase-cost-reprice-v21.test.js
+          node --test v19-mobile-test/src/core/product-variants-v21.test.js
+          node --check v19-mobile-test/src/core/inventory-cost-layers-v21.js
+          node --check v19-mobile-test/src/core/product-commit-v21.js
+          node --check v19-mobile-test/src/core/purchase-commit-v21.js
+          node --check v19-mobile-test/src/core/sale-commit-v21.js
+          node --check v19-mobile-test/src/core/return-commit-v21.js
+      - name: Add isolated variants app under its own URL
+        run: cp -R variants/v19-mobile-test site/variants-dev
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+      - name: Upload preview site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - name: Deploy isolated preview
+        id: deployment
+        uses: actions/deploy-pages@v4
