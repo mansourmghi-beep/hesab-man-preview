@@ -6,6 +6,7 @@
  'use strict';
  const STORAGE_KEY='hesab-man-error-log-v21';
  const MAX_ENTRIES=100;
+ const COUNTER_KEY='hesab-man-error-counter-v21';
  const PREFIXES={product:'PRD',products:'PRD',invoice:'INV',invoices:'INV',purchase:'PUR',sale:'SAL',stock:'STK',inventory:'STK',report:'RPT',sync:'SYN',auth:'AUT',backup:'BKP',payment:'PAY',party:'PTY',check:'CHK',system:'SYS'};
  let memory=[];
  function clean(value,max=240){
@@ -26,7 +27,12 @@
  function capture(error,context){
   const options=typeof context==='string'?{area:context}:(context||{});
   const area=areaFrom(options.area||options.context||'system'),prefix=PREFIXES[area]||'SYS';
-  const rows=read(),sequence=rows.filter(x=>x.code&&x.code.startsWith(prefix+'-')).length+1;
+  const rows=read();
+  let counters={};
+  try{counters=JSON.parse(root.localStorage?.getItem(COUNTER_KEY)||'{}')||{};}catch(_){}
+  const sequence=Math.max(Number(counters[prefix]||0),rows.filter(x=>x.code&&x.code.startsWith(prefix+'-')).length)+1;
+  counters[prefix]=sequence;
+  try{root.localStorage?.setItem(COUNTER_KEY,JSON.stringify(counters));}catch(_){}
   const source=error instanceof Error?error:new Error(clean(error,300));
   const stack=clean(source.stack||'',900);
   const entry={
