@@ -1,0 +1,1 @@
+Trigger regression and isolated preview deployment for shared color catalog and reusable size groups.
