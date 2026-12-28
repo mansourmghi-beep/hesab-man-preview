@@ -784,6 +784,12 @@
       <button id="purchasePinToggle" class="btn btn-outline btn-block mt-2" onclick="togglePurchasePinSetting()">وضعیت قفل خرید</button>
       <button class="btn btn-outline btn-block mt-2" onclick="changePrivacyPin()">تعیین / تغییر رمز چهاررقمی خرید</button>
     </div>
+    <div class="card">
+      <div class="section-title" style="margin-top:0">گزارش خطاهای برنامه</div>
+      <p class="text-muted text-sm">خطاهای فنی مهم به‌صورت آفلاین روی همین دستگاه ذخیره می‌شوند. اطلاعات حساس و محتوای فاکتورها در گزارش قرار نمی‌گیرد.</p>
+      <div id="errorLogSummary" class="text-muted mt-2">در حال بررسی گزارش‌ها…</div>
+      <button class="btn btn-outline btn-block mt-2" onclick="showErrorLog()">مشاهده و کپی گزارش خطا</button>
+    </div>
   </div>
 
   <!-- About / Version -->
@@ -848,6 +854,7 @@
   <script src="src/core/record-commit-v21.js"></script>
   <script src="src/core/party-commit-v21.js"></script>
   <script src="src/core/backup-v21.js"></script>
+  <script src="src/core/error-log-v21.js"></script>
   <script src="vendor/html5-qrcode-2.3.9.min.js"></script>
 <script src="vendor/JsBarcode.all.min.js"></script>
 <script src="vendor/qrcode.min.js"></script>
@@ -1120,6 +1127,36 @@
       el.classList.add('show');
       setTimeout(() => el.classList.remove('show'), 2200);
     }
+
+    // ========== Central offline error log ==========
+    function refreshErrorLogSummary(){
+      const target=document.getElementById('errorLogSummary');
+      if(!target||!window.HesabManErrorLogV21)return;
+      const count=window.HesabManErrorLogV21.list().length;
+      target.textContent=count?('گزارش ذخیره‌شده: '+count+' خطا'):'هنوز خطای ثبت‌شده‌ای وجود ندارد';
+    }
+    function showErrorLog(){
+      const api=window.HesabManErrorLogV21;
+      if(!api)return toast('سامانه ثبت خطا بارگذاری نشده است');
+      const rows=api.list(),report=api.formatReport(rows);
+      const safe=report.replace(/[&<>"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
+      showModal('<h3>گزارش خطاهای برنامه</h3><p class="text-muted mb-2">گزارش فقط شامل اطلاعات فنی محدود است؛ قبل از ارسال می‌توانی متن را بررسی کنی.</p><div class="text-sm text-muted mb-2">تعداد گزارش‌ها: '+rows.length+'</div><textarea id="errorLogReportText" rows="12" readonly style="font-size:.78rem;direction:ltr;text-align:left;white-space:pre-wrap">'+safe+'</textarea><div class="flex"><button class="btn btn-primary flex-1" onclick="copyErrorLogReport()">کپی گزارش</button><button class="btn btn-outline" onclick="clearErrorLog()">پاک‌کردن</button></div><button class="btn btn-outline btn-block mt-2" onclick="closeModal()">بستن</button>');
+    }
+    async function copyErrorLogReport(){
+      const text=document.getElementById('errorLogReportText')?.value||'';
+      try{if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(text);else{const field=document.getElementById('errorLogReportText');field.removeAttribute('readonly');field.select();document.execCommand('copy');field.setAttribute('readonly','');}toast('گزارش خطا کپی شد');}
+      catch(_){toast('کپی خودکار ممکن نشد؛ متن گزارش را انتخاب و کپی کن');}
+    }
+    function clearErrorLog(){
+      if(!confirm('همه گزارش‌های خطای ذخیره‌شده پاک شوند؟'))return;
+      window.HesabManErrorLogV21?.clear();refreshErrorLogSummary();showErrorLog();
+    }
+    function captureAppError(error,area='system',action='runtime'){
+      try{return window.HesabManErrorLogV21?.capture(error,{area,action,version:document.getElementById('appVersionLabel')?.textContent||'21.5',page:document.querySelector('.page.active')?.id||''});}catch(_){return null;}
+    }
+    window.addEventListener('error',event=>{captureAppError(event.error||event.message,'system','uncaught-error');refreshErrorLogSummary();});
+    window.addEventListener('unhandledrejection',event=>{captureAppError(event.reason||'Unhandled promise rejection','system','unhandled-rejection');refreshErrorLogSummary();});
+
     function closeModal() {
       if (typeof stopBarcodeScan === 'function') stopBarcodeScan();
       document.getElementById('modal').classList.remove('show');
@@ -3294,6 +3331,7 @@
         console.error(error);
       }
     }
+    refreshErrorLogSummary();
     beginHesabManAuth();
 
     // Close modal on overlay click
