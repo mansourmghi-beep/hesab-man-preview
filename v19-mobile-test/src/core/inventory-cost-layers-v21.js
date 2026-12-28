@@ -251,37 +251,38 @@
    return{replacementItems:null};
   }
   if(kind!=='edit'||!replacement||!Array.isArray(replacement.items))throw new Error('Unsupported cost-layer lifecycle operation');
-  if(['sale','purchase'].includes(type)&&(oldInvoice.items||[]).some(item=>String(item.variantKey||'')))throw new Error('Editing a variant-tracked sale or purchase invoice is temporarily blocked until variant-aware edit allocation is enabled');
   if(type==='sale'){
    const activeReturns=(allInvoices||[]).filter(x=>!x.voided&&Number(x.originalInvoiceId)===Number(oldInvoice.id)&&x.type==='saleReturn');
-   const returnedByLayer=new Map(),returnedQtyByProduct=new Map(),legacyReturnsByProduct=new Map();
+   const groupKey=item=>String(Number(item.productId))+'|'+String(item.variantKey||'');
+   const returnedByLayer=new Map(),returnedQtyByGroup=new Map(),legacyReturnsByGroup=new Map();
    for(const row of activeReturns)for(const item of(row.items||[])){
-    const pid=Number(item.productId);
-    returnedQtyByProduct.set(pid,(returnedQtyByProduct.get(pid)||0)+Number(item.qty||0));
+    const key=groupKey(item);
+    returnedQtyByGroup.set(key,(returnedQtyByGroup.get(key)||0)+Number(item.qty||0));
     const allocations=Array.isArray(item.costAllocations)?item.costAllocations:[];
     if(allocations.length)for(const allocation of allocations)returnedByLayer.set(String(allocation.layerId),(returnedByLayer.get(String(allocation.layerId))||0)+Number(allocation.qty||0));
-    else legacyReturnsByProduct.set(pid,(legacyReturnsByProduct.get(pid)||0)+Number(item.qty||0));
+    else legacyReturnsByGroup.set(key,(legacyReturnsByGroup.get(key)||0)+Number(item.qty||0));
    }
-   const oldByProduct=new Map(),newByProduct=new Map();
-   for(const item of(oldInvoice.items||[])){const id=Number(item.productId);if(!oldByProduct.has(id))oldByProduct.set(id,[]);oldByProduct.get(id).push(item);}
-   for(const item of(replacement.items||[])){const id=Number(item.productId);if(!newByProduct.has(id))newByProduct.set(id,[]);newByProduct.get(id).push(item);}
-   const productInfo=new Map(),allIds=new Set([...oldByProduct.keys(),...newByProduct.keys()]);
-   for(const pid of allIds){
-    const oldItems=oldByProduct.get(pid)||[],newItems=newByProduct.get(pid)||[];
+   const oldByGroup=new Map(),newByGroup=new Map();
+   for(const item of(oldInvoice.items||[])){const key=groupKey(item);if(!oldByGroup.has(key))oldByGroup.set(key,[]);oldByGroup.get(key).push(item);}
+   for(const item of(replacement.items||[])){const key=groupKey(item);if(!newByGroup.has(key))newByGroup.set(key,[]);newByGroup.get(key).push(item);}
+   const groupInfo=new Map(),allKeys=new Set([...oldByGroup.keys(),...newByGroup.keys()]);
+   for(const key of allKeys){
+    const oldItems=oldByGroup.get(key)||[],newItems=newByGroup.get(key)||[],sample=newItems[0]||oldItems[0];
+    const pid=Number(sample.productId),variantKey=String(sample.variantKey||'');
     const oldQty=oldItems.reduce((n,x)=>n+Number(x.qty||0),0),newQty=newItems.reduce((n,x)=>n+Number(x.qty||0),0);
-    const returnedQty=returnedQtyByProduct.get(pid)||0;
-    if(newQty+EPS<returnedQty)throw new Error('Edited sale quantity is below already returned quantity');
+    const returnedQty=returnedQtyByGroup.get(key)||0;
+    if(newQty+EPS<returnedQty)throw new Error('Edited sale quantity is below already returned quantity for the selected variant');
     let allocations=oldItems.flatMap(x=>Array.isArray(x.costAllocations)?x.costAllocations.map(v=>({...v})):[]);
     if(!allocations.length&&oldQty>EPS){
      if(returnedQty>EPS)throw new Error('Legacy sale with existing returns cannot be safely re-costed');
      const oldCost=oldItems.reduce((n,x)=>n+Number(x.qty||0)*Number(x.costPrice||0),0)/oldQty;
-     const id='legacy-sale:'+String(oldInvoice.id)+':'+String(operationId)+':'+String(pid);
-     layers.push({id,productId:pid,unitCost:oldCost,initialQty:oldQty,remainingQty:0,sourceType:'legacy-sale-snapshot',sourceInvoiceId:oldInvoice.id,sourceOperationId:operationId,createdAt:new Date().toISOString()});
-     allocations=[{layerId:id,qty:oldQty,unitCost:oldCost}];
+     const id='legacy-sale:'+String(oldInvoice.id)+':'+String(operationId)+':'+encodeURIComponent(key);
+     layers.push({id,productId:pid,unitCost:oldCost,initialQty:oldQty,remainingQty:0,sourceType:'legacy-sale-snapshot',sourceInvoiceId:oldInvoice.id,sourceOperationId:operationId,variantKey,color:String(sample.color||''),size:String(sample.size||''),createdAt:new Date().toISOString()});
+     allocations=[{layerId:id,qty:oldQty,unitCost:oldCost,variantKey,color:String(sample.color||''),size:String(sample.size||'')}];
     }
-    if(legacyReturnsByProduct.get(pid)>EPS)throw new Error('Legacy sale return allocation is missing; source invoice edit is blocked to protect cost history');
+    if((legacyReturnsByGroup.get(key)||0)>EPS)throw new Error('Legacy sale return allocation is missing; source invoice edit is blocked to protect cost history');
     if(newQty>oldQty+EPS){
-     allocations=allocations.concat(allocateCheapest(layers,pid,newQty-oldQty));
+     allocations=allocations.concat(allocateForItem(sample,newQty-oldQty));
     }else if(newQty<oldQty-EPS){
      let remove=oldQty-newQty;
      const candidates=allocations.slice().sort((x,y)=>Number(y.unitCost||0)-Number(x.unitCost||0));
@@ -292,16 +293,16 @@
       const take=Math.min(remove,unreturned);
       if(take>EPS){restoreAllocations(layers,[{layerId:allocation.layerId,qty:take,unitCost:allocation.unitCost}]);allocation.qty-=take;remove-=take;}
      }
-     if(remove>EPS)throw new Error('Sale quantity cannot be reduced below already returned or unavailable cost allocations');
+     if(remove>EPS)throw new Error('Sale quantity cannot be reduced below already returned or unavailable variant cost allocations');
      allocations=allocations.filter(x=>Number(x.qty)>EPS);
     }
     const cost=costOfAllocations(allocations),unitCosts=new Set(allocations.map(x=>Number(x.unitCost)));
-    productInfo.set(pid,{allocations,costTotal:cost.totalCost,unitCost:unitCosts.size===1?Number(allocations[0].unitCost):null});
+    groupInfo.set(key,{allocations,costTotal:cost.totalCost,unitCost:unitCosts.size===1?Number(allocations[0].unitCost):null});
    }
    const assigned=new Set(),items=(replacement.items||[]).map(item=>{
-    const pid=Number(item.productId),info=productInfo.get(pid);
-    if(!info)return{...item,costPrice:0,costAllocations:[]};
-    const first=!assigned.has(pid);assigned.add(pid);
+    const key=groupKey(item),info=groupInfo.get(key);
+    if(!info)return{...item,costPrice:0,costTotal:0,costAllocations:[]};
+    const first=!assigned.has(key);assigned.add(key);
     return{...item,costPrice:first?info.unitCost:null,costTotal:first?info.costTotal:0,costAllocations:first?info.allocations:[]};
    });
    return{replacementItems:items};
@@ -326,7 +327,7 @@
      if(newQty+EPS<used)throw new Error('Purchase quantity cannot be reduced below quantities already consumed or returned');
      const delta=newQty-oldQty;
      if(delta>EPS){
-      const added=addIncomingStock(layers,pid,delta,newCost,{sourceType:'purchase-edit',operationId,sourceLineIndex:index,note:'Additional quantity from edited purchase'},'purchase-edit:'+String(operationId)+':'+String(index));
+      const added=addIncomingStock(layers,pid,delta,newCost,{sourceType:'purchase-edit',operationId,sourceLineIndex:index,note:'Additional quantity from edited purchase',variantKey:String(source.variantKey||''),color:String(source.color||''),size:String(source.size||'')},'purchase-edit:'+String(operationId)+':'+String(index));
       allocations=allocations.concat(added.createdLayers.map(x=>({layerId:x.id,qty:Number(x.initialQty||0),unitCost:newCost})));
      }else if(delta<-EPS){
       let remove=-delta;
@@ -347,9 +348,9 @@
     }else{
      const delta=newQty-oldQty;
      if(delta>EPS){
-      const added=addIncomingStock(layers,pid,delta,newCost,{sourceType:'purchase-edit',operationId,sourceLineIndex:index,note:'Additional quantity from legacy purchase edit'},'purchase-edit:'+String(operationId)+':'+String(index));
+      const added=addIncomingStock(layers,pid,delta,newCost,{sourceType:'purchase-edit',operationId,sourceLineIndex:index,note:'Additional quantity from legacy purchase edit',variantKey:String(source.variantKey||''),color:String(source.color||''),size:String(source.size||'')},'purchase-edit:'+String(operationId)+':'+String(index));
       allocations=added.createdLayers.map(x=>({layerId:x.id,qty:Number(x.initialQty||0),unitCost:newCost}));
-     }else if(delta<-EPS){allocateCheapest(layers,pid,-delta);allocations=[];}
+     }else if(delta<-EPS){allocateForItem(source,-delta);allocations=[];}
     }
     if(newItem){
      processedNew.add(index);
@@ -357,7 +358,7 @@
     }
    };
    for(let i=0;i<(oldInvoice.items||[]).length;i++){
-    const oldItem=oldInvoice.items[i],candidate=replacement.items[i],same=!!candidate&&Number(candidate.productId)===Number(oldItem.productId);
+    const oldItem=oldInvoice.items[i],candidate=replacement.items[i],same=!!candidate&&Number(candidate.productId)===Number(oldItem.productId)&&String(candidate.variantKey||'')===String(oldItem.variantKey||'');
     processLine(oldItem,same?candidate:null,i);
    }
    for(let i=0;i<(replacement.items||[]).length;i++)if(!processedNew.has(i))processLine(null,replacement.items[i],i);
