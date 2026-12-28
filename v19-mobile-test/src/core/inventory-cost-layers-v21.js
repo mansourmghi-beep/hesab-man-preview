@@ -95,7 +95,8 @@
    if((layers||[]).some(x=>String(x.id)===String(id)))throw new Error('Duplicate cost layer id '+id);
    const layer={id,productId:Number(productId),unitCost:cost,initialQty:remaining,remainingQty:remaining,
     sourceType:metadata&&metadata.sourceType||'adjustment',sourceInvoiceId:metadata&&metadata.sourceInvoiceId||null,
-    sourceOperationId:metadata&&metadata.operationId||'',sourceLineIndex:(metadata&&metadata.sourceLineIndex)??null,\n    variantKey:String(metadata&&metadata.variantKey||''),color:String(metadata&&metadata.color||''),size:String(metadata&&metadata.size||''),
+    sourceOperationId:metadata&&metadata.operationId||'',sourceLineIndex:(metadata&&metadata.sourceLineIndex)??null,
+    variantKey:String(metadata&&metadata.variantKey||''),color:String(metadata&&metadata.color||''),size:String(metadata&&metadata.size||''),
     createdAt:metadata&&metadata.createdAt||new Date().toISOString(),note:metadata&&metadata.note||''};
    layers.push(layer);created.push(layer);
   }
