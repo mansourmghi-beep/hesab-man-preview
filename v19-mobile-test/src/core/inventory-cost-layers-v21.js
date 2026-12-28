@@ -152,7 +152,7 @@
    const originalLine=(originalInvoice.items||[]).find(x=>Number(x.productId)===Number(productId)&&String(x.variantKey||'')===key);
    const fallbackCost=Number(originalLine&&originalLine.costPrice||0);
    const id='sale-return:'+String(operationId)+':'+String(lineIndex);
-   const added=addIncomingStock(layers,productId,needed,fallbackCost,{sourceType:'sale-return',sourceInvoiceId:null,operationId,sourceLineIndex:lineIndex,note:'Legacy sale return cost layer'},id);
+   const added=addIncomingStock(layers,productId,needed,fallbackCost,{sourceType:'sale-return',sourceInvoiceId:null,operationId,sourceLineIndex:lineIndex,note:'Legacy sale return cost layer',variantKey:key,color:String(originalLine&&originalLine.color||''),size:String(originalLine&&originalLine.size||'')},id);
    const allocations=added.createdLayers.map(x=>({layerId:x.id,qty:Number(x.initialQty||0),unitCost:Number(x.unitCost||0)}));
    if(costOfAllocations(allocations).qty+EPS<needed)throw new Error('Legacy return could not be represented in cost layers');
    return allocations;
@@ -187,6 +187,7 @@
   const key=String(variantKey||'');
   const originals=(originalInvoice.items||[]).filter(x=>Number(x.productId)===Number(productId)&&String(x.variantKey||'')===key).flatMap(x=>Array.isArray(x.costAllocations)?x.costAllocations:(x.costLayerId?[{layerId:x.costLayerId,qty:Number(x.layeredQty??x.qty),unitCost:Number(x.costPrice||0)}]:[]));
   let allocations=[];
+  if(key&&!originals.length)throw new Error('Original purchase variant cost layer is missing');
   if(originals.length){
    let needed=qty;
    for(const original of originals){
