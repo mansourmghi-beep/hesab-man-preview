@@ -144,13 +144,13 @@ test('returns reject variants that were not on the original invoice',()=>{
  assert.throws(()=>costs.buildPurchaseReturnAllocations(layers,original,7,1,''),/variant is required/);
 });
 
-test('color-only and size-only configurations require only their configured dimension',()=>{
+test('color-only and size-only dimensions remain optional when not selected',()=>{
  const colorOnly={enabled:true,colors:['مشکی'],sizes:[],trackColor:true,trackSize:false};
  const sizeOnly={enabled:true,colors:[],sizes:['۴۰'],trackColor:false,trackSize:true};
  assert.deepEqual(api.normalizeSelection(colorOnly,{color:'مشکی'}),{color:'مشکی',size:'',variantKey:JSON.stringify(['مشکی',''])});
- assert.throws(()=>api.normalizeSelection(colorOnly,{}),/رنگ/);
+ assert.deepEqual(api.normalizeSelection(colorOnly,{}),{color:'',size:'',variantKey:''});
  assert.deepEqual(api.normalizeSelection(sizeOnly,{size:'۴۰'}),{color:'',size:'۴۰',variantKey:JSON.stringify(['','۴۰'])});
- assert.throws(()=>api.normalizeSelection(sizeOnly,{}),/سایز/);
+ assert.deepEqual(api.normalizeSelection(sizeOnly,{}),{color:'',size:'',variantKey:''});
 });
 test('same product can retain separate invoice rows for distinct variants',()=>{
  const product={id:7,variantConfig:{enabled:true,colors:['مشکی','آبی'],sizes:[],trackColor:true,trackSize:false}};
