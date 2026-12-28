@@ -924,7 +924,7 @@
 
     // ========== Database (IndexedDB) ==========
     const DB_NAME = 'HesabManDB_Test_21';
-    const DB_VERSION = 7;
+    const DB_VERSION = 8;
     let db;
 
     function openDB() {
@@ -956,7 +956,7 @@
           if (!database.objectStoreNames.contains('storeExpenses')) {
             database.createObjectStore('storeExpenses', { keyPath: 'id', autoIncrement: true });
           }
-          if (!database.objectStoreNames.contains('inventoryCostLayers')) {
+          if (!database.objectStoreNames.contains('variantCatalogs')) {\n            database.createObjectStore('variantCatalogs', { keyPath: 'id' });\n          }\n          if (!database.objectStoreNames.contains('inventoryCostLayers')) {
             const layers=database.createObjectStore('inventoryCostLayers', { keyPath: 'id' });
             layers.createIndex('byProductId','productId',{unique:false});
             layers.createIndex('bySourceInvoiceId','sourceInvoiceId',{unique:false});
@@ -1026,7 +1026,7 @@
     let invoiceLifecycleBusy = false;
     let productSaveInProgress = false;
     let stockMovements = [];
-    let inventoryCostLayers = [];
+    let inventoryCostLayers = [];\n    let variantCatalog = {id:'shared',colors:[],sizeGroups:[]};
 
     // ========== Helpers ==========
     function formatMoney(n) {
@@ -1204,7 +1204,7 @@
       storeExpenses = await getAll('storeExpenses');
       paymentDocuments = await getAll('paymentDocuments');
       stockMovements = await getAll('stockMovements');
-      inventoryCostLayers = await getAll('inventoryCostLayers');
+      inventoryCostLayers = await getAll('inventoryCostLayers');\n      await loadVariantCatalog();
       products = window.HesabManStockLedgerV21.applyLedgerBalances(products, stockMovements);
       for (const c of checks) {
         if(!c.paymentDocumentId && !paymentDocuments.some(d=>Number(d.checkId)===Number(c.id))) {
@@ -1345,7 +1345,7 @@
         <div class="form-row"><label>دسته‌بندی (اختیاری) — همه دسته‌ها</label><select id="p-cat-select"><option value="">بدون دسته‌بندی</option>${categoryOptions}<option value="__new__">+ ثبت دسته‌بندی جدید</option></select><input id="p-cat-new" style="display:none;margin-top:6px" placeholder="نام دسته‌بندی جدید را بنویسید" /></div>
         <div class="form-row"><label>قیمت خرید (مخفی)</label><div class="flex" style="gap:8px"><input id="p-buy" type="password" inputmode="numeric" value="${p?.buyPrice || 0}" placeholder="••••••" readonly /><button class="btn btn-outline btn-sm" type="button" onclick="unlockProductBuyPrice()" aria-label="نمایش قیمت خرید"><span id="buy-eye-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></span></button></div></div>
         <div class="form-row"><label>قیمت فروش</label><input id="p-sale" type="number" value="${p?.salePrice || ''}" placeholder="0" /></div>
-        <div class="form-row"><label>موجودی فعلی</label><input id="p-stock" type="number" value="${p?.stock ?? 0}" /></div><div class="form-row"><label>رنگ‌بندی (اختیاری؛ نام‌ها را با ویرگول جدا کنید)</label><input id="p-colors" value="${escapeCategoryHtml((p?.variantConfig?.colors || []).join(', '))}" placeholder="مشکی، سرمه‌ای، طوسی" /></div><div class="form-row"><label>سایزبندی (اختیاری؛ نام‌ها را با ویرگول جدا کنید)</label><input id="p-sizes" value="${escapeCategoryHtml((p?.variantConfig?.sizes || []).join(', '))}" placeholder="۳۸، ۴۰، ۴۲، ۴۴ یا فری" /></div><div class="text-muted text-sm">در صورت تعریف رنگ یا سایز، انتخاب آن‌ها هنگام خرید و فروش الزامی خواهد بود.</div>${p ? renderProductVariantStock(p) : ''}<div class="form-row"><label>توضیحات کالا</label><textarea id="p-description" rows="2" placeholder="مثلاً ۲۰ عدد مشکی، ۱۰ عدد آبی">${escapeCategoryHtml(p?.description || '')}</textarea></div>
+        <div class="form-row"><label>موجودی فعلی</label><input id="p-stock" type="number" value="${p?.stock ?? 0}" /></div><div class="form-row"><label>رنگ‌بندی کالا (اختیاری؛ فهرست مشترک)</label><select id="p-colors" multiple size="4" style="min-height:96px">${variantCatalog.colors.map(c=>'<option value="'+escapeCategoryHtml(c)+'">'+escapeCategoryHtml(c)+'</option>').join('')}</select><button class="btn btn-outline btn-sm" type="button" onclick="addSharedColorFromProduct()">+ افزودن رنگ جدید</button><div class="text-muted text-sm">برای انتخاب چند رنگ، گزینه‌ها را لمس کن. رنگ جدید در فهرست همهٔ کالاها ذخیره می‌شود.</div></div><div class="form-row"><label>گروه سایزبندی (اختیاری)</label><select id="p-size-group"><option value="">بدون سایزبندی</option>${variantCatalog.sizeGroups.map(g=>'<option value="'+escapeCategoryHtml(g.id)+'">'+escapeCategoryHtml(g.name)+'</option>').join('')}</select><button class="btn btn-outline btn-sm" type="button" onclick="addSizeGroupFromProduct()">+ تعریف گروه سایزبندی</button></div><div class="form-row"><label>سایزهای این کالا (اختیاری)</label><select id="p-sizes" multiple size="4" style="min-height:96px"></select><div class="text-muted text-sm">گروه‌ها مستقل‌اند؛ مثلاً سایز ۳۸ شلوار خارجی با ۳۸ شلوار ایرانی قاطی نمی‌شود.</div></div><div class="text-muted text-sm">انتخاب رنگ و سایز در فاکتور اختیاری است؛ اگر لازم بود، هنگام ثبت ردیف انتخاب می‌کنی.</div>${p ? renderProductVariantStock(p) : ''}<div class="form-row"><label>توضیحات کالا</label><textarea id="p-description" rows="2" placeholder="مثلاً ۲۰ عدد مشکی، ۱۰ عدد آبی">${escapeCategoryHtml(p?.description || '')}</textarea></div>
         <div class="flex mt-2">
           <button class="btn btn-primary flex-1" onclick="saveProduct(${p?.id || 'null'})">ذخیره</button>
           ${p ? `<button class="btn btn-danger btn-sm" onclick="deleteProduct(${p.id})">حذف</button>` : ''}
@@ -1355,12 +1355,56 @@
       const categorySelect = document.getElementById('p-cat-select');
       const newCategoryInput = document.getElementById('p-cat-new');
       if (currentCategory) categorySelect.value = currentCategory;
+      const colorSelect=document.getElementById('p-colors');
+      for(const option of colorSelect.options)option.selected=(p?.variantConfig?.colors||[]).includes(option.value);
+      const sizeGroupSelect=document.getElementById('p-size-group');
+      sizeGroupSelect.value=p?.variantConfig?.sizeGroupId||'';
+      function refreshProductSizeOptions(){
+        const group=variantCatalog.sizeGroups.find(g=>g.id===sizeGroupSelect.value);
+        const selected=new Set(p?.variantConfig?.sizes||[]);
+        const sizeSelect=document.getElementById('p-sizes');
+        sizeSelect.innerHTML=(group?.sizes||[]).map(v=>'<option value="'+escapeCategoryHtml(v)+'">'+escapeCategoryHtml(v)+'</option>').join('');
+        for(const option of sizeSelect.options)option.selected=selected.has(option.value);
+      }
+      sizeGroupSelect.addEventListener('change',()=>{p && (p.variantConfig={...(p.variantConfig||{}),sizeGroupId:sizeGroupSelect.value,sizes:[]});refreshProductSizeOptions();});
+      refreshProductSizeOptions();
       categorySelect.addEventListener('change', () => {
         const isNew = categorySelect.value === '__new__';
         newCategoryInput.style.display = isNew ? 'block' : 'none';
         if (isNew) newCategoryInput.focus();
       });
       if (p?.internalCode) showProductLabelPreview();
+    }
+
+    async function saveVariantCatalog(next){
+      variantCatalog=window.HesabManVariantCatalogV21.normalize(next);
+      await put('variantCatalogs',variantCatalog);
+      return variantCatalog;
+    }
+    async function loadVariantCatalog(){
+      const rows=await getAll('variantCatalogs');
+      const saved=rows.find(x=>x.id==='shared')||{id:'shared',colors:[],sizeGroups:[]};
+      const merged=window.HesabManVariantCatalogV21.mergeLegacy(saved,products);
+      variantCatalog=merged;
+      if(JSON.stringify(saved)!==JSON.stringify(merged))await put('variantCatalogs',merged);
+    }
+    async function addSharedColorFromProduct(){
+      const value=prompt('نام رنگ جدید را وارد کن:');if(!value||!value.trim())return;
+      try{await saveVariantCatalog(window.HesabManVariantCatalogV21.addColor(variantCatalog,value));openProductModal(Number(document.getElementById('p-internal-code')?.dataset.productId)||null);}
+      catch(error){toast(error.message||'افزودن رنگ انجام نشد');}
+    }
+    async function addSizeGroupFromProduct(){
+      const name=prompt('نام گروه سایزبندی؛ مثلاً شلوار خارجی:');if(!name||!name.trim())return;
+      const values=prompt('سایزهای این گروه را با ویرگول جدا کن؛ مثلاً ۳۱، ۳۲، ۳۳ تا ۳۸:');if(!values||!values.trim())return;
+      try{
+        const id='size-group-'+(crypto.randomUUID?crypto.randomUUID():Date.now());
+        await saveVariantCatalog(window.HesabManVariantCatalogV21.saveSizeGroup(variantCatalog,name,values.split(','),id));
+        const currentName=document.getElementById('p-name')?.value||'';
+        openProductModal(null);
+        document.getElementById('p-name').value=currentName;
+        document.getElementById('p-size-group').value=id;
+        document.getElementById('p-size-group').dispatchEvent(new Event('change'));
+      }catch(error){toast(error.message||'تعریف گروه انجام نشد');}
     }
 
     function openCategoryManager(){
@@ -1395,11 +1439,13 @@
       const barcode = String(document.getElementById('p-barcode')?.value || '').trim();
       if (barcode && products.some(p => String(p.barcode || '').trim() === barcode && Number(p.id) !== Number(id))) return toast('این بارکد قبلاً برای کالای دیگری ثبت شده است');
       const internalCode = String(document.getElementById('p-internal-code')?.value || '').trim();
-      const chosenColors=[...new Set(document.getElementById('p-colors').value.split(',').map(x=>x.trim()).filter(Boolean))];
-      const chosenSizes=[...new Set(document.getElementById('p-sizes').value.split(',').map(x=>x.trim()).filter(Boolean))];
+      const chosenColors=[...document.getElementById('p-colors').selectedOptions].map(x=>x.value);
+      const sizeGroupId=document.getElementById('p-size-group').value;
+      const selectedSizeGroup=variantCatalog.sizeGroups.find(g=>g.id===sizeGroupId);
+      const chosenSizes=[...document.getElementById('p-sizes').selectedOptions].map(x=>x.value);
       const wantsVariants=chosenColors.length>0||chosenSizes.length>0;
       const previousProduct=products.find(item=>Number(item.id)===Number(id));
-      const nextVariantConfig={enabled:wantsVariants,colors:chosenColors,sizes:chosenSizes,trackColor:chosenColors.length>0,trackSize:chosenSizes.length>0};
+      const nextVariantConfig={enabled:wantsVariants,colors:chosenColors,sizes:chosenSizes,sizeGroupId:sizeGroupId||'',sizeGroupName:selectedSizeGroup?.name||'',trackColor:chosenColors.length>0,trackSize:chosenSizes.length>0};
       if(previousProduct?.variantConfig?.enabled){
         const oldConfig=previousProduct.variantConfig,oldTrackColor=oldConfig.trackColor??((oldConfig.colors||[]).length>0),oldTrackSize=oldConfig.trackSize??((oldConfig.sizes||[]).length>0);
         if(oldTrackColor!==nextVariantConfig.trackColor||oldTrackSize!==nextVariantConfig.trackSize||(oldConfig.colors||[]).some(value=>!chosenColors.includes(value))||(oldConfig.sizes||[]).some(value=>!chosenSizes.includes(value)))return toast('پس از ثبت تنوع کالا، حذف رنگ یا سایز قبلی یا تغییر نوع تنوع مجاز نیست؛ برای حفظ سوابق خرید و فروش، فقط می‌توانید گزینه جدید اضافه کنید.');
