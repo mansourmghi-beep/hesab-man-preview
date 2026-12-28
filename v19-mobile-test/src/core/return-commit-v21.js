@@ -19,7 +19,7 @@
   const {costOfAllocations,applyProductCostFields,buildSaleReturnAllocations,buildPurchaseReturnAllocations}=costLayersApi||{};
 
   function variantKeyOf(line){
-    if(line&&line.variantKey!==undefined&&line.variantKey!==null)return String(line.variantKey);
+    if(line&&line.variantKey)return String(line.variantKey);
     const color=String(line&&line.color||'').trim(),size=String(line&&line.size||'').trim();
     return color||size?JSON.stringify([color,size]):'';
   }
