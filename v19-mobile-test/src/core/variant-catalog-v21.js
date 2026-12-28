@@ -22,9 +22,11 @@
    const cfg=p&&p.variantConfig||{};
    for(const c of unique(cfg.colors))if(!colors.some(x=>x.toLocaleLowerCase('fa')===c.toLocaleLowerCase('fa')))colors.push(c);
    const sizes=unique(cfg.sizes);
-   if(sizes.length&&!groups.some(g=>g.id===cfg.sizeGroupId)){
+   if(sizes.length){
     const id=clean(cfg.sizeGroupId)||'legacy-sizes';
-    groups.push({id,name:clean(cfg.sizeGroupName)||'سایزبندی قبلی',sizes});
+    const existing=groups.find(g=>g.id===id);
+    if(existing)existing.sizes=unique([...existing.sizes,...sizes]);
+    else groups.push({id,name:clean(cfg.sizeGroupName)||'سایزبندی قبلی',sizes});
    }
   }
   return normalize({colors,sizeGroups:groups});
