@@ -75,7 +75,7 @@
                 const product=found.get(Number(line.productId));
                 const config=normalizeConfig(product&&product.variantConfig);
                 const selection=normalizeSelection(config,line);
-                if(config.enabled&&!selection.variantKey)throw new Error('Missing required product variant');
+                
                 const allocations=selection.variantKey?allocateCheapestForVariant(layers,Number(line.productId),Number(line.qty),selection.variantKey):allocateCheapest(layers,Number(line.productId),Number(line.qty));
                 const cost=costOfAllocations(allocations),unitCosts=new Set(allocations.map(x=>Number(x.unitCost)));
                 return{...line,...selection,costPrice:unitCosts.size===1?Number(allocations[0].unitCost):null,costTotal:cost.totalCost,costAllocations:allocations};
