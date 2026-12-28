@@ -713,6 +713,10 @@
       <button class="btn btn-outline flex-1" id="reportTab-inventory" onclick="setReportTab('inventory')">ارزش انبار</button>
       <button class="btn btn-outline flex-1" id="reportTab-balance" onclick="setReportTab('balance')">گزارش مالی</button>
     </div>
+    <div class="flex" style="flex-wrap:wrap;gap:8px;margin:0 0 12px">
+      <button class="btn btn-outline flex-1" id="reportTab-productStatus" onclick="setReportTab('productStatus')">وضعیت کالا</button>
+      <button class="btn btn-outline flex-1" id="reportTab-profitRanking" onclick="setReportTab('profitRanking')">رتبه‌بندی سود کالاها</button>
+    </div>
     <div id="reportInventoryPanel" class="hidden">
       <div class="card">
         <div class="section-title" style="margin-top:0">ارزش انبار</div>
@@ -744,6 +748,30 @@
       </div>
       <div class="card"><div class="section-title" style="margin-top:0">جزئیات چک‌ها و اسناد پرداختیِ داخل فاکتورهای خرید</div><p class="text-muted text-sm">مبالغ زیر در مبلغ فاکتور خرید منظور شده‌اند و دوباره به جمع قرمز اضافه نمی‌شوند.</p><div id="storePurchasePaymentDetails"></div></div>
       <div class="card"><div class="section-title" style="margin-top:0">هزینه‌های ثبت‌شده مغازه</div><div id="storeExpensesList"></div></div>
+    </div>
+    <div id="reportProductStatusPanel" class="hidden">
+      <div class="card">
+        <div class="section-title" style="margin-top:0">وضعیت کالا</div>
+        <label>انتخاب کالا</label>
+        <select id="productStatusSelect" onchange="renderProductStatus()"><option value="">انتخاب کالا...</option></select>
+        <label>بازه محاسبه سود تحقق‌یافته</label>
+        <select id="productStatusPeriod" onchange="renderProductStatus()"><option value="all">کل دوره</option><option value="day">امروز</option><option value="week">این هفته</option><option value="month">این ماه</option><option value="year">امسال</option></select>
+        <div id="productStatusContent" class="mt-2"><div class="empty-state">برای مشاهده گزارش، یک کالا انتخاب کنید.</div></div>
+      </div>
+    </div>
+    <div id="reportProfitRankingPanel" class="hidden">
+      <div class="card">
+        <div class="section-title" style="margin-top:0">رتبه‌بندی سودآوری کالاها</div>
+        <p class="text-muted text-sm">رتبه‌بندی بر اساس سود تحقق‌یافتهٔ فروش‌های تسویه‌شده، پس از کسر برگشت از فروش و با بهای تمام‌شده ثبت‌شده برای هر ردیف است.</p>
+        <div class="flex" style="flex-wrap:wrap;gap:8px;margin-bottom:10px">
+          <button class="btn btn-outline flex-1" id="profitRank-all" onclick="renderProfitRanking('all')">کل دوره</button>
+          <button class="btn btn-outline flex-1" id="profitRank-day" onclick="renderProfitRanking('day')">روزانه</button>
+          <button class="btn btn-outline flex-1" id="profitRank-week" onclick="renderProfitRanking('week')">هفتگی</button>
+          <button class="btn btn-outline flex-1" id="profitRank-month" onclick="renderProfitRanking('month')">ماهانه</button>
+          <button class="btn btn-outline flex-1" id="profitRank-year" onclick="renderProfitRanking('year')">سالانه</button>
+        </div>
+        <div id="profitRankingList"></div>
+      </div>
     </div>
   </div>
 
@@ -804,6 +832,7 @@
   <script src="src/core/inventory-cost-layers-v21.js"></script>
   <script src="src/core/variant-catalog-v21.js"></script>
   <script src="src/core/product-variants-v21.js"></script>
+  <script src="src/core/product-status-report-v21.js"></script>
   <script src="src/core/sync-outbox-migration.js"></script>
   <script src="src/core/sync-outbox-v21.js"></script>
   <script src="src/core/purchase-commit-v21.js"></script>
@@ -1351,7 +1380,7 @@
         <div class="form-row"><label>دسته‌بندی (اختیاری) — همه دسته‌ها</label><select id="p-cat-select"><option value="">بدون دسته‌بندی</option>${categoryOptions}<option value="__new__">+ ثبت دسته‌بندی جدید</option></select><input id="p-cat-new" style="display:none;margin-top:6px" placeholder="نام دسته‌بندی جدید را بنویسید" /></div>
         <div class="form-row"><label>قیمت خرید (مخفی)</label><div class="flex" style="gap:8px"><input id="p-buy" type="password" inputmode="numeric" value="${p?.buyPrice || 0}" placeholder="••••••" readonly /><button class="btn btn-outline btn-sm" type="button" onclick="unlockProductBuyPrice()" aria-label="نمایش قیمت خرید"><span id="buy-eye-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></span></button></div></div>
         <div class="form-row"><label>قیمت فروش</label><input id="p-sale" type="number" value="${p?.salePrice || ''}" placeholder="0" /></div>
-        <div class="form-row"><label>موجودی فعلی</label><input id="p-stock" type="number" value="${p?.stock ?? 0}" /></div><div class="form-row"><label>رنگ‌بندی کالا (اختیاری؛ فهرست مشترک)</label><select id="p-colors" multiple size="4" style="min-height:96px">${variantCatalog.colors.map(c=>'<option value="'+escapeCategoryHtml(c)+'">'+escapeCategoryHtml(c)+'</option>').join('')}</select><button class="btn btn-outline btn-sm" type="button" onclick="addSharedColorFromProduct()">+ افزودن رنگ جدید</button><div class="text-muted text-sm">برای انتخاب چند رنگ، گزینه‌ها را لمس کن. رنگ جدید در فهرست همهٔ کالاها ذخیره می‌شود.</div></div><div class="form-row"><label>گروه سایزبندی (اختیاری)</label><select id="p-size-group"><option value="">بدون سایزبندی</option>${variantCatalog.sizeGroups.map(g=>'<option value="'+escapeCategoryHtml(g.id)+'">'+escapeCategoryHtml(g.name)+'</option>').join('')}</select><button class="btn btn-outline btn-sm" type="button" onclick="addSizeGroupFromProduct()">+ تعریف گروه سایزبندی</button></div><div class="form-row"><label>سایزهای این کالا (اختیاری)</label><select id="p-sizes" multiple size="4" style="min-height:96px"></select><div class="text-muted text-sm">گروه‌ها مستقل‌اند؛ مثلاً سایز ۳۸ شلوار خارجی با ۳۸ شلوار ایرانی قاطی نمی‌شود.</div></div><div class="text-muted text-sm">انتخاب رنگ و سایز در فاکتور اختیاری است؛ اگر لازم بود، هنگام ثبت ردیف انتخاب می‌کنی.</div>${p ? renderProductVariantStock(p) : ''}<div class="form-row"><label>توضیحات کالا</label><textarea id="p-description" rows="2" placeholder="مثلاً ۲۰ عدد مشکی، ۱۰ عدد آبی">${escapeCategoryHtml(p?.description || '')}</textarea></div>
+        <div class="form-row"><label>موجودی فعلی</label><input id="p-stock" type="number" value="${p?.stock ?? 0}" /></div><div class="form-row"><label>رنگ‌بندی کالا (اختیاری؛ فهرست مشترک)</label><select id="p-colors" multiple size="4" style="min-height:96px">${variantCatalog.colors.map(c=>'<option value="'+escapeCategoryHtml(c)+'">'+escapeCategoryHtml(c)+'</option>').join('')}</select><button class="btn btn-outline btn-sm" type="button" onclick="addSharedColorFromProduct()">+ افزودن رنگ جدید</button><div class="text-muted text-sm">برای انتخاب چند رنگ، گزینه‌ها را لمس کن. رنگ جدید در فهرست همهٔ کالاها ذخیره می‌شود.</div></div><div class="form-row"><label>گروه سایزبندی (اختیاری)</label><select id="p-size-group"><option value="">بدون سایزبندی</option>${variantCatalog.sizeGroups.map(g=>'<option value="'+escapeCategoryHtml(g.id)+'">'+escapeCategoryHtml(g.name)+'</option>').join('')}</select><button class="btn btn-outline btn-sm" type="button" onclick="addSizeGroupFromProduct()">+ تعریف گروه سایزبندی</button></div><div class="form-row"><label>سایزهای این کالا (اختیاری)</label><select id="p-sizes" multiple size="4" style="min-height:96px"></select><div class="text-muted text-sm">گروه‌ها مستقل‌اند؛ مثلاً سایز ۳۸ شلوار خارجی با ۳۸ شلوار ایرانی قاطی نمی‌شود.</div></div><div class="text-muted text-sm">انتخاب رنگ و سایز در فاکتور اختیاری است؛ اگر لازم بود، هنگام ثبت ردیف انتخاب می‌کنی.</div><div class="form-row"><label>توضیحات کالا</label><textarea id="p-description" rows="2" placeholder="مثلاً ۲۰ عدد مشکی، ۱۰ عدد آبی">${escapeCategoryHtml(p?.description || '')}</textarea></div>
         <div class="flex mt-2">
           <button class="btn btn-primary flex-1" onclick="saveProduct(${p?.id || 'null'})">ذخیره</button>
           ${p ? `<button class="btn btn-danger btn-sm" onclick="deleteProduct(${p.id})">حذف</button>` : ''}
@@ -2538,9 +2567,9 @@
 
     function setReportTab(tab) {
       activeReportTab = tab;
-      const panels = {ledger:'reportLedgerPanel', inventory:'reportInventoryPanel', balance:'reportBalancePanel'};
+      const panels = {ledger:'reportLedgerPanel', inventory:'reportInventoryPanel', balance:'reportBalancePanel', productStatus:'reportProductStatusPanel', profitRanking:'reportProfitRankingPanel'};
       Object.entries(panels).forEach(([key,id]) => document.getElementById(id)?.classList.toggle('hidden', key !== tab));
-      Object.entries({ledger:'reportTab-ledger',inventory:'reportTab-inventory',balance:'reportTab-balance'}).forEach(([key,id]) => {
+      Object.entries({ledger:'reportTab-ledger',inventory:'reportTab-inventory',balance:'reportTab-balance',productStatus:'reportTab-productStatus',profitRanking:'reportTab-profitRanking'}).forEach(([key,id]) => {
         const btn=document.getElementById(id);
         if(!btn)return;
         btn.classList.toggle('btn-primary', key===tab);
@@ -2549,6 +2578,8 @@
       if(tab==='ledger') renderPartyLedgers();
       if(tab==='inventory') lockInventoryValues();
       if(tab==='balance') renderStoreBalance(activeBalancePeriod);
+      if(tab==='productStatus') prepareProductStatusReport();
+      if(tab==='profitRanking') renderProfitRanking(activeProfitRankPeriod);
     }
 
     function setInvoiceTab(type) {
@@ -2783,6 +2814,56 @@
     }
     async function deleteStoreExpense(id){if(!confirm('این هزینه حذف شود؟'))return;try{await window.HesabManRecordCommit.deleteRecordV21(db,'storeExpenses',id,'store-expense-delete-'+Date.now()+'-'+Math.random().toString(36).slice(2));await loadAll();renderStoreBalance(activeBalancePeriod);toast('حذف هزینه در صف همگام‌سازی ثبت شد');}catch(error){console.error(error);toast('حذف هزینه انجام نشد؛ اطلاعات قبلی حفظ شد');}}
 
+    let activeProfitRankPeriod='all';
+    function reportRange(period){
+      if(period==='all')return {start:-Infinity,end:Infinity};
+      return storePeriodBounds(period);
+    }
+    function reportProductOptions(){
+      const select=document.getElementById('productStatusSelect');if(!select)return;
+      const previous=select.value;
+      select.innerHTML='<option value="">انتخاب کالا...</option>'+products.slice().sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'fa')).map(p=>'<option value="'+Number(p.id)+'">'+escapeCategoryHtml(p.name||('کالای #'+p.id))+'</option>').join('');
+      if(products.some(p=>String(p.id)===previous))select.value=previous;
+    }
+    function prepareProductStatusReport(){reportProductOptions();renderProductStatus();}
+    function renderProductStatus(){
+      const target=document.getElementById('productStatusContent'),id=document.getElementById('productStatusSelect')?.value;
+      if(!target)return;
+      if(!id){target.innerHTML='<div class="empty-state">برای مشاهده گزارش، یک کالا انتخاب کنید.</div>';return;}
+      const product=products.find(p=>Number(p.id)===Number(id));if(!product){target.innerHTML='<div class="empty-state">کالا پیدا نشد.</div>';return;}
+      const range=reportRange(document.getElementById('productStatusPeriod')?.value||'all');
+      const report=window.HesabManProductStatusReportV21.summarizeProduct({product,invoices,layers:inventoryCostLayers,stockMovements,variantApi:window.HesabManProductVariantsV21,start:range.start,end:range.end,isSaleSettled:saleIsSettled,saleSettlementTimestamp});
+      const variantRows=report.variants.map(v=>'<div class="list-item"><div><b>'+escapeCategoryHtml([v.color,v.size].filter(Boolean).join(' · '))+'</b></div><b>'+Number(v.remainingQty||0).toLocaleString('fa-IR')+' عدد</b></div>').join('');
+      const discrepancy=report.stockDiscrepancy<0?'<p class="text-sm" style="color:var(--danger)">هشدار تطبیق: مجموع موجودی تنوع‌دار از موجودی دفتر انبار بیشتر است ('+Math.abs(report.stockDiscrepancy).toLocaleString('fa-IR')+' عدد). این اختلاف نیازمند بررسی است و به‌صورت خودکار اصلاح نمی‌شود.</p>':'';
+      const docs=report.documents.map(inv=>{
+        const lines=(inv.items||[]).filter(it=>Number(it.productId)===Number(product.id)).map(it=>'<div class="text-sm text-muted">'+escapeCategoryHtml([it.color,it.size].filter(Boolean).join(' · ')||'بدون مشخصه')+' · '+Number(it.qty||0).toLocaleString('fa-IR')+' × '+formatMoney(it.price||0)+'</div>').join('');
+        return '<div class="list-item" style="align-items:flex-start"><div><b>'+invoiceKindLabel(inv.type)+' · '+escapeCategoryHtml(String(inv.invoiceNumber||inv.id))+'</b><div class="text-muted text-sm">'+jalaliParts(inv.date)+' · '+escapeCategoryHtml(invoicePartyName(inv)||'بدون طرف‌حساب')+'</div>'+lines+'</div><b>'+formatMoney(inv.total||0)+'</b></div>';
+      }).join('');
+      const movementLabels={opening:'موجودی افتتاحیه',purchase:'خرید',sale:'فروش',saleReturn:'برگشت از فروش',purchaseReturn:'برگشت از خرید','manual-adjustment':'اصلاح دستی','invoice-edit':'اصلاح فاکتور','invoice-void':'ابطال فاکتور'};
+      const movements=report.movements.map(m=>'<div class="list-item"><div><b>'+escapeCategoryHtml(movementLabels[m.movementType]||m.movementType||'گردش انبار')+'</b><div class="text-muted text-sm">'+escapeCategoryHtml(m.createdAt?new Date(m.createdAt).toLocaleString('fa-IR'):'')+' · '+escapeCategoryHtml(m.note||'')+'</div></div><b>'+(Number(m.delta)>0?'+':'')+Number(m.delta||0).toLocaleString('fa-IR')+'</b></div>').join('');
+      target.innerHTML='<div class="stats">'+
+        '<div class="stat-card"><div class="num">'+Number(report.stock).toLocaleString('fa-IR')+'</div><div class="label">موجودی کل دفتر انبار</div></div>'+
+        '<div class="stat-card"><div class="num">'+Number(report.classifiedStock).toLocaleString('fa-IR')+'</div><div class="label">موجودی رنگ/سایز مشخص</div></div>'+
+        '<div class="stat-card"><div class="num">'+Number(report.unclassifiedStock).toLocaleString('fa-IR')+'</div><div class="label">بدون مشخصه یا تطبیق‌نشده</div></div>'+
+        '<div class="stat-card"><div class="num">'+formatMoney(report.realizedSales)+'</div><div class="label">فروش خالص تحقق‌یافته در بازه</div></div>'+
+        '<div class="stat-card"><div class="num">'+formatMoney(report.realizedProfit)+'</div><div class="label">سود تحقق‌یافته در بازه</div></div></div>'+
+        discrepancy+
+        '<h4 class="mt-2">موجودی به تفکیک رنگ و سایز</h4>'+(variantRows||'<div class="text-muted text-sm">موجودی مشخص‌شده‌ای برای رنگ یا سایز ثبت نشده است.</div>')+
+        '<div class="text-muted text-sm">موجودی لایه‌های بدون مشخصه: '+Number(report.unclassifiedLayerStock).toLocaleString('fa-IR')+' عدد. این گزارش فقط‌خواندنی است؛ اختلاف‌ها را خودکار تغییر نمی‌دهد.</div>'+
+        '<h4 class="mt-3">خلاصه گردش کالا (کل سوابق)</h4>'+
+        '<div class="list-item"><span>خرید / برگشت از خرید</span><b>'+Number(report.quantities.purchase).toLocaleString('fa-IR')+' / '+Number(report.quantities.purchaseReturn).toLocaleString('fa-IR')+'</b></div>'+
+        '<div class="list-item"><span>فروش / برگشت از فروش</span><b>'+Number(report.quantities.sale).toLocaleString('fa-IR')+' / '+Number(report.quantities.saleReturn).toLocaleString('fa-IR')+'</b></div>'+
+        '<h4 class="mt-3">فاکتورهای مرتبط</h4>'+(docs||'<div class="text-muted text-sm">فاکتور مرتبطی ثبت نشده است.</div>')+
+        '<h4 class="mt-3">گردش دفتر انبار</h4>'+(movements||'<div class="text-muted text-sm">گردش انباری ثبت نشده است.</div>');
+    }
+    function renderProfitRanking(period='all'){
+      activeProfitRankPeriod=period;
+      const target=document.getElementById('profitRankingList');if(!target)return;
+      const range=reportRange(period);
+      const ranked=window.HesabManProductStatusReportV21.rankProducts({products,invoices,layers:inventoryCostLayers,stockMovements,variantApi:window.HesabManProductVariantsV21,start:range.start,end:range.end,isSaleSettled:saleIsSettled,saleSettlementTimestamp});
+      target.innerHTML=ranked.length?ranked.map((row,index)=>'<div class="list-item"><div><b>'+(index+1).toLocaleString('fa-IR')+'. '+escapeCategoryHtml(row.name)+'</b><div class="text-muted text-sm">فروش خالص تحقق‌یافته: '+formatMoney(row.realizedSales)+' · موجودی: '+Number(row.stock).toLocaleString('fa-IR')+'</div></div><b style="color:'+(row.realizedProfit>=0?'var(--success)':'var(--danger)')+'">'+formatMoney(row.realizedProfit)+'</b></div>').join(''):'<div class="empty-state">کالایی برای رتبه‌بندی وجود ندارد.</div>';
+      for(const key of ['all','day','week','month','year']){const btn=document.getElementById('profitRank-'+key);if(btn){btn.classList.toggle('btn-primary',key===period);btn.classList.toggle('btn-outline',key!==period);}}
+    }
     function renderReports() {
       renderProfitPeriod(activeProfitPeriod);
       setReportTab(activeReportTab);
