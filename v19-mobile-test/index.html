@@ -2434,7 +2434,7 @@
 
     // ========== Reports ==========
     function invoicePartyName(inv) { return inv.partyName || parties.find(p => p.id === inv.partyId)?.name || ''; }
-    function invoiceItemDisplayName(item) { const product=products.find(p=>Number(p.id)===Number(item?.productId)); return product?.name || item?.name || ('کالای #'+item?.productId); }
+    function invoiceItemDisplayName(item) { const product=products.find(p=>Number(p.id)===Number(item?.productId)); const name=product?.name || item?.name || ('کالای #'+item?.productId); const variant=[item?.color,item?.size].filter(Boolean).join(' · '); return variant?name+' · '+variant:name; }
     function invoiceKindLabel(type) { return ({sale:'فروش',purchase:'خرید',saleReturn:'برگشت از فروش',purchaseReturn:'برگشت از خرید'})[type] || type; }
     function invoiceProfit(inv) {
       if(inv.type!=='sale')return 0;
@@ -3012,8 +3012,7 @@
         const precedingQty=originalItems.slice(0,n).filter(sameGroup).reduce((sum,x)=>sum+Number(x.qty||0),0);
         const groupRemaining=Math.max(0,groupOriginalQty-returned);
         const remaining=Math.max(0,Math.min(Number(it.qty||0),groupRemaining-precedingQty));
-        const variantLabel=[it.color,it.size].filter(Boolean).join(' · ');
-        return `<div class="card" style="padding:10px"><b>${escapeCategoryHtml(invoiceItemDisplayName(it))}${variantLabel?' · '+escapeCategoryHtml(variantLabel):''}</b><div class="text-muted">تعداد اولیه: ${it.qty} · باقی‌مانده قابل برگشت: ${remaining}</div><label>تعداد برگشتی</label><input type="number" min="0" max="${remaining}" id="ret-q-${n}" value="0"></div>`;
+        return `<div class="card" style="padding:10px"><b>${escapeCategoryHtml(invoiceItemDisplayName(it))}</b><div class="text-muted">تعداد اولیه: ${it.qty} · باقی‌مانده قابل برگشت: ${remaining}</div><label>تعداد برگشتی</label><input type="number" min="0" max="${remaining}" id="ret-q-${n}" value="0"></div>`;
       }).join('');
       showModal(`<h3>${inv.type==='sale'?'برگشت از فروش':'برگشت از خرید'}</h3><p class="text-muted mb-2">تعداد برگشتی هر کالا را وارد کنید.</p>${rows}<label>تاریخ شمسی</label><input id="ret-date" value="${jalaliToday()}"><label>توضیحات</label><input id="ret-note"><button class="btn btn-primary btn-block" onclick="saveReturn(${id})">ثبت برگشت</button><button class="btn btn-outline btn-block mt-2" onclick="closeModal()">انصراف</button>`);
     }
