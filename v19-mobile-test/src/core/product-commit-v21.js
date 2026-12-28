@@ -80,6 +80,15 @@
               let oldStock;
               try{oldStock=balanceForProduct(movements,existingId);}catch(_){receiptRequest.transaction.abort();return;}
               const newStock=Number(product.stock),stockDelta=newStock-oldStock;
+              if(previous.variantConfig?.enabled){
+                const oldConfig=previous.variantConfig,nextConfig=product.variantConfig||{};
+                const oldTrackColor=oldConfig.trackColor??((oldConfig.colors||[]).length>0),oldTrackSize=oldConfig.trackSize??((oldConfig.sizes||[]).length>0);
+                const nextTrackColor=!!nextConfig.enabled&&(nextConfig.trackColor??((nextConfig.colors||[]).length>0)),nextTrackSize=!!nextConfig.enabled&&(nextConfig.trackSize??((nextConfig.sizes||[]).length>0));
+                const oldColors=oldConfig.colors||[],oldSizes=oldConfig.sizes||[],nextColors=nextConfig.colors||[],nextSizes=nextConfig.sizes||[];
+                if(oldTrackColor!==nextTrackColor||oldTrackSize!==nextTrackSize||oldColors.some(value=>!nextColors.includes(value))||oldSizes.some(value=>!nextSizes.includes(value))){
+                  receiptRequest.transaction.abort();return;
+                }
+              }
               if(product.variantConfig?.enabled&&Math.abs(stockDelta)>0.0000001){receiptRequest.transaction.abort();return;}
               if(!Number.isFinite(oldStock)||newStock<0){receiptRequest.transaction.abort();return;}
               try{
