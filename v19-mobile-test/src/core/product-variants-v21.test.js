@@ -161,3 +161,14 @@ test('same product can retain separate invoice rows for distinct variants',()=>{
  assert.notEqual(rows[0].variantKey,rows[1].variantKey);
  assert.deepEqual(rows.map(x=>x.qty),[2,3]);
 });
+
+test('returnable quantities are limited independently per variant and split duplicate rows safely',()=>{
+ const black=JSON.stringify(['مشکی','۴۰']),blue=JSON.stringify(['آبی','۴۰']);
+ const original=[
+  {productId:7,variantKey:black,qty:1},
+  {productId:7,variantKey:blue,qty:2},
+  {productId:7,variantKey:black,qty:2}
+ ];
+ const returned=[{productId:7,variantKey:black,qty:2},{productId:7,variantKey:blue,qty:1}];
+ assert.deepEqual(api.returnableQuantities(original,returned),[1,1,0]);
+});
