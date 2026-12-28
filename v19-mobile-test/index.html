@@ -1026,6 +1026,7 @@
     let invoiceLifecycleBusy = false;
     let productSaveInProgress = false;
     let stockMovements = [];
+    let inventoryCostLayers = [];
 
     // ========== Helpers ==========
     function formatMoney(n) {
@@ -1203,6 +1204,7 @@
       storeExpenses = await getAll('storeExpenses');
       paymentDocuments = await getAll('paymentDocuments');
       stockMovements = await getAll('stockMovements');
+      inventoryCostLayers = await getAll('inventoryCostLayers');
       products = window.HesabManStockLedgerV21.applyLedgerBalances(products, stockMovements);
       for (const c of checks) {
         if(!c.paymentDocumentId && !paymentDocuments.some(d=>Number(d.checkId)===Number(c.id))) {
@@ -1305,6 +1307,25 @@
       })[ch]);
     }
 
+    function renderProductVariantStock(product) {
+      if(!product || !window.HesabManProductVariantsV21?.summarize) return '';
+      const config=window.HesabManProductVariantsV21.normalizeConfig(product.variantConfig);
+      if(!config.enabled) return '';
+      const rows=window.HesabManProductVariantsV21.summarize(inventoryCostLayers,product.id);
+      const content=rows.length?rows.map((row,index)=>{
+        const title=[row.color,row.size].filter(Boolean).join(' · ')||'بدون مشخصه';
+        const layers=row.layers.map(layer=>'<div class="list-item" style="padding:7px 0"><div><div>لایه '+(index+1)+'-'+escapeCategoryHtml(String(layer.layerId).slice(-8))+'</div><div class="text-muted text-sm">مانده: '+Number(layer.remainingQty||0).toLocaleString('fa-IR')+' عدد</div></div><div class="text-sm" data-layer-cost data-cost="'+Number(layer.unitCost||0)+'">'+(purchasePinEnabled?'••••••':formatMoney(layer.unitCost))+'</div></div>').join('');
+        return '<div class="card" style="padding:10px;margin:8px 0"><div style="font-weight:700">'+escapeCategoryHtml(title)+' — موجودی: '+Number(row.remainingQty||0).toLocaleString('fa-IR')+'</div>'+layers+'</div>';
+      }).join(''):'<div class="text-muted text-sm">هنوز موجودی خریدی برای رنگ‌ها و سایزهای این کالا ثبت نشده است.</div>';
+      const hasCosts=rows.some(row=>row.layers.length);
+      return '<details style="margin:10px 0;padding:10px;border:1px solid var(--border);border-radius:12px"><summary style="font-weight:700;cursor:pointer">جزئیات موجودی رنگ و سایز و لایه‌های خرید</summary><div style="margin-top:8px">'+content+'</div>'+(hasCosts&&purchasePinEnabled?'<button id="revealProductLayerCostsBtn" class="btn btn-outline btn-sm btn-block" type="button" onclick="revealProductLayerCosts()">نمایش بهای خرید لایه‌ها</button>':'')+'</details>';
+    }
+    function revealProductLayerCosts() {
+      const savedModal=document.getElementById('modalContent')?.innerHTML||'';
+      const reveal=()=>{showModal(savedModal);document.querySelectorAll('[data-layer-cost]').forEach(el=>{el.textContent=formatMoney(Number(el.dataset.cost||0));});document.getElementById('revealProductLayerCostsBtn')?.remove();};
+      if(!purchasePinEnabled){reveal();return;}
+      requirePrivacyPin('برای مشاهده بهای خرید هر لایه، رمز محرمانگی را وارد کنید.',reveal);
+    }
     function openProductModal(id) {
       productBuyPriceVisible=false;
       const p = id ? products.find(x => x.id === id) : null;
@@ -1321,7 +1342,7 @@
         <div class="form-row"><label>دسته‌بندی (اختیاری) — همه دسته‌ها</label><select id="p-cat-select"><option value="">بدون دسته‌بندی</option>${categoryOptions}<option value="__new__">+ ثبت دسته‌بندی جدید</option></select><input id="p-cat-new" style="display:none;margin-top:6px" placeholder="نام دسته‌بندی جدید را بنویسید" /></div>
         <div class="form-row"><label>قیمت خرید (مخفی)</label><div class="flex" style="gap:8px"><input id="p-buy" type="password" inputmode="numeric" value="${p?.buyPrice || 0}" placeholder="••••••" readonly /><button class="btn btn-outline btn-sm" type="button" onclick="unlockProductBuyPrice()" aria-label="نمایش قیمت خرید"><span id="buy-eye-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></span></button></div></div>
         <div class="form-row"><label>قیمت فروش</label><input id="p-sale" type="number" value="${p?.salePrice || ''}" placeholder="0" /></div>
-        <div class="form-row"><label>موجودی فعلی</label><input id="p-stock" type="number" value="${p?.stock ?? 0}" /></div><div class="form-row"><label>رنگ‌بندی (اختیاری؛ نام‌ها را با ویرگول جدا کنید)</label><input id="p-colors" value="${escapeCategoryHtml((p?.variantConfig?.colors || []).join(', '))}" placeholder="مشکی، سرمه‌ای، طوسی" /></div><div class="form-row"><label>سایزبندی (اختیاری؛ نام‌ها را با ویرگول جدا کنید)</label><input id="p-sizes" value="${escapeCategoryHtml((p?.variantConfig?.sizes || []).join(', '))}" placeholder="۳۸، ۴۰، ۴۲، ۴۴ یا فری" /></div><div class="text-muted text-sm">در صورت تعریف رنگ یا سایز، انتخاب آن‌ها هنگام خرید و فروش الزامی خواهد بود.</div><div class="form-row"><label>توضیحات کالا</label><textarea id="p-description" rows="2" placeholder="مثلاً ۲۰ عدد مشکی، ۱۰ عدد آبی">${escapeCategoryHtml(p?.description || '')}</textarea></div>
+        <div class="form-row"><label>موجودی فعلی</label><input id="p-stock" type="number" value="${p?.stock ?? 0}" /></div><div class="form-row"><label>رنگ‌بندی (اختیاری؛ نام‌ها را با ویرگول جدا کنید)</label><input id="p-colors" value="${escapeCategoryHtml((p?.variantConfig?.colors || []).join(', '))}" placeholder="مشکی، سرمه‌ای، طوسی" /></div><div class="form-row"><label>سایزبندی (اختیاری؛ نام‌ها را با ویرگول جدا کنید)</label><input id="p-sizes" value="${escapeCategoryHtml((p?.variantConfig?.sizes || []).join(', '))}" placeholder="۳۸، ۴۰، ۴۲، ۴۴ یا فری" /></div><div class="text-muted text-sm">در صورت تعریف رنگ یا سایز، انتخاب آن‌ها هنگام خرید و فروش الزامی خواهد بود.</div>${p ? renderProductVariantStock(p) : ''}<div class="form-row"><label>توضیحات کالا</label><textarea id="p-description" rows="2" placeholder="مثلاً ۲۰ عدد مشکی، ۱۰ عدد آبی">${escapeCategoryHtml(p?.description || '')}</textarea></div>
         <div class="flex mt-2">
           <button class="btn btn-primary flex-1" onclick="saveProduct(${p?.id || 'null'})">ذخیره</button>
           ${p ? `<button class="btn btn-danger btn-sm" onclick="deleteProduct(${p.id})">حذف</button>` : ''}
