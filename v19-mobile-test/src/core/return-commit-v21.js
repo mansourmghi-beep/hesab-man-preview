@@ -72,8 +72,8 @@
                 for(let lineIndex=0;lineIndex<invoice.items.length;lineIndex++){
                   const line=invoice.items[lineIndex],productId=Number(line.productId),qty=Number(line.qty);
                   const allocations=returnKind==='purchase'
-                    ? buildPurchaseReturnAllocations(layers,original,productId,qty)
-                    : buildSaleReturnAllocations(layers,original,allInvoices,productId,qty,operationId,lineIndex,null);
+                    ? buildPurchaseReturnAllocations(layers,original,productId,qty,line.variantKey)
+                    : buildSaleReturnAllocations(layers,original,allInvoices,productId,qty,operationId,lineIndex,null,line.variantKey);
                   const cost=costOfAllocations(allocations),unitCosts=new Set(allocations.map(x=>Number(x.unitCost)));
                   invoiceItems.push({...line,costPrice:unitCosts.size===1?Number(allocations[0].unitCost):null,costTotal:cost.totalCost,costAllocations:allocations});
                 }
