@@ -19,8 +19,8 @@
  function normalizeSelection(configInput,selection){
   const config=normalizeConfig(configInput),row=selection&&typeof selection==='object'?selection:{};
   const color=config.trackColor?clean(row.color):'',size=config.trackSize?clean(row.size):'';
-  if(config.trackColor&&!config.colors.includes(color))throw new Error('برای این کالا باید رنگ معتبر انتخاب شود');
-  if(config.trackSize&&!config.sizes.includes(size))throw new Error('برای این کالا باید سایز معتبر انتخاب شود');
+  if(color&&(!config.trackColor||!config.colors.includes(color)))throw new Error('رنگ انتخاب‌شده برای این کالا معتبر نیست');
+  if(size&&(!config.trackSize||!config.sizes.includes(size)))throw new Error('سایز انتخاب‌شده برای این کالا معتبر نیست');
   return {color,size,variantKey:keyOf(color,size)};
  }
  function validateInvoiceLines(productsById,lines){
@@ -30,7 +30,6 @@
    if(!product)throw new Error('کالا در فهرست موجود نیست');
    const config=normalizeConfig(product.variantConfig);
    const selection=normalizeSelection(config,line);
-   if(config.enabled&&(!selection.variantKey))throw new Error('تنوع کالای انتخاب‌شده مشخص نشده است');
    return {...line,...selection};
   });
  }
