@@ -63,3 +63,72 @@ test('purchase return consumes only the matching original variant layer',()=>{
  assert.equal(layers[0].remainingQty,1);
  assert.equal(layers[1].remainingQty,2);
 });
+
+const {applyInvoiceLifecycleCostLayers}=require('./inventory-cost-layers-v21.js');
+test('sale invoice edit preserves independent variant allocations',()=>{
+ const black=JSON.stringify(['مشکی','۴۰']),blue=JSON.stringify(['آبی','۴۲']);
+ const layers=[
+  {id:'black-layer',productId:7,variantKey:black,color:'مشکی',size:'۴۰',unitCost:100,initialQty:1,remainingQty:0},
+  {id:'blue-layer',productId:7,variantKey:blue,color:'آبی',size:'۴۲',unitCost:90,initialQty:1,remainingQty:0}
+ ];
+ const oldInvoice={id:20,type:'sale',items:[
+  {productId:7,qty:1,variantKey:black,color:'مشکی',size:'۴۰',costAllocations:[{layerId:'black-layer',qty:1,unitCost:100}]},
+  {productId:7,qty:1,variantKey:blue,color:'آبی',size:'۴۲',costAllocations:[{layerId:'blue-layer',qty:1,unitCost:90}]}
+ ]};
+ const replacement={...oldInvoice,items:[{...oldInvoice.items[0],price:200}]};
+ const result=applyInvoiceLifecycleCostLayers({kind:'edit',oldInvoice,replacement,allInvoices:[oldInvoice],layers,operationId:'sale-variant-edit'});
+ assert.equal(layers.find(x=>x.id==='black-layer').remainingQty,0);
+ assert.equal(layers.find(x=>x.id==='blue-layer').remainingQty,1);
+ assert.equal(result.replacementItems.length,1);
+ assert.equal(result.replacementItems[0].costTotal,100);
+ assert.equal(result.replacementItems[0].costAllocations[0].layerId,'black-layer');
+});
+test('purchase invoice edit keeps each changed quantity and cost in its own variant',()=>{
+ const black=JSON.stringify(['مشکی','۴۰']),blue=JSON.stringify(['آبی','۴۲']);
+ const layers=[
+  {id:'black-layer',productId:7,variantKey:black,color:'مشکی',size:'۴۰',unitCost:100,initialQty:2,remainingQty:2},
+  {id:'blue-layer',productId:7,variantKey:blue,color:'آبی',size:'۴۲',unitCost:90,initialQty:2,remainingQty:2}
+ ];
+ const oldInvoice={id:30,type:'purchase',items:[
+  {productId:7,qty:2,variantKey:black,color:'مشکی',size:'۴۰',costPrice:100,costAllocations:[{layerId:'black-layer',qty:2,unitCost:100}]},
+  {productId:7,qty:2,variantKey:blue,color:'آبی',size:'۴۲',costPrice:90,costAllocations:[{layerId:'blue-layer',qty:2,unitCost:90}]}
+ ]};
+ const replacement={...oldInvoice,items:[
+  {...oldInvoice.items[0],qty:3,costPrice:110,price:110},
+  {...oldInvoice.items[1],qty:1,costPrice:95,price:95}
+ ]};
+ const result=applyInvoiceLifecycleCostLayers({kind:'edit',oldInvoice,replacement,allInvoices:[oldInvoice],layers,operationId:'purchase-variant-edit'});
+ assert.equal(layers.find(x=>x.id==='black-layer').unitCost,110);
+ assert.equal(layers.find(x=>x.id==='blue-layer').unitCost,95);
+ assert.equal(layers.find(x=>x.id==='blue-layer').remainingQty,1);
+ const added=layers.find(x=>String(x.id).startsWith('purchase-edit:purchase-variant-edit:0'));
+ assert.ok(added);
+ assert.equal(added.variantKey,black);
+ assert.equal(result.replacementItems[0].costTotal,330);
+ assert.equal(result.replacementItems[1].costTotal,95);
+});
+test('voiding variant invoices restores or consumes only their exact layers',()=>{
+ const black=JSON.stringify(['مشکی','۴۰']),blue=JSON.stringify(['آبی','۴۲']);
+ const saleLayers=[
+  {id:'black-sale',productId:7,variantKey:black,unitCost:100,initialQty:1,remainingQty:0},
+  {id:'blue-sale',productId:7,variantKey:blue,unitCost:90,initialQty:1,remainingQty:0}
+ ];
+ const sale={id:40,type:'sale',items:[
+  {productId:7,qty:1,variantKey:black,costAllocations:[{layerId:'black-sale',qty:1,unitCost:100}]},
+  {productId:7,qty:1,variantKey:blue,costAllocations:[{layerId:'blue-sale',qty:1,unitCost:90}]}
+ ]};
+ applyInvoiceLifecycleCostLayers({kind:'void',oldInvoice:sale,layers:saleLayers,operationId:'sale-variant-void'});
+ assert.equal(saleLayers.find(x=>x.id==='black-sale').remainingQty,1);
+ assert.equal(saleLayers.find(x=>x.id==='blue-sale').remainingQty,1);
+ const purchaseLayers=[
+  {id:'black-purchase',productId:7,variantKey:black,unitCost:100,initialQty:1,remainingQty:1},
+  {id:'blue-purchase',productId:7,variantKey:blue,unitCost:90,initialQty:1,remainingQty:1}
+ ];
+ const purchase={id:41,type:'purchase',items:[
+  {productId:7,qty:1,variantKey:black,costAllocations:[{layerId:'black-purchase',qty:1,unitCost:100}]},
+  {productId:7,qty:1,variantKey:blue,costAllocations:[{layerId:'blue-purchase',qty:1,unitCost:90}]}
+ ]};
+ applyInvoiceLifecycleCostLayers({kind:'void',oldInvoice:purchase,layers:purchaseLayers,operationId:'purchase-variant-void'});
+ assert.equal(purchaseLayers.find(x=>x.id==='black-purchase').remainingQty,0);
+ assert.equal(purchaseLayers.find(x=>x.id==='blue-purchase').remainingQty,0);
+});
