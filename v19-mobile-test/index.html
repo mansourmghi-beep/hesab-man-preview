@@ -481,6 +481,33 @@
     .invoice-document .card{box-shadow:none;border-color:#e2e8f0}
     .invoice-document-actions{padding-top:12px;border-top:1px solid #e2e8f0}
     @media(max-width:520px){.purchase-cart-line{flex-direction:column}.purchase-cart-line-actions{width:100%;flex-direction:row;align-items:center;justify-content:space-between}.invoice-document{padding:10px}.invoice-document-heading{align-items:flex-start}.invoice-document-number{font-size:.72rem}}
+
+    .invoice-list-card{background:#fff;border:1px solid #dbe3eb;border-radius:12px;padding:13px;margin:10px 0;cursor:pointer;box-shadow:0 2px 8px rgba(15,35,55,.045);transition:border-color .15s,transform .15s}
+    .invoice-list-card:active{transform:scale(.995);border-color:var(--primary)}
+    .invoice-list-card.is-voided{opacity:.72}
+    .invoice-list-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+    .invoice-kind-pill,.invoice-status-pill{font-size:.72rem;font-weight:800;border-radius:999px;padding:4px 9px;background:#eaf2f7;color:#334155}
+    .invoice-status-pill{margin-right:auto;background:#dcfce7;color:#166534}
+    .invoice-status-pill.is-warning{background:#fef3c7;color:#92400e}
+    .invoice-status-pill.is-danger{background:#fee2e2;color:#991b1b}
+    .invoice-list-date{font-size:.76rem;color:#64748b}
+    .invoice-list-main{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:11px 0 7px}
+    .invoice-list-party{display:flex;flex-direction:column;min-width:0}
+    .invoice-list-party b{font-size:.96rem;overflow-wrap:anywhere}
+    .invoice-list-party small,.invoice-list-amount small{font-size:.74rem;color:#64748b;margin-top:3px}
+    .invoice-list-amount{text-align:left;white-space:nowrap}
+    .invoice-list-amount b{font-size:1.02rem;color:#0f766e;font-variant-numeric:tabular-nums}
+    .invoice-list-amount small{display:block}
+    .invoice-list-meta{font-size:.77rem;color:#64748b;padding-top:7px;border-top:1px solid #eef2f6}
+    .invoice-list-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}
+    .party-ledger-table-wrap{overflow-x:auto;border:1px solid #e2e8f0;border-radius:10px}
+    .party-ledger-table{width:100%;border-collapse:collapse;min-width:620px;font-size:.8rem}
+    .party-ledger-table th{background:#f1f5f9;text-align:right;padding:10px 8px;white-space:nowrap}
+    .party-ledger-table td{padding:10px 8px;border-top:1px solid #e8edf2;vertical-align:top}
+    .party-ledger-table tbody tr:nth-child(even){background:#fafcff}
+    .party-ledger-table small{display:block;color:#64748b;margin-top:3px;max-width:230px;white-space:normal}
+    .party-ledger-change{font-weight:800;white-space:nowrap}
+    @media(max-width:520px){.invoice-list-card{padding:11px}.invoice-list-main{align-items:flex-start}.invoice-list-amount b{font-size:.92rem}}
 </style>
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=5" />
 </head>
@@ -2746,18 +2773,7 @@
       const status=partyBalanceText(party,data.balance);
       let rows='';
       if(data.entries.length){
-        rows=data.entries.map(e=>`<div class="list-item" style="align-items:flex-start;gap:8px">
-          <div style="flex:1">
-            <b>${e.title}</b>
-            <div class="text-muted text-sm">${e.ref} · ${jalaliParts(e.date)}</div>
-            ${e.method?`<div class="text-muted text-sm">روش: ${e.method}</div>`:''}
-            ${e.note?`<div class="text-muted text-sm">${e.note}</div>`:''}
-          </div>
-          <div style="text-align:left;min-width:112px">
-            <b style="color:${e.signed>0?'var(--danger)':'var(--primary)'}">${e.signed>0?'+':'−'} ${formatMoney(e.amount)}</b>
-            <div class="text-muted text-sm">مانده: ${formatMoney(Math.abs(e.runningBalance))}</div>
-          </div>
-        </div>`).join('');
+        rows='<div class="party-ledger-table-wrap"><table class="party-ledger-table"><thead><tr><th>شرح و مرجع</th><th>تاریخ</th><th>روش</th><th>تغییر مانده</th><th>مانده پس از ثبت</th></tr></thead><tbody>'+data.entries.map(e=>'<tr><td><b>'+escapeCategoryHtml(e.title||'گردش حساب')+'</b><small>'+escapeCategoryHtml(e.ref||'')+(e.note?' · '+escapeCategoryHtml(e.note):'')+'</small></td><td>'+escapeCategoryHtml(jalaliParts(e.date))+'</td><td>'+escapeCategoryHtml(e.method||'—')+'</td><td class="party-ledger-change" style="color:'+(e.signed>0?'var(--danger)':'var(--primary)')+'">'+(e.signed>0?'+':'−')+' '+formatMoney(e.amount)+'</td><td>'+formatMoney(Math.abs(e.runningBalance))+'</td></tr>').join('')+'</tbody></table></div>';
       } else rows='<div class="empty-state">هنوز گردش مالی برای این طرف‌حساب ثبت نشده است</div>';
       showModal(`<h3>گردش حساب ${party.name}</h3>
         <div class="card" style="padding:12px;margin:10px 0">
@@ -2839,7 +2855,13 @@
         const unsettled=i.type==='sale'&&!saleIsSettled(i);
         const displayedAmount=unsettled?Math.max(0,Number(i.total||0)-Number(i.paidAmount||0)):Number(i.total||0);
         const source=i.originalInvoiceId?invoices.find(x=>Number(x.id)===Number(i.originalInvoiceId)):null;
-        return `<div class="list-item" style="cursor:pointer;display:flex;align-items:center;gap:8px" onclick="viewInvoice(${i.id})"><div style="flex:1;min-width:0"><div><b>${invoiceKindLabel(i.type)}${i.type==='purchase'?' · شماره '+(i.invoiceNumber||i.id):(i.invoiceNumber?' · شماره '+i.invoiceNumber:'')}</b> · ${jalaliParts(i.date)} ${i.voided?'<span style="color:var(--danger)">· باطل‌شده</span>':''}</div><div class="text-muted text-sm">${invoicePartyName(i)||'بدون طرف‌حساب'} · ${(i.items||[]).length} قلم${source?' · مرجع: '+(source.invoiceNumber||source.id):''}${unsettled?' · <span style="color:var(--warning)">مانده بدهی</span>':''}${i.type==='sale'&&Number(i.paidAmount||0)>0?' · دریافتی '+formatMoney(i.paidAmount):''}</div><div class="flex mt-2" style="gap:6px;flex-wrap:wrap"><button class="btn btn-outline btn-sm" onclick="event.stopPropagation();viewInvoice(${i.id})">جزئیات</button>${!i.voided?'<button class="btn btn-outline btn-sm" onclick="event.stopPropagation();editInvoice('+i.id+')">ویرایش</button><button class="btn btn-danger btn-sm" onclick="event.stopPropagation();deleteInvoice('+i.id+')">ابطال</button>':''}</div></div><div style="font-weight:600;white-space:nowrap">${i.type==='purchase'?'مبلغ فاکتور خرید: ':''}${formatMoney(displayedAmount)}${unsettled?'<div class="text-muted text-sm">مانده</div>':''}</div></div>`;
+        const status=i.voided?'باطل‌شده':unsettled?'دارای مانده':i.type==='sale'?'تسویه‌شده':invoiceKindLabel(i.type);
+        return `<article class="invoice-list-card ${i.voided?'is-voided':''}" onclick="viewInvoice(${i.id})">
+          <div class="invoice-list-top"><span class="invoice-kind-pill">${invoiceKindLabel(i.type)}</span><span class="invoice-list-date">${jalaliParts(i.date)}</span><span class="invoice-status-pill ${i.voided?'is-danger':unsettled?'is-warning':'is-ok'}">${status}</span></div>
+          <div class="invoice-list-main"><div class="invoice-list-party"><b>${escapeCategoryHtml(invoicePartyName(i)||'بدون طرف‌حساب')}</b><small>شماره سند: ${escapeCategoryHtml(String(i.invoiceNumber||i.id))}</small></div><div class="invoice-list-amount"><b>${formatMoney(displayedAmount)}</b><small>${unsettled?'مانده قابل دریافت':'مبلغ فاکتور'}</small></div></div>
+          <div class="invoice-list-meta">${(i.items||[]).length.toLocaleString('fa-IR')} ردیف کالا${source?' · فاکتور مرجع: '+escapeCategoryHtml(String(source.invoiceNumber||source.id)):''}${i.type==='sale'&&Number(i.paidAmount||0)>0?' · دریافتی: '+formatMoney(i.paidAmount):''}</div>
+          <div class="invoice-list-actions"><button class="btn btn-outline btn-sm" onclick="event.stopPropagation();viewInvoice(${i.id})">جزئیات</button>${!i.voided?'<button class="btn btn-outline btn-sm" onclick="event.stopPropagation();editInvoice('+i.id+')">ویرایش</button><button class="btn btn-danger btn-sm" onclick="event.stopPropagation();deleteInvoice('+i.id+')">ابطال</button>':''}</div>
+        </article>`;
       }).join(''):'<div class="text-muted">فاکتوری یافت نشد</div>';
     }
 
