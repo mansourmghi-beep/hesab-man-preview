@@ -802,7 +802,7 @@
   <script src="src/core/stock-ledger-migration.js"></script>
   <script src="src/core/stock-ledger-v21.js"></script>
   <script src="src/core/inventory-cost-layers-v21.js"></script>
-  <script src="src/core/product-variants-v21.js"></script>
+  <script src="src/core/variant-catalog-v21.js"></script>\n  <script src="src/core/product-variants-v21.js"></script>
   <script src="src/core/sync-outbox-migration.js"></script>
   <script src="src/core/sync-outbox-v21.js"></script>
   <script src="src/core/purchase-commit-v21.js"></script>
@@ -1390,8 +1390,15 @@
     }
     async function addSharedColorFromProduct(){
       const value=prompt('نام رنگ جدید را وارد کن:');if(!value||!value.trim())return;
-      try{await saveVariantCatalog(window.HesabManVariantCatalogV21.addColor(variantCatalog,value));openProductModal(Number(document.getElementById('p-internal-code')?.dataset.productId)||null);}
-      catch(error){toast(error.message||'افزودن رنگ انجام نشد');}
+      try{
+        const next=window.HesabManVariantCatalogV21.addColor(variantCatalog,value);
+        await saveVariantCatalog(next);
+        const select=document.getElementById('p-colors');
+        const color=next.colors.find(x=>x.toLocaleLowerCase('fa')===value.trim().toLocaleLowerCase('fa'));
+        if(select&&!Array.from(select.options).some(o=>o.value===color)){const option=new Option(color,color);select.add(option);option.selected=true;}
+        else if(select){const option=Array.from(select.options).find(o=>o.value===color);if(option)option.selected=true;}
+        toast('رنگ به فهرست مشترک اضافه شد');
+      }catch(error){toast(error.message||'افزودن رنگ انجام نشد');}
     }
     async function addSizeGroupFromProduct(){
       const name=prompt('نام گروه سایزبندی؛ مثلاً شلوار خارجی:');if(!name||!name.trim())return;
@@ -1399,11 +1406,12 @@
       try{
         const id='size-group-'+(crypto.randomUUID?crypto.randomUUID():Date.now());
         await saveVariantCatalog(window.HesabManVariantCatalogV21.saveSizeGroup(variantCatalog,name,values.split(','),id));
-        const currentName=document.getElementById('p-name')?.value||'';
-        openProductModal(null);
-        document.getElementById('p-name').value=currentName;
-        document.getElementById('p-size-group').value=id;
-        document.getElementById('p-size-group').dispatchEvent(new Event('change'));
+        const group=variantCatalog.sizeGroups.find(g=>g.id===id);
+        const groupSelect=document.getElementById('p-size-group');
+        const option=new Option(group.name,group.id);groupSelect.add(option);groupSelect.value=id;
+        const sizeSelect=document.getElementById('p-sizes');
+        sizeSelect.innerHTML=group.sizes.map(v=>'<option value="'+escapeCategoryHtml(v)+'">'+escapeCategoryHtml(v)+'</option>').join('');
+        toast('گروه سایزبندی ذخیره شد و برای این کالا انتخاب شد');
       }catch(error){toast(error.message||'تعریف گروه انجام نشد');}
     }
 
