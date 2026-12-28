@@ -1154,6 +1154,19 @@
     function captureAppError(error,area='system',action='runtime'){
       try{return window.HesabManErrorLogV21?.capture(error,{area,action,version:document.getElementById('appVersionLabel')?.textContent||'21.5',page:document.querySelector('.page.active')?.id||''});}catch(_){return null;}
     }
+    const originalConsoleError=console.error.bind(console);
+    console.error=function(...args){
+      try{
+        const label=typeof args[0]==='string'?args[0]:'application-error';
+        const raw=args.find(value=>value instanceof Error);
+        if(/failed|error|خطا|ناموفق|unavailable|exception/i.test(label)){
+          const area=/product|کالا/i.test(label)?'product':/purchase|خرید/i.test(label)?'purchase':/sale|فروش/i.test(label)?'sale':/invoice|فاکتور/i.test(label)?'invoice':/stock|inventory|انبار/i.test(label)?'stock':/backup|بک.?آپ/i.test(label)?'backup':/sync|همگام/i.test(label)?'sync':'system';
+          captureAppError(raw||label,area,label);
+          refreshErrorLogSummary();
+        }
+      }catch(_){}
+      originalConsoleError(...args);
+    };
     window.addEventListener('error',event=>{captureAppError(event.error||event.message,'system','uncaught-error');refreshErrorLogSummary();});
     window.addEventListener('unhandledrejection',event=>{captureAppError(event.reason||'Unhandled promise rejection','system','unhandled-rejection');refreshErrorLogSummary();});
 
