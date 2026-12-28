@@ -34,7 +34,7 @@
   });
  }
  function returnableQuantities(originalItems,returnedItems){
-  const keyOfLine=item=>String(Number(item&&item.productId))+'|'+String(item&&item.variantKey||'');
+  const keyOfLine=item=>String(Number(item&&item.productId))+'|'+String(item&&item.variantKey||keyOf(item&&item.color,item&&item.size));
   const totals=new Map(),returned=new Map(),preceding=new Map();
   for(const item of(originalItems||[])){const key=keyOfLine(item);totals.set(key,(totals.get(key)||0)+Math.max(0,Number(item.qty||0)));}
   for(const item of(returnedItems||[])){const key=keyOfLine(item);returned.set(key,(returned.get(key)||0)+Math.max(0,Number(item.qty||0)));}
