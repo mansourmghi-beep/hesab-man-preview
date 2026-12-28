@@ -36,8 +36,10 @@ jobs:
         run: |
           node v19-mobile-test/tests/opening-cost-reprice-v21.test.js
           node v19-mobile-test/tests/purchase-cost-reprice-v21.test.js
-          node --test v19-mobile-test/src/core/product-variants-v21.test.js\n          node --test v19-mobile-test/src/core/variant-catalog-v21.test.js
-          node --check v19-mobile-test/src/core/variant-catalog-v21.js\n          node --check v19-mobile-test/src/core/inventory-cost-layers-v21.js
+          node --test v19-mobile-test/src/core/product-variants-v21.test.js
+          node --test v19-mobile-test/src/core/variant-catalog-v21.test.js
+          node --check v19-mobile-test/src/core/variant-catalog-v21.js
+          node --check v19-mobile-test/src/core/inventory-cost-layers-v21.js
           node --check v19-mobile-test/src/core/product-commit-v21.js
           node --check v19-mobile-test/src/core/purchase-commit-v21.js
           node --check v19-mobile-test/src/core/sale-commit-v21.js
