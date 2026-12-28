@@ -1361,12 +1361,12 @@
       sizeGroupSelect.value=p?.variantConfig?.sizeGroupId||'';
       function refreshProductSizeOptions(){
         const group=variantCatalog.sizeGroups.find(g=>g.id===sizeGroupSelect.value);
-        const selected=new Set(p?.variantConfig?.sizes||[]);
+        const selected=new Set(p?.variantConfig?.sizeGroupId===sizeGroupSelect.value?(p?.variantConfig?.sizes||[]):[]);
         const sizeSelect=document.getElementById('p-sizes');
         sizeSelect.innerHTML=(group?.sizes||[]).map(v=>'<option value="'+escapeCategoryHtml(v)+'">'+escapeCategoryHtml(v)+'</option>').join('');
         for(const option of sizeSelect.options)option.selected=selected.has(option.value);
       }
-      sizeGroupSelect.addEventListener('change',()=>{p && (p.variantConfig={...(p.variantConfig||{}),sizeGroupId:sizeGroupSelect.value,sizes:[]});refreshProductSizeOptions();});
+      sizeGroupSelect.addEventListener('change',()=>refreshProductSizeOptions());
       refreshProductSizeOptions();
       categorySelect.addEventListener('change', () => {
         const isNew = categorySelect.value === '__new__';
