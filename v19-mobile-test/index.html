@@ -802,7 +802,8 @@
   <script src="src/core/stock-ledger-migration.js"></script>
   <script src="src/core/stock-ledger-v21.js"></script>
   <script src="src/core/inventory-cost-layers-v21.js"></script>
-  <script src="src/core/variant-catalog-v21.js"></script>\n  <script src="src/core/product-variants-v21.js"></script>
+  <script src="src/core/variant-catalog-v21.js"></script>
+  <script src="src/core/product-variants-v21.js"></script>
   <script src="src/core/sync-outbox-migration.js"></script>
   <script src="src/core/sync-outbox-v21.js"></script>
   <script src="src/core/purchase-commit-v21.js"></script>
@@ -956,7 +957,10 @@
           if (!database.objectStoreNames.contains('storeExpenses')) {
             database.createObjectStore('storeExpenses', { keyPath: 'id', autoIncrement: true });
           }
-          if (!database.objectStoreNames.contains('variantCatalogs')) {\n            database.createObjectStore('variantCatalogs', { keyPath: 'id' });\n          }\n          if (!database.objectStoreNames.contains('inventoryCostLayers')) {
+          if (!database.objectStoreNames.contains('variantCatalogs')) {
+            database.createObjectStore('variantCatalogs', { keyPath: 'id' });
+          }
+          if (!database.objectStoreNames.contains('inventoryCostLayers')) {
             const layers=database.createObjectStore('inventoryCostLayers', { keyPath: 'id' });
             layers.createIndex('byProductId','productId',{unique:false});
             layers.createIndex('bySourceInvoiceId','sourceInvoiceId',{unique:false});
@@ -1026,7 +1030,8 @@
     let invoiceLifecycleBusy = false;
     let productSaveInProgress = false;
     let stockMovements = [];
-    let inventoryCostLayers = [];\n    let variantCatalog = {id:'shared',colors:[],sizeGroups:[]};
+    let inventoryCostLayers = [];
+    let variantCatalog = {id:'shared',colors:[],sizeGroups:[]};
 
     // ========== Helpers ==========
     function formatMoney(n) {
@@ -1204,7 +1209,8 @@
       storeExpenses = await getAll('storeExpenses');
       paymentDocuments = await getAll('paymentDocuments');
       stockMovements = await getAll('stockMovements');
-      inventoryCostLayers = await getAll('inventoryCostLayers');\n      await loadVariantCatalog();
+      inventoryCostLayers = await getAll('inventoryCostLayers');
+      await loadVariantCatalog();
       products = window.HesabManStockLedgerV21.applyLedgerBalances(products, stockMovements);
       for (const c of checks) {
         if(!c.paymentDocumentId && !paymentDocuments.some(d=>Number(d.checkId)===Number(c.id))) {
