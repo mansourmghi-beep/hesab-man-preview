@@ -3003,7 +3003,18 @@
     }
     function openReturnModal(id) {
       const inv=invoices.find(x=>x.id===id); if(!inv)return;
-      const rows=(inv.items||[]).map((it,n)=>{const returned=invoices.filter(x=>!x.voided&&Number(x.originalInvoiceId)===Number(id)).flatMap(x=>x.items||[]).filter(x=>Number(x.productId)===Number(it.productId)).reduce((a,x)=>a+Number(x.qty||0),0);const remaining=Math.max(0,Number(it.qty||0)-returned);return `<div class="card" style="padding:10px"><b>${escapeCategoryHtml(invoiceItemDisplayName(it))}</b><div class="text-muted">تعداد اولیه: ${it.qty} · باقی‌مانده قابل برگشت: ${remaining}</div><label>تعداد برگشتی</label><input type="number" min="0" max="${remaining}" id="ret-q-${n}" value="0"></div>`;}).join('');
+      const originalItems=inv.items||[],returnType=inv.type==='sale'?'saleReturn':'purchaseReturn';
+      const returnedItems=invoices.filter(x=>!x.voided&&x.type===returnType&&Number(x.originalInvoiceId)===Number(id)).flatMap(x=>x.items||[]);
+      const rows=originalItems.map((it,n)=>{
+        const groupKey=String(Number(it.productId))+'|'+String(it.variantKey||''),sameGroup=x=>String(Number(x.productId))+'|'+String(x.variantKey||'')===groupKey;
+        const returned=returnedItems.filter(sameGroup).reduce((sum,x)=>sum+Number(x.qty||0),0);
+        const groupOriginalQty=originalItems.filter(sameGroup).reduce((sum,x)=>sum+Number(x.qty||0),0);
+        const precedingQty=originalItems.slice(0,n).filter(sameGroup).reduce((sum,x)=>sum+Number(x.qty||0),0);
+        const groupRemaining=Math.max(0,groupOriginalQty-returned);
+        const remaining=Math.max(0,Math.min(Number(it.qty||0),groupRemaining-precedingQty));
+        const variantLabel=[it.color,it.size].filter(Boolean).join(' · ');
+        return `<div class="card" style="padding:10px"><b>${escapeCategoryHtml(invoiceItemDisplayName(it))}${variantLabel?' · '+escapeCategoryHtml(variantLabel):''}</b><div class="text-muted">تعداد اولیه: ${it.qty} · باقی‌مانده قابل برگشت: ${remaining}</div><label>تعداد برگشتی</label><input type="number" min="0" max="${remaining}" id="ret-q-${n}" value="0"></div>`;
+      }).join('');
       showModal(`<h3>${inv.type==='sale'?'برگشت از فروش':'برگشت از خرید'}</h3><p class="text-muted mb-2">تعداد برگشتی هر کالا را وارد کنید.</p>${rows}<label>تاریخ شمسی</label><input id="ret-date" value="${jalaliToday()}"><label>توضیحات</label><input id="ret-note"><button class="btn btn-primary btn-block" onclick="saveReturn(${id})">ثبت برگشت</button><button class="btn btn-outline btn-block mt-2" onclick="closeModal()">انصراف</button>`);
     }
     async function saveReturn(id) {
