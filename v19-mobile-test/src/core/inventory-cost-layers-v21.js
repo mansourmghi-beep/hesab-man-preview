@@ -143,12 +143,13 @@
   product.stock=qty;product.inventoryValue=value;product.averageCost=qty>EPS?value/qty:0;
   return product;
  }
- function buildSaleReturnAllocations(layers,originalInvoice,allInvoices,productId,quantity,operationId,lineIndex,excludeReturnId){
+ function buildSaleReturnAllocations(layers,originalInvoice,allInvoices,productId,quantity,operationId,lineIndex,excludeReturnId,variantKey){
   let needed=Number(quantity);
   if(!Number.isFinite(needed)||needed<=0)throw new TypeError('Invalid sale return quantity');
-  const originals=(originalInvoice.items||[]).filter(x=>Number(x.productId)===Number(productId)).flatMap(x=>Array.isArray(x.costAllocations)?x.costAllocations:[]);
+  const key=String(variantKey||'');
+  const originals=(originalInvoice.items||[]).filter(x=>Number(x.productId)===Number(productId)&&String(x.variantKey||'')===key).flatMap(x=>Array.isArray(x.costAllocations)?x.costAllocations:[]);
   if(!originals.length){
-   const originalLine=(originalInvoice.items||[]).find(x=>Number(x.productId)===Number(productId));
+   const originalLine=(originalInvoice.items||[]).find(x=>Number(x.productId)===Number(productId)&&String(x.variantKey||'')===key);
    const fallbackCost=Number(originalLine&&originalLine.costPrice||0);
    const id='sale-return:'+String(operationId)+':'+String(lineIndex);
    const added=addIncomingStock(layers,productId,needed,fallbackCost,{sourceType:'sale-return',sourceInvoiceId:null,operationId,sourceLineIndex:lineIndex,note:'Legacy sale return cost layer'},id);
@@ -160,7 +161,7 @@
   for(const row of(allInvoices||[])){
    if(row.voided||Number(row.originalInvoiceId)!==Number(originalInvoice.id)||row.type!=='saleReturn'||Number(row.id)===Number(excludeReturnId))continue;
    for(const line of(row.items||[])){
-    if(Number(line.productId)!==Number(productId))continue;
+    if(Number(line.productId)!==Number(productId)||String(line.variantKey||'')!==key)continue;
     const allocations=Array.isArray(line.costAllocations)?line.costAllocations:[];
     if(allocations.length)for(const a of allocations)returnedByLayer.set(String(a.layerId),(returnedByLayer.get(String(a.layerId))||0)+Number(a.qty||0));
     else legacyByProduct.set(Number(productId),(legacyByProduct.get(Number(productId))||0)+Number(line.qty||0));
@@ -180,10 +181,11 @@
   restoreAllocations(layers,allocations);
   return allocations;
  }
- function buildPurchaseReturnAllocations(layers,originalInvoice,productId,quantity){
+ function buildPurchaseReturnAllocations(layers,originalInvoice,productId,quantity,variantKey){
   const qty=Number(quantity);
   if(!Number.isFinite(qty)||qty<=0)throw new TypeError('Invalid purchase return quantity');
-  const originals=(originalInvoice.items||[]).filter(x=>Number(x.productId)===Number(productId)).flatMap(x=>Array.isArray(x.costAllocations)?x.costAllocations:(x.costLayerId?[{layerId:x.costLayerId,qty:Number(x.layeredQty??x.qty),unitCost:Number(x.costPrice||0)}]:[]));
+  const key=String(variantKey||'');
+  const originals=(originalInvoice.items||[]).filter(x=>Number(x.productId)===Number(productId)&&String(x.variantKey||'')===key).flatMap(x=>Array.isArray(x.costAllocations)?x.costAllocations:(x.costLayerId?[{layerId:x.costLayerId,qty:Number(x.layeredQty??x.qty),unitCost:Number(x.costPrice||0)}]:[]));
   let allocations=[];
   if(originals.length){
    let needed=qty;
