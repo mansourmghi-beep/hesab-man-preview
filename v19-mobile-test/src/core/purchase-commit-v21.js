@@ -2,12 +2,14 @@
   let atomicApi = root && root.HesabManAtomicIndexedDB;
   let outboxApi = root && root.HesabManSyncOutbox;
   let stockLedgerApi = root && root.HesabManStockLedgerV21;
-  let costLayersApi = root && root.HesabManInventoryCostLayersV21;\n  let variantsApi = root && root.HesabManProductVariantsV21;
+  let costLayersApi = root && root.HesabManInventoryCostLayersV21;
+  let variantsApi = root && root.HesabManProductVariantsV21;
   if (typeof module === 'object' && module.exports) {
     atomicApi = require('./atomic-indexeddb.js');
     outboxApi = require('./sync-outbox-v21.js');
     stockLedgerApi = require('./stock-ledger-v21.js');
-    costLayersApi = require('./inventory-cost-layers-v21.js');\n    variantsApi = require('./product-variants-v21.js');
+    costLayersApi = require('./inventory-cost-layers-v21.js');
+    variantsApi = require('./product-variants-v21.js');
   }
   const api = factory(atomicApi, outboxApi, stockLedgerApi, costLayersApi, variantsApi);
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -17,7 +19,8 @@
 
   const { runAtomic } = atomicApi || {};
   const {balanceForProduct}=stockLedgerApi||{};
-  const {addIncomingStock,applyProductCostFields}=costLayersApi||{};\n  const {normalizeConfig,normalizeSelection}=variantsApi||{};
+  const {addIncomingStock,applyProductCostFields}=costLayersApi||{};
+  const {normalizeConfig,normalizeSelection}=variantsApi||{};
 
   function commitPurchaseV21(db, invoice, paymentTemplates, operationId) {
     if (typeof runAtomic !== 'function') return Promise.reject(new Error('Atomic IndexedDB helper is unavailable'));
