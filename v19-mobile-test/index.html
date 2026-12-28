@@ -1396,6 +1396,11 @@
       const chosenSizes=[...new Set(document.getElementById('p-sizes').value.split(',').map(x=>x.trim()).filter(Boolean))];
       const wantsVariants=chosenColors.length>0||chosenSizes.length>0;
       const previousProduct=products.find(item=>Number(item.id)===Number(id));
+      const nextVariantConfig={enabled:wantsVariants,colors:chosenColors,sizes:chosenSizes,trackColor:chosenColors.length>0,trackSize:chosenSizes.length>0};
+      if(previousProduct?.variantConfig?.enabled){
+        const oldConfig=previousProduct.variantConfig,oldTrackColor=oldConfig.trackColor??((oldConfig.colors||[]).length>0),oldTrackSize=oldConfig.trackSize??((oldConfig.sizes||[]).length>0);
+        if(oldTrackColor!==nextVariantConfig.trackColor||oldTrackSize!==nextVariantConfig.trackSize||(oldConfig.colors||[]).some(value=>!chosenColors.includes(value))||(oldConfig.sizes||[]).some(value=>!chosenSizes.includes(value)))return toast('پس از ثبت تنوع کالا، حذف رنگ یا سایز قبلی یا تغییر نوع تنوع مجاز نیست؛ برای حفظ سوابق خرید و فروش، فقط می‌توانید گزینه جدید اضافه کنید.');
+      }
       if(wantsVariants&&!(previousProduct?.variantConfig?.enabled)&&Number(document.getElementById('p-stock').value||0)>0)return toast('برای فعال‌کردن رنگ و سایز، موجودی اولیه باید صفر باشد؛ موجودی هر تنوع را از طریق ردیف‌های فاکتور خرید ثبت می‌کنیم.');
       if (internalCode && products.some(p => String(p.internalCode || '').trim() === internalCode && Number(p.id) !== Number(id))) return toast('این شناسه اختصاصی قبلاً برای کالای دیگری ثبت شده است');
       const data = {
@@ -1407,7 +1412,7 @@
         salePrice: Number(document.getElementById('p-sale').value) || 0,
         stock: Number(document.getElementById('p-stock').value) || 0,
         description: document.getElementById('p-description').value.trim(),
-        variantConfig: (() => { const colors=[...new Set(document.getElementById('p-colors').value.split(',').map(x=>x.trim()).filter(Boolean))]; const sizes=[...new Set(document.getElementById('p-sizes').value.split(',').map(x=>x.trim()).filter(Boolean))]; return {enabled:colors.length>0||sizes.length>0,colors,sizes,trackColor:colors.length>0,trackSize:sizes.length>0}; })()
+        variantConfig: nextVariantConfig
       };
       productSaveInProgress = true;
       try {
