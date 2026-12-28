@@ -85,7 +85,7 @@
                 const oldTrackColor=oldConfig.trackColor??((oldConfig.colors||[]).length>0),oldTrackSize=oldConfig.trackSize??((oldConfig.sizes||[]).length>0);
                 const nextTrackColor=!!nextConfig.enabled&&(nextConfig.trackColor??((nextConfig.colors||[]).length>0)),nextTrackSize=!!nextConfig.enabled&&(nextConfig.trackSize??((nextConfig.sizes||[]).length>0));
                 const oldColors=oldConfig.colors||[],oldSizes=oldConfig.sizes||[],nextColors=nextConfig.colors||[],nextSizes=nextConfig.sizes||[];
-                if(oldTrackColor!==nextTrackColor||oldTrackSize!==nextTrackSize||oldColors.some(value=>!nextColors.includes(value))||oldSizes.some(value=>!nextSizes.includes(value))){
+                if(oldColors.some(value=>!nextColors.includes(value))||oldSizes.some(value=>!nextSizes.includes(value))){
                   receiptRequest.transaction.abort();return;
                 }
               }
