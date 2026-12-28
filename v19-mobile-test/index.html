@@ -1816,15 +1816,39 @@
       const api=window.HesabManProductVariantsV21;if(!api?.validateInvoiceLines)throw new Error('موتور مشخصات تنوع کالا بارگذاری نشده است');
       return api.validateInvoiceLines(new Map(products.map(p=>[Number(p.id),p])),cart);
     }
-    function addToSaleCart(pid) {
-      const p = products.find(x => x.id === pid);
-      if (!p) return;
-      const config=window.HesabManProductVariantsV21?.normalizeConfig(p.variantConfig);
-      const existing = config?.enabled ? null : saleCart.find(c => c.productId === pid);
-      if (existing) existing.qty += 1;
-      else saleCart.push({ productId: pid, name: p.name, price: p.salePrice || 0, qty: 1, color:'', size:'' });
-      updateSaleCartBar();
-      toast(p.name + ' اضافه شد');
+    function addToSaleCart(pid) { openSaleLineEditor(pid); }
+    function openSaleLineEditor(pid,editIndex=null) {
+      const p=products.find(x=>Number(x.id)===Number(pid));if(!p)return;
+      const old=editIndex==null?null:saleCart[editIndex];
+      const config=window.HesabManProductVariantsV21?.normalizeConfig(p.variantConfig)||{enabled:false};
+      const options=(values,current)=>'<option value="">— انتخاب نشده —</option>'+(values||[]).map(v=>'<option value="'+escapeCategoryHtml(v)+'" '+(String(current||'')===String(v)?'selected':'')+'>'+escapeCategoryHtml(v)+'</option>').join('');
+      showModal('<h3>'+(old?'ویرایش ردیف فاکتور فروش':'افزودن ردیف به فاکتور فروش')+'</h3>'+
+        '<div class="card purchase-line-draft"><b>'+escapeCategoryHtml(p.name)+'</b><div class="text-muted text-sm">این مرحله فقط ردیف موقت فاکتور را آماده می‌کند؛ موجودی و حسابداری تا ثبت نهایی تغییر نمی‌کند.</div></div>'+
+        (config.trackColor?'<div class="form-row"><label>رنگ (اختیاری)</label><select id="sale-draft-color">'+options(config.colors,old?.color)+'</select></div>':'')+
+        (config.trackSize?'<div class="form-row"><label>سایز (اختیاری)</label><select id="sale-draft-size">'+options(config.sizes,old?.size)+'</select></div>':'')+
+        '<div class="form-row"><label>تعداد</label><input id="sale-draft-qty" type="number" min="0.001" step="any" value="'+(old?.qty??1)+'"></div>'+
+        '<div class="form-row"><label>قیمت فروش هر واحد (تومان)</label><input id="sale-draft-price" type="number" min="0" step="1" value="'+(old?.price??p.salePrice??0)+'"></div>'+
+        '<div class="flex"><button class="btn btn-primary flex-1" onclick="saveSaleDraftLine('+Number(pid)+','+(editIndex==null?'null':Number(editIndex))+')">'+(old?'ذخیره تغییرات ردیف':'ثبت ردیف در فاکتور')+'</button><button class="btn btn-outline" onclick="closeModal()">پایان ورود ردیف‌ها</button></div>');
+    }
+    function saveSaleDraftLine(pid,editIndex=null) {
+      const p=products.find(x=>Number(x.id)===Number(pid));if(!p)return;
+      const qty=Number(document.getElementById('sale-draft-qty')?.value),price=Number(document.getElementById('sale-draft-price')?.value);
+      if(!Number.isFinite(qty)||qty<=0)return toast('تعداد باید بیشتر از صفر باشد');
+      if(!Number.isFinite(price)||price<0)return toast('قیمت فروش معتبر وارد کنید');
+      const line={productId:Number(pid),name:p.name,price,qty,color:document.getElementById('sale-draft-color')?.value||'',size:document.getElementById('sale-draft-size')?.value||''};
+      let validated;try{validated=validateCartVariants([line])[0];}catch(error){return toast(error.message||'مشخصات انتخاب‌شده معتبر نیست');}
+      if(editIndex==null){
+        saleCart.push(validated);updateSaleCartBar();openSaleLineEditor(pid);
+        toast('ردیف اضافه شد؛ مشخصات ترکیب بعدی همین کالا را وارد کنید');
+      }else{
+        if(saleCart[editIndex])saleCart[editIndex]=validated;
+        updateSaleCartBar();closeModal();openSaleCheckout();toast('ردیف فاکتور ویرایش شد');
+      }
+    }
+    function removeSaleCartLine(index) {
+      if(index<0||index>=saleCart.length)return;
+      saleCart.splice(index,1);updateSaleCartBar();
+      if(saleCart.length)openSaleCheckout();else closeModal();
     }
 
     function updateSaleCartBar() {
@@ -1838,16 +1862,16 @@
     function openSaleCheckout() {
       if (!saleCart.length) return;
       let itemsHtml = saleCart.map((c, i) => `
-        <div class="invoice-item">
-          <div>
-            <div style="font-weight:600">${c.name}</div>
-            ${renderCartVariantFields(c,i,'sale')}
-            <div class="form-row" style="margin:6px 0"><label>قیمت واحد (تومان)</label><input type="number" min="0" step="1" value="${c.price}" onchange="setSaleLinePrice(${i},this.value,this)" style="width:140px;padding:8px" /></div>
+        <div class="invoice-item purchase-cart-line">
+          <div class="purchase-cart-line-main">
+            <div style="font-weight:700">${escapeCategoryHtml(c.name)}</div>
+            <div class="text-muted text-sm">${[c.color,c.size].filter(Boolean).map(escapeCategoryHtml).join(' · ')||'بدون مشخصه'}</div>
+            <div class="form-row" style="margin:6px 0"><label>قیمت واحد (تومان)</label><input type="number" min="0" step="1" value="${c.price}" onchange="setSaleLinePrice(${i},this.value,this)" style="max-width:180px;padding:8px" /></div>
           </div>
-          <div class="qty-control">
-            <button class="qty-btn" onclick="changeSaleQty(${i}, -1)">−</button>
-            <span>${c.qty}</span>
-            <button class="qty-btn" onclick="changeSaleQty(${i}, 1)">+</button>
+          <div class="purchase-cart-line-actions">
+            <div class="qty-control"><button class="qty-btn" onclick="changeSaleQty(${i}, -1)">−</button><span>${Number(c.qty).toLocaleString('fa-IR')}</span><button class="qty-btn" onclick="changeSaleQty(${i}, 1)">+</button></div>
+            <button class="btn btn-outline btn-sm" onclick="openSaleLineEditor(${c.productId},${i})">ویرایش ردیف</button>
+            <button class="btn btn-outline btn-sm" onclick="removeSaleCartLine(${i})">حذف ردیف</button>
           </div>
         </div>
       `).join('');
@@ -1855,7 +1879,9 @@
       const total = subtotal;
       salePaidManual = false;
       showModal(`
-        <h3>ثبت فاکتور فروش</h3>
+        <h3>مرور فاکتور فروش</h3>
+        <div class="purchase-draft-summary">هر ترکیب رنگ و سایز یک ردیف مستقل است. افزودن ردیف، موجودی یا حسابداری را تغییر نمی‌دهد.</div>
+        <button class="btn btn-outline btn-block mb-2" onclick="closeModal()">＋ افزودن ردیف دیگر از فهرست کالاها</button>
         <div class="form-row"><label>مشتری (اختیاری)</label><select id="sale-party"><option value="">بدون طرف‌حساب</option>${parties.filter(p=>p.type==='customer'||!p.type).map(p=>`<option value="${p.id}">${p.name}</option>`).join('')}</select></div>
         ${itemsHtml}
         <div style="margin:16px 0;font-weight:700">جمع کالاها: <span id="sale-subtotal">${formatMoney(subtotal)}</span></div>
