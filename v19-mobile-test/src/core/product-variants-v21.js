@@ -34,6 +34,19 @@
    return {...line,...selection};
   });
  }
+ function returnableQuantities(originalItems,returnedItems){
+  const keyOfLine=item=>String(Number(item&&item.productId))+'|'+String(item&&item.variantKey||'');
+  const totals=new Map(),returned=new Map(),preceding=new Map();
+  for(const item of(originalItems||[])){const key=keyOfLine(item);totals.set(key,(totals.get(key)||0)+Math.max(0,Number(item.qty||0)));}
+  for(const item of(returnedItems||[])){const key=keyOfLine(item);returned.set(key,(returned.get(key)||0)+Math.max(0,Number(item.qty||0)));}
+  return(originalItems||[]).map(item=>{
+   const key=keyOfLine(item),qty=Math.max(0,Number(item.qty||0)),before=preceding.get(key)||0;
+   const groupRemaining=Math.max(0,(totals.get(key)||0)-(returned.get(key)||0));
+   const remaining=Math.max(0,Math.min(qty,groupRemaining-before));
+   preceding.set(key,before+qty);
+   return remaining;
+  });
+ }
  function summarize(layers,productId){
   const rows=new Map();
   for(const layer of(layers||[])){
@@ -46,5 +59,5 @@
   }
   return [...rows.values()].sort((a,b)=>a.color.localeCompare(b.color,'fa')||a.size.localeCompare(b.size,'fa'));
  }
- return {keyOf,normalizeConfig,normalizeSelection,validateInvoiceLines,summarize};
+ return {keyOf,normalizeConfig,normalizeSelection,validateInvoiceLines,returnableQuantities,summarize};
 });
