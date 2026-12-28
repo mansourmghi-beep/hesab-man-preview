@@ -82,7 +82,8 @@
   let remaining=Number(quantity),cost=Number(unitCost);
   if(!Number.isFinite(remaining)||remaining<0||!Number.isFinite(cost)||cost<0)throw new TypeError('Invalid incoming inventory layer');
   const created=[];
-  const deficits=(layers||[]).filter(x=>Number(x.productId)===Number(productId)&&Number(x.remainingQty)<-EPS)
+  const incomingVariantKey=String(metadata&&metadata.variantKey||'');
+  const deficits=(layers||[]).filter(x=>Number(x.productId)===Number(productId)&&String(x.variantKey||'')===incomingVariantKey&&Number(x.remainingQty)<-EPS)
    .sort((a,b)=>String(a.createdAt||'').localeCompare(String(b.createdAt||''))||String(a.id).localeCompare(String(b.id)));
   for(const layer of deficits){
    if(remaining<=EPS)break;
