@@ -64,6 +64,10 @@
               ledgerStocks.set(productId,ledgerStock);
             }
             const now=new Date().toISOString(),newLayers=[],invoiceItems=invoice.items.map((line,index)=>{
+              const product=found.get(Number(line.productId));
+              const config=normalizeConfig(product&&product.variantConfig);
+              const selection=normalizeSelection(config,line);
+              if(config.enabled&&!selection.variantKey)throw new Error('Missing required product variant');
               const unitCost=Number(line.costPrice??line.price??0)*purchaseCostFactor;
               const layerId='purchase:'+String(operationId)+':'+String(index);
               const added=addIncomingStock(layers,Number(line.productId),Number(line.qty),unitCost,{
