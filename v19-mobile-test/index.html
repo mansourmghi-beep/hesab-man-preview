@@ -1311,7 +1311,10 @@
       if(!product || !window.HesabManProductVariantsV21?.summarize) return '';
       const config=window.HesabManProductVariantsV21.normalizeConfig(product.variantConfig);
       if(!config.enabled) return '';
-      const rows=window.HesabManProductVariantsV21.summarize(inventoryCostLayers,product.id);
+      const api=window.HesabManProductVariantsV21,layerRows=api.summarize(inventoryCostLayers,product.id),layerMap=new Map(layerRows.map(row=>[row.variantKey,row]));
+      const colors=config.trackColor?config.colors:[''],sizes=config.trackSize?config.sizes:[''],rows=[],seen=new Set();
+      for(const color of colors)for(const size of sizes){const key=api.keyOf(color,size);seen.add(key);rows.push(layerMap.get(key)||{variantKey:key,color,size,remainingQty:0,layers:[]});}
+      for(const row of layerRows)if(!seen.has(row.variantKey))rows.push(row);
       const content=rows.length?rows.map((row,index)=>{
         const title=[row.color,row.size].filter(Boolean).join(' · ')||'بدون مشخصه';
         const layers=row.layers.map(layer=>'<div class="list-item" style="padding:7px 0"><div><div>لایه '+(index+1)+'-'+escapeCategoryHtml(String(layer.layerId).slice(-8))+'</div><div class="text-muted text-sm">مانده: '+Number(layer.remainingQty||0).toLocaleString('fa-IR')+' عدد</div></div><div class="text-sm" data-layer-cost data-cost="'+Number(layer.unitCost||0)+'">'+(purchasePinEnabled?'••••••':formatMoney(layer.unitCost))+'</div></div>').join('');
