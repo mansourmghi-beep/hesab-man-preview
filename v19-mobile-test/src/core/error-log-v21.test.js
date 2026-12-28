@@ -17,5 +17,8 @@ try{
  assert.equal(api.list()[0].code,'PRD-001');
  api.clear();
  assert.equal(api.list().length,0);
+ const afterClear=api.capture(new Error('again'),{area:'purchase'});
+ assert.equal(afterClear.code,'PUR-002');
+ assert.match(api.formatReport(),/PUR-002/);
  console.log('Error log tests passed');
 }finally{global.localStorage=original;}
