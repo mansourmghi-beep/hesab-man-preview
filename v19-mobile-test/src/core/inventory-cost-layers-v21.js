@@ -41,6 +41,25 @@
   if(needed>EPS)throw new Error('Insufficient actual-cost inventory layers for product '+productId);
   return allocations;
  }
+ function allocateCheapestForVariant(layers,productId,quantity,variantKey){
+  const key=String(variantKey||'');
+  if(!key)throw new TypeError('A product variant key is required');
+  let needed=Number(quantity);
+  if(!Number.isFinite(needed)||needed<0)throw new TypeError('Invalid inventory allocation quantity');
+  const candidates=(layers||[]).filter(x=>Number(x.productId)===Number(productId)&&String(x.variantKey||'')===key&&Number(x.remainingQty)>EPS)
+   .sort((a,b)=>Number(a.unitCost||0)-Number(b.unitCost||0)||String(a.createdAt||'').localeCompare(String(b.createdAt||''))||String(a.id).localeCompare(String(b.id)));
+  const allocations=[];
+  for(const layer of candidates){
+   if(needed<=EPS)break;
+   const take=Math.min(Number(layer.remainingQty||0),needed);
+   if(take<=EPS)continue;
+   layer.remainingQty=Number(layer.remainingQty||0)-take;
+   allocations.push({layerId:layer.id,qty:take,unitCost:Number(layer.unitCost||0),variantKey:key,color:String(layer.color||''),size:String(layer.size||'')});
+   needed-=take;
+  }
+  if(needed>EPS)throw new Error('Insufficient stock for selected product color and size');
+  return allocations;
+ }
  function restoreAllocations(layers,allocations){
   for(const allocation of(allocations||[])){
    const layer=(layers||[]).find(x=>String(x.id)===String(allocation.layerId));
@@ -76,7 +95,7 @@
    if((layers||[]).some(x=>String(x.id)===String(id)))throw new Error('Duplicate cost layer id '+id);
    const layer={id,productId:Number(productId),unitCost:cost,initialQty:remaining,remainingQty:remaining,
     sourceType:metadata&&metadata.sourceType||'adjustment',sourceInvoiceId:metadata&&metadata.sourceInvoiceId||null,
-    sourceOperationId:metadata&&metadata.operationId||'',sourceLineIndex:(metadata&&metadata.sourceLineIndex)??null,
+    sourceOperationId:metadata&&metadata.operationId||'',sourceLineIndex:(metadata&&metadata.sourceLineIndex)??null,\n    variantKey:String(metadata&&metadata.variantKey||''),color:String(metadata&&metadata.color||''),size:String(metadata&&metadata.size||''),
     createdAt:metadata&&metadata.createdAt||new Date().toISOString(),note:metadata&&metadata.note||''};
    layers.push(layer);created.push(layer);
   }
