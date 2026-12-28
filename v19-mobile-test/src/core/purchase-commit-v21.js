@@ -2,28 +2,28 @@
   let atomicApi = root && root.HesabManAtomicIndexedDB;
   let outboxApi = root && root.HesabManSyncOutbox;
   let stockLedgerApi = root && root.HesabManStockLedgerV21;
-  let costLayersApi = root && root.HesabManInventoryCostLayersV21;
+  let costLayersApi = root && root.HesabManInventoryCostLayersV21;\n  let variantsApi = root && root.HesabManProductVariantsV21;
   if (typeof module === 'object' && module.exports) {
     atomicApi = require('./atomic-indexeddb.js');
     outboxApi = require('./sync-outbox-v21.js');
     stockLedgerApi = require('./stock-ledger-v21.js');
-    costLayersApi = require('./inventory-cost-layers-v21.js');
+    costLayersApi = require('./inventory-cost-layers-v21.js');\n    variantsApi = require('./product-variants-v21.js');
   }
-  const api = factory(atomicApi, outboxApi, stockLedgerApi, costLayersApi);
+  const api = factory(atomicApi, outboxApi, stockLedgerApi, costLayersApi, variantsApi);
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) root.HesabManPurchaseCommit = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (atomicApi, outboxApi, stockLedgerApi, costLayersApi) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (atomicApi, outboxApi, stockLedgerApi, costLayersApi, variantsApi) {
   'use strict';
 
   const { runAtomic } = atomicApi || {};
   const {balanceForProduct}=stockLedgerApi||{};
-  const {addIncomingStock,applyProductCostFields}=costLayersApi||{};
+  const {addIncomingStock,applyProductCostFields}=costLayersApi||{};\n  const {normalizeConfig,normalizeSelection}=variantsApi||{};
 
   function commitPurchaseV21(db, invoice, paymentTemplates, operationId) {
     if (typeof runAtomic !== 'function') return Promise.reject(new Error('Atomic IndexedDB helper is unavailable'));
     if (!outboxApi || typeof outboxApi.enqueue !== 'function') return Promise.reject(new Error('Sync outbox is unavailable'));
     if (typeof balanceForProduct !== 'function') return Promise.reject(new Error('Stock ledger helper unavailable'));
-    if (!addIncomingStock || !applyProductCostFields) return Promise.reject(new Error('Actual-cost layer helper unavailable'));
+    if (!addIncomingStock || !applyProductCostFields || !normalizeConfig || !normalizeSelection) return Promise.reject(new Error('Actual-cost layer helper unavailable'));
     if (!invoice || invoice.type !== 'purchase') return Promise.reject(new TypeError('A purchase invoice is required'));
     if (!Array.isArray(invoice.items) || invoice.items.length === 0) return Promise.reject(new Error('Purchase invoice has no items'));
     if (!operationId) return Promise.reject(new TypeError('A stable operation ID is required'));
@@ -67,11 +67,11 @@
               const unitCost=Number(line.costPrice??line.price??0)*purchaseCostFactor;
               const layerId='purchase:'+String(operationId)+':'+String(index);
               const added=addIncomingStock(layers,Number(line.productId),Number(line.qty),unitCost,{
-                sourceType:'purchase',sourceInvoiceId:null,operationId,sourceLineIndex:index,createdAt:now,note:'Purchase invoice actual-cost layer'
+                sourceType:'purchase',sourceInvoiceId:null,operationId,sourceLineIndex:index,createdAt:now,note:'Purchase invoice actual-cost layer',variantKey:selection.variantKey,color:selection.color,size:selection.size
               },layerId);
               for(const layer of added.createdLayers)newLayers.push(layer);
               const created=added.createdLayers[0]||null;
-              return{...line,costPrice:unitCost,costTotal:Number(line.qty||0)*unitCost,costLayerId:created?created.id:null,layeredQty:created?Number(created.initialQty||0):0,costAllocations:created?[{layerId:created.id,qty:Number(created.initialQty||0),unitCost}]:[]};
+              return{...line,...selection,costPrice:unitCost,costTotal:Number(line.qty||0)*unitCost,costLayerId:created?created.id:null,layeredQty:created?Number(created.initialQty||0):0,costAllocations:created?[{layerId:created.id,qty:Number(created.initialQty||0),unitCost}]:[]};
             });
             for(const [productId,qty] of grouped){
               const product=found.get(productId),ledgerStock=ledgerStocks.get(productId);
