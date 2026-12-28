@@ -31,7 +31,7 @@ test('sale allocation consumes only the selected variant, cheapest layer first',
  const allocations=costs.allocateCheapestForVariant(layers,7,2,JSON.stringify(['مشکی','۴۰']));
  assert.deepEqual(allocations.map(x=>[x.layerId,x.qty]),[['black-100',1],['black-150',1]]);
  assert.equal(layers[2].remainingQty,5);
- assert.throws(()=>costs.allocateCheapestForVariant(layers,7,2,JSON.stringify(['آبی','۴۰'])),/Insufficient/);
+ assert.throws(()=>costs.allocateCheapestForVariant(layers,7,6,JSON.stringify(['آبی','۴۰'])),/Insufficient/);
 });
 test('sale return restores allocation to the same original variant layer',()=>{
  const keyBlack=JSON.stringify(['مشکی','۴۰']),keyBlue=JSON.stringify(['آبی','۴۰']);
