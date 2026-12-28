@@ -1494,7 +1494,7 @@
         <div class="form-row"><label>دسته‌بندی (اختیاری) — همه دسته‌ها</label><select id="p-cat-select"><option value="">بدون دسته‌بندی</option>${categoryOptions}<option value="__new__">+ ثبت دسته‌بندی جدید</option></select><input id="p-cat-new" style="display:none;margin-top:6px" placeholder="نام دسته‌بندی جدید را بنویسید" /></div>
         <div class="form-row"><label>قیمت خرید (مخفی)</label><div class="flex" style="gap:8px"><input id="p-buy" type="password" inputmode="numeric" value="${p?.buyPrice || 0}" placeholder="••••••" readonly /><button class="btn btn-outline btn-sm" type="button" onclick="unlockProductBuyPrice()" aria-label="نمایش قیمت خرید"><span id="buy-eye-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></span></button></div></div>
         <div class="form-row"><label>قیمت فروش</label><input id="p-sale" type="number" value="${p?.salePrice || ''}" placeholder="0" /></div>
-        <div class="form-row"><label>موجودی فعلی</label><input id="p-stock" type="number" value="${p?.stock ?? 0}" /></div><div class="form-row"><label>رنگ‌بندی کالا (اختیاری؛ فهرست مشترک)</label><select id="p-colors" multiple size="4" style="min-height:96px">${variantCatalog.colors.map(c=>'<option value="'+escapeCategoryHtml(c)+'">'+escapeCategoryHtml(c)+'</option>').join('')}</select><button class="btn btn-outline btn-sm" type="button" onclick="addSharedColorFromProduct()">+ افزودن رنگ جدید</button><div class="text-muted text-sm">برای انتخاب چند رنگ، گزینه‌ها را لمس کن. رنگ جدید در فهرست همهٔ کالاها ذخیره می‌شود.</div></div><div class="form-row"><label>گروه سایزبندی (اختیاری)</label><select id="p-size-group"><option value="">بدون سایزبندی</option>${variantCatalog.sizeGroups.map(g=>'<option value="'+escapeCategoryHtml(g.id)+'">'+escapeCategoryHtml(g.name)+'</option>').join('')}</select><button class="btn btn-outline btn-sm" type="button" onclick="addSizeGroupFromProduct()">+ تعریف گروه سایزبندی</button></div><div class="form-row"><label>سایزهای این کالا (اختیاری)</label><select id="p-sizes" multiple size="4" style="min-height:96px"></select><div class="text-muted text-sm">گروه‌ها مستقل‌اند؛ مثلاً سایز ۳۸ شلوار خارجی با ۳۸ شلوار ایرانی قاطی نمی‌شود.</div></div><div class="text-muted text-sm">انتخاب رنگ و سایز در فاکتور اختیاری است؛ اگر لازم بود، هنگام ثبت ردیف انتخاب می‌کنی.</div><div class="form-row"><label>توضیحات کالا</label><textarea id="p-description" rows="2" placeholder="مثلاً ۲۰ عدد مشکی، ۱۰ عدد آبی">${escapeCategoryHtml(p?.description || '')}</textarea></div>
+        <div class="form-row"><label>موجودی فعلی</label><input id="p-stock" type="number" value="${p?.stock ?? 0}" /></div><div class="form-row"><label>رنگ‌بندی کالا (اختیاری؛ فهرست مشترک)</label><select id="p-colors" multiple size="4" style="min-height:96px">\${[...new Set([...variantCatalog.colors,...(p?.variantConfig?.colors||[])])].map(c=>'<option value="'+escapeCategoryHtml(c)+'">'+escapeCategoryHtml(c)+'</option>').join('')}</select><button class="btn btn-outline btn-sm" type="button" onclick="addSharedColorFromProduct()">+ افزودن رنگ جدید</button><div class="text-muted text-sm">برای انتخاب چند رنگ، گزینه‌ها را لمس کن. رنگ جدید در فهرست همهٔ کالاها ذخیره می‌شود.</div></div><div class="form-row"><label>گروه سایزبندی (اختیاری)</label><select id="p-size-group"><option value="">بدون سایزبندی</option>${variantCatalog.sizeGroups.map(g=>'<option value="'+escapeCategoryHtml(g.id)+'">'+escapeCategoryHtml(g.name)+'</option>').join('')}</select><button class="btn btn-outline btn-sm" type="button" onclick="addSizeGroupFromProduct()">+ تعریف گروه سایزبندی</button></div><div class="form-row"><label>سایزهای این کالا (اختیاری)</label><select id="p-sizes" multiple size="4" style="min-height:96px"></select><div class="text-muted text-sm">گروه‌ها مستقل‌اند؛ مثلاً سایز ۳۸ شلوار خارجی با ۳۸ شلوار ایرانی قاطی نمی‌شود.</div></div><div class="text-muted text-sm">انتخاب رنگ و سایز در فاکتور اختیاری است؛ اگر لازم بود، هنگام ثبت ردیف انتخاب می‌کنی.</div><div class="form-row"><label>توضیحات کالا</label><textarea id="p-description" rows="2" placeholder="مثلاً ۲۰ عدد مشکی، ۱۰ عدد آبی">${escapeCategoryHtml(p?.description || '')}</textarea></div>
         <div class="flex mt-2">
           <button class="btn btn-primary flex-1" onclick="saveProduct(${p?.id || 'null'})">ذخیره</button>
           ${p ? `<button class="btn btn-danger btn-sm" onclick="deleteProduct(${p.id})">حذف</button>` : ''}
@@ -1507,12 +1507,16 @@
       const colorSelect=document.getElementById('p-colors');
       for(const option of colorSelect.options)option.selected=(p?.variantConfig?.colors||[]).includes(option.value);
       const sizeGroupSelect=document.getElementById('p-size-group');
+      const legacyGroupId=p?.variantConfig?.sizeGroupId||'legacy-sizes';
+      if(p?.variantConfig?.sizes?.length&&!variantCatalog.sizeGroups.some(g=>g.id===legacyGroupId))sizeGroupSelect.add(new Option((p.variantConfig.sizeGroupName||'گروه سایزبندی قبلی')+' (حفظ مشخصات فعلی)',legacyGroupId));
       sizeGroupSelect.value=p?.variantConfig?.sizeGroupId||(p?.variantConfig?.sizes?.length?'legacy-sizes':'');
       function refreshProductSizeOptions(){
         const group=variantCatalog.sizeGroups.find(g=>g.id===sizeGroupSelect.value);
-        const selected=new Set(p?.variantConfig?.sizeGroupId===sizeGroupSelect.value?(p?.variantConfig?.sizes||[]):[]);
+        const isCurrentLegacy=!!p&&sizeGroupSelect.value===legacyGroupId&&!group;
+        const available=isCurrentLegacy?(p.variantConfig.sizes||[]):(group?.sizes||[]);
+        const selected=new Set(isCurrentLegacy?(p.variantConfig.sizes||[]):(p?.variantConfig?.sizeGroupId===sizeGroupSelect.value?(p?.variantConfig?.sizes||[]):[]));
         const sizeSelect=document.getElementById('p-sizes');
-        sizeSelect.innerHTML=(group?.sizes||[]).map(v=>'<option value="'+escapeCategoryHtml(v)+'">'+escapeCategoryHtml(v)+'</option>').join('');
+        sizeSelect.innerHTML=available.map(v=>'<option value="'+escapeCategoryHtml(v)+'">'+escapeCategoryHtml(v)+'</option>').join('');
         for(const option of sizeSelect.options)option.selected=selected.has(option.value);
       }
       sizeGroupSelect.addEventListener('change',()=>refreshProductSizeOptions());
@@ -1602,7 +1606,7 @@
       const chosenSizes=[...document.getElementById('p-sizes').selectedOptions].map(x=>x.value);
       const wantsVariants=chosenColors.length>0||chosenSizes.length>0;
       const previousProduct=products.find(item=>Number(item.id)===Number(id));
-      const nextVariantConfig={enabled:wantsVariants,colors:chosenColors,sizes:chosenSizes,sizeGroupId:sizeGroupId||'',sizeGroupName:selectedSizeGroup?.name||'',trackColor:chosenColors.length>0,trackSize:chosenSizes.length>0};
+      const nextVariantConfig={enabled:wantsVariants,colors:chosenColors,sizes:chosenSizes,sizeGroupId:selectedSizeGroup?.id||(sizeGroupId==='legacy-sizes'?(previousProduct?.variantConfig?.sizeGroupId||''):(sizeGroupId||'')),sizeGroupName:selectedSizeGroup?.name||(sizeGroupId==='legacy-sizes'?(previousProduct?.variantConfig?.sizeGroupName||''):''),trackColor:chosenColors.length>0,trackSize:chosenSizes.length>0};
       if(previousProduct?.variantConfig?.enabled){
         const oldConfig=previousProduct.variantConfig,oldTrackColor=oldConfig.trackColor??((oldConfig.colors||[]).length>0),oldTrackSize=oldConfig.trackSize??((oldConfig.sizes||[]).length>0);
         if(oldTrackColor!==nextVariantConfig.trackColor||oldTrackSize!==nextVariantConfig.trackSize||(oldConfig.colors||[]).some(value=>!chosenColors.includes(value))||(oldConfig.sizes||[]).some(value=>!chosenSizes.includes(value)))return toast('پس از ثبت تنوع کالا، حذف رنگ یا سایز قبلی یا تغییر نوع تنوع مجاز نیست؛ برای حفظ سوابق خرید و فروش، فقط می‌توانید گزینه جدید اضافه کنید.');
@@ -1633,7 +1637,7 @@
         toast('کالا ذخیره شد');
       } catch (error) {
         console.error('Atomic product save failed:', error);
-        toast('ذخیره کالا انجام نشد؛ اطلاعات قبلی حفظ شد');
+        toast('ذخیره کالا انجام نشد: '+String(error?.message||'خطای نامشخص').slice(0,110));
       } finally {
         productSaveInProgress = false;
       }
