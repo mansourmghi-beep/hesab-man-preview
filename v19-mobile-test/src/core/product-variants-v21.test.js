@@ -173,3 +173,9 @@ test('returnable quantities are limited independently per variant and split dupl
  const returned=[{productId:7,variantKey:black,qty:2},{productId:7,variantKey:blue,qty:1}];
  assert.deepEqual(api.returnableQuantities(original,returned),[1,1,0]);
 });
+
+test('return limits derive variant identity when legacy rows contain color and size only',()=>{
+ const original=[{productId:9,color:'مشکی',size:'۴۰',qty:2},{productId:9,color:'آبی',size:'۴۰',qty:3}];
+ const returned=[{productId:9,color:'مشکی',size:'۴۰',qty:1}];
+ assert.deepEqual(api.returnableQuantities(original,returned),[1,3]);
+});
