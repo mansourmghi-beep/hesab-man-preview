@@ -449,7 +449,39 @@
       .toast { bottom: 28px; font-size: .98rem; }
     }
 
-  </style>
+  
+    .purchase-line-draft,.purchase-draft-summary{background:#f8fafc;border:1px solid var(--border);border-radius:10px;padding:12px;margin:8px 0 14px}
+    .purchase-cart-line{align-items:flex-start;gap:14px}
+    .purchase-cart-line-main{flex:1;min-width:0}
+    .purchase-cart-line-actions{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+    .report-product-results{border:1px solid var(--border);border-radius:12px;background:#fff;overflow:hidden;margin:-6px 0 12px}
+    .report-product-result{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 13px;border:0;border-bottom:1px solid var(--border);background:#fff;text-align:right;font:inherit;color:var(--text);cursor:pointer}
+    .report-product-result:last-child{border-bottom:0}
+    .report-product-result span:first-child{display:flex;flex-direction:column;min-width:0}
+    .report-product-result small{font-size:.76rem;color:#64748b;margin-top:2px}
+    .report-product-result span:last-child{font-size:.8rem;color:var(--primary);white-space:nowrap}
+    .invoice-document{background:#fff;border:1px solid #dbe3eb;border-radius:14px;padding:14px;color:#1e293b}
+    .invoice-document-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-bottom:12px;margin-bottom:12px;border-bottom:2px solid #e2e8f0}
+    .invoice-document-heading h3{margin:2px 0 0;color:#17324d}
+    .invoice-eyebrow{font-size:.72rem;color:#64748b;font-weight:700}
+    .invoice-document-number{font-size:.8rem;color:#64748b;text-align:left;white-space:nowrap}
+    .invoice-document-number b{display:block;color:#0f766e;font-size:1.05rem}
+    .invoice-table-wrap{width:100%;overflow-x:auto;border:1px solid #e2e8f0;border-radius:10px;margin:12px 0}
+    .invoice-lines-table{width:100%;border-collapse:collapse;min-width:540px;font-size:.84rem}
+    .invoice-lines-table th{background:#f1f5f9;color:#334155;font-weight:800;padding:10px 8px;text-align:right;white-space:nowrap}
+    .invoice-lines-table td{padding:10px 8px;border-top:1px solid #e8edf2;vertical-align:top}
+    .invoice-lines-table tbody tr:nth-child(even){background:#fafcff}
+    .invoice-lines-table .numeric{text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums}
+    .invoice-lines-table .invoice-row-number{color:#64748b;text-align:center;width:34px}
+    .invoice-lines-table td small{display:block}
+    .invoice-variant{font-size:.76rem;color:#64748b;margin-top:3px}
+    .invoice-cost-detail{font-size:.72rem;color:#64748b;margin-top:4px}
+    .invoice-line-total{font-weight:800;color:#0f766e}
+    .invoice-document .invoice-item{border-bottom:0}
+    .invoice-document .card{box-shadow:none;border-color:#e2e8f0}
+    .invoice-document-actions{padding-top:12px;border-top:1px solid #e2e8f0}
+    @media(max-width:520px){.purchase-cart-line{flex-direction:column}.purchase-cart-line-actions{width:100%;flex-direction:row;align-items:center;justify-content:space-between}.invoice-document{padding:10px}.invoice-document-heading{align-items:flex-start}.invoice-document-number{font-size:.72rem}}
+</style>
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=5" />
 </head>
 <body>
@@ -752,8 +784,10 @@
     <div id="reportProductStatusPanel" class="hidden">
       <div class="card">
         <div class="section-title" style="margin-top:0">وضعیت کالا</div>
-        <label>انتخاب کالا</label>
-        <select id="productStatusSelect" onchange="renderProductStatus()"><option value="">انتخاب کالا...</option></select>
+        <label for="productStatusSearch">جست‌وجوی کالا</label>
+        <input id="productStatusSearch" class="search-box" type="search" autocomplete="off" placeholder="نام کالا، شناسه یا بارکد را وارد کنید..." oninput="searchReportProducts()" />
+        <div id="productStatusSearchResults" class="report-product-results" aria-live="polite"></div>
+        <input id="productStatusSelect" type="hidden" value="" />
         <label>بازه محاسبه سود تحقق‌یافته</label>
         <select id="productStatusPeriod" onchange="renderProductStatus()"><option value="all">کل دوره</option><option value="day">امروز</option><option value="week">این هفته</option><option value="month">این ماه</option><option value="year">امسال</option></select>
         <div id="productStatusContent" class="mt-2"><div class="empty-state">برای مشاهده گزارش، یک کالا انتخاب کنید.</div></div>
@@ -1971,15 +2005,34 @@
       `).join('');
     }
 
-    function addToPurchaseCart(pid) {
-      const p = products.find(x => x.id === pid);
-      if (!p) return;
-      const config=window.HesabManProductVariantsV21?.normalizeConfig(p.variantConfig);
-      const existing = config?.enabled ? null : purchaseCart.find(c => c.productId === pid);
-      if (existing) existing.qty += 1;
-      else purchaseCart.push({ productId: pid, name: p.name, price: p.buyPrice || 0, costPrice: p.buyPrice || 0, qty: 1, color:'', size:'' });
-      updatePurchaseCartBar();
-      toast(p.name + ' اضافه شد');
+    function addToPurchaseCart(pid) { openPurchaseLineEditor(pid); }
+    function openPurchaseLineEditor(pid, editIndex=null) {
+      const p=products.find(x=>Number(x.id)===Number(pid));if(!p)return;
+      const old=editIndex==null?null:purchaseCart[editIndex];
+      const config=window.HesabManProductVariantsV21?.normalizeConfig(p.variantConfig)||{enabled:false};
+      const options=(values,current)=>'<option value="">— انتخاب نشده —</option>'+(values||[]).map(v=>'<option value="'+escapeCategoryHtml(v)+'" '+(String(current||'')===String(v)?'selected':'')+'>'+escapeCategoryHtml(v)+'</option>').join('');
+      showModal('<h3>'+(old?'ویرایش ردیف فاکتور خرید':'افزودن ردیف به فاکتور خرید')+'</h3>'+
+        '<div class="card purchase-line-draft"><b>'+escapeCategoryHtml(p.name)+'</b><div class="text-muted text-sm">این مرحله فقط ردیف موقت فاکتور را آماده می‌کند؛ موجودی و حسابداری تا ثبت نهایی تغییر نمی‌کند.</div></div>'+
+        (config.trackColor?'<div class="form-row"><label>رنگ (اختیاری)</label><select id="purchase-draft-color">'+options(config.colors,old?.color)+'</select></div>':'')+
+        (config.trackSize?'<div class="form-row"><label>سایز (اختیاری)</label><select id="purchase-draft-size">'+options(config.sizes,old?.size)+'</select></div>':'')+
+        '<div class="form-row"><label>تعداد</label><input id="purchase-draft-qty" type="number" min="0.001" step="any" value="'+(old?.qty??1)+'"></div>'+
+        '<div class="form-row"><label>قیمت خرید هر واحد (تومان)</label><input id="purchase-draft-price" type="number" min="0" step="1" value="'+(old?.price??p.buyPrice??0)+'"></div>'+
+        '<div class="flex"><button class="btn btn-primary flex-1" onclick="savePurchaseDraftLine('+Number(pid)+','+(editIndex==null?'null':Number(editIndex))+')">'+(old?'ذخیره تغییرات ردیف':'ثبت ردیف در فاکتور')+'</button><button class="btn btn-outline" onclick="closeModal()">انصراف</button></div>');
+    }
+    function savePurchaseDraftLine(pid,editIndex=null) {
+      const p=products.find(x=>Number(x.id)===Number(pid));if(!p)return;
+      const qty=Number(document.getElementById('purchase-draft-qty')?.value),price=Number(document.getElementById('purchase-draft-price')?.value);
+      if(!Number.isFinite(qty)||qty<=0)return toast('تعداد باید بیشتر از صفر باشد');
+      if(!Number.isFinite(price)||price<0)return toast('قیمت خرید معتبر وارد کنید');
+      const line={productId:Number(pid),name:p.name,price,costPrice:price,qty,color:document.getElementById('purchase-draft-color')?.value||'',size:document.getElementById('purchase-draft-size')?.value||''};
+      let validated;try{validated=validateCartVariants([line])[0];}catch(error){return toast(error.message||'مشخصات انتخاب‌شده معتبر نیست');}
+      if(editIndex==null)purchaseCart.push(validated);else if(purchaseCart[editIndex])purchaseCart[editIndex]=validated;
+      updatePurchaseCartBar();closeModal();toast(editIndex==null?'ردیف به فاکتور اضافه شد؛ برای افزودن ترکیب بعدی کالا را انتخاب کنید':'ردیف فاکتور ویرایش شد');
+    }
+    function removePurchaseCartLine(index) {
+      if(index<0||index>=purchaseCart.length)return;
+      purchaseCart.splice(index,1);updatePurchaseCartBar();
+      if(purchaseCart.length)openPurchaseCheckout();else closeModal();
     }
 
     function updatePurchaseCartBar() {
@@ -1995,23 +2048,24 @@
       const partyOptions = parties.filter(p => p.type === 'supplier' || !p.type)
         .map(p => `<option value="${p.id}">${p.name}</option>`).join('');
       let itemsHtml = purchaseCart.map((c, i) => `
-        <div class="invoice-item">
-          <div>
-            <div style="font-weight:600">${c.name}</div>
+        <div class="invoice-item purchase-cart-line">
+          <div class="purchase-cart-line-main">
+            <div style="font-weight:700">${escapeCategoryHtml(c.name)}</div>
             ${renderCartVariantFields(c,i,'purchase')}
-            <div class="form-row" style="margin:6px 0"><label>قیمت واحد (تومان)</label><input type="number" min="0" step="1" value="${c.price}" onchange="setPurchaseLinePrice(${i},this.value,this)" style="width:140px;padding:8px" /></div>
+            <div class="form-row" style="margin:6px 0"><label>قیمت واحد (تومان)</label><input type="number" min="0" step="1" value="${c.price}" onchange="setPurchaseLinePrice(${i},this.value,this)" style="max-width:180px;padding:8px" /></div>
           </div>
-          <div class="qty-control">
-            <button class="qty-btn" onclick="changePurchaseQty(${i}, -1)">−</button>
-            <span>${c.qty}</span>
-            <button class="qty-btn" onclick="changePurchaseQty(${i}, 1)">+</button>
+          <div class="purchase-cart-line-actions">
+            <div class="qty-control"><button class="qty-btn" onclick="changePurchaseQty(${i}, -1)">−</button><span>${Number(c.qty).toLocaleString('fa-IR')}</span><button class="qty-btn" onclick="changePurchaseQty(${i}, 1)">+</button></div>
+            <button class="btn btn-outline btn-sm" onclick="removePurchaseCartLine(${i})">حذف ردیف</button>
           </div>
         </div>
       `).join('');
       const subtotal = purchaseCart.reduce((s, c) => s + c.qty * c.price, 0);
       const total = subtotal;
       showModal(`
-        <h3>ثبت فاکتور خرید</h3>
+        <h3>مرور فاکتور خرید</h3>
+        <div class="purchase-draft-summary">هر ردیف مستقل است؛ رنگ، سایز، تعداد و قیمت آن جداگانه محاسبه می‌شود.</div>
+        <button class="btn btn-outline btn-block mb-2" onclick="closeModal()">＋ افزودن ردیف دیگر از فهرست کالاها</button>
         <div class="form-row">
           <label>تامین‌کننده</label>
           <select id="purchase-party">
@@ -2040,7 +2094,7 @@
         <div id="purchase-pay-details"></div>
         <div class="form-row"><label>توضیحات</label><input id="purchase-note" /></div>
         <div class="flex">
-          <button class="btn btn-primary flex-1" onclick="savePurchaseInvoice()">ثبت نهایی</button>
+          <button class="btn btn-primary flex-1" onclick="savePurchaseInvoice()">ثبت نهایی فاکتور</button>
           <button class="btn btn-outline" onclick="closeModal()">انصراف</button>
         </div>
       `);
@@ -2870,10 +2924,29 @@
       return storePeriodBounds(period);
     }
     function reportProductOptions(){
-      const select=document.getElementById('productStatusSelect');if(!select)return;
-      const previous=select.value;
-      select.innerHTML='<option value="">انتخاب کالا...</option>'+products.slice().sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'fa')).map(p=>'<option value="'+Number(p.id)+'">'+escapeCategoryHtml(p.name||('کالای #'+p.id))+'</option>').join('');
-      if(products.some(p=>String(p.id)===previous))select.value=previous;
+      const selected=document.getElementById('productStatusSelect'),search=document.getElementById('productStatusSearch'),results=document.getElementById('productStatusSearchResults');
+      if(!selected)return;
+      const p=products.find(x=>String(x.id)===String(selected.value));
+      if(p&&search)search.value=p.name||'';
+      if(!p){selected.value='';if(search)search.value='';}
+      if(results)results.innerHTML='';
+    }
+    function searchReportProducts(){
+      const input=document.getElementById('productStatusSearch'),results=document.getElementById('productStatusSearchResults');if(!input||!results)return;
+      const q=String(input.value||'').trim().toLocaleLowerCase('fa'),selected=document.getElementById('productStatusSelect');
+      if(selected)selected.value='';
+      if(!q){results.innerHTML='';renderProductStatus();return;}
+      const matches=products.filter(p=>[p.name,p.internalCode,p.barcode,p.sku,p.id].some(v=>String(v??'').toLocaleLowerCase('fa').includes(q)))
+        .sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'fa')).slice(0,30);
+      results.innerHTML=matches.length?matches.map(p=>'<button type="button" class="report-product-result" onclick="selectReportProduct('+Number(p.id)+')"><span><b>'+escapeCategoryHtml(p.name||('کالای #'+p.id))+'</b><small>'+escapeCategoryHtml([p.internalCode,p.barcode].filter(Boolean).join(' · ')||('شناسه '+p.id))+'</small></span><span>انتخاب</span></button>').join(''):'<div class="text-muted text-sm" style="padding:10px">کالایی با این مشخصات پیدا نشد.</div>';
+      renderProductStatus();
+    }
+    function selectReportProduct(id){
+      const p=products.find(x=>Number(x.id)===Number(id));if(!p)return;
+      document.getElementById('productStatusSelect').value=String(p.id);
+      document.getElementById('productStatusSearch').value=p.name||'';
+      document.getElementById('productStatusSearchResults').innerHTML='';
+      renderProductStatus();
     }
     function prepareProductStatusReport(){reportProductOptions();renderProductStatus();}
     function renderProductStatus(){
@@ -2993,24 +3066,17 @@
       if (!inv) return toast('فاکتور پیدا نشد');
       const party = inv.partyId ? parties.find(p => p.id === inv.partyId) : null;
       const originalInvoice = inv.originalInvoiceId ? invoices.find(x => Number(x.id) === Number(inv.originalInvoiceId)) : null;
-      const itemsHtml=(inv.items||[]).map(it=>{
+      const itemRows=(inv.items||[]).map((it,index)=>{
         const costParts=(it.costAllocations||[]).map(a=>Number(a.qty||0)+' × '+formatMoney(a.unitCost)).join(' + ');
         const exactCost=it.costTotal!=null?Number(it.costTotal):(it.costAllocations||[]).reduce((n,a)=>n+Number(a.qty||0)*Number(a.unitCost||0),0);
-        const costHtml=costParts?`<div class="text-muted text-sm">بهای واقعی: ${costParts} = ${formatMoney(exactCost)}</div>`:'';
-        return `
-        <div class="invoice-item">
-          <div>
-            <div style="font-weight:600">${escapeCategoryHtml(invoiceItemDisplayName(it))}</div>
-            <div class="text-muted text-sm">${it.qty} × ${formatMoney(it.price)}</div>
-            ${it.color||it.size?'<div class="text-muted text-sm">مشخصات: '+[it.color,it.size].filter(Boolean).map(escapeCategoryHtml).join(' · ')+'</div>':''}
-            ${costHtml}
-          </div>
-          <div style="font-weight:600">${formatMoney(it.qty * it.price)}</div>
-        </div>
-      `;
+        const costHtml=costParts?'<div class="invoice-cost-detail">بهای واقعی: '+costParts+' = '+formatMoney(exactCost)+'</div>':'';
+        const variant=[it.color,it.size].filter(Boolean).map(escapeCategoryHtml).join(' · ')||'—';
+        return '<tr><td class="invoice-row-number">'+(index+1).toLocaleString('fa-IR')+'</td><td><b>'+escapeCategoryHtml(invoiceItemDisplayName(it))+'</b><small class="invoice-variant">'+variant+'</small>'+costHtml+'</td><td class="numeric">'+Number(it.qty||0).toLocaleString('fa-IR')+'</td><td class="numeric">'+formatMoney(it.price||0)+'</td><td class="numeric invoice-line-total">'+formatMoney(Number(it.qty||0)*Number(it.price||0))+'</td></tr>';
       }).join('');
+      const itemsHtml='<div class="invoice-table-wrap"><table class="invoice-lines-table"><thead><tr><th>ردیف</th><th>شرح کالا و مشخصات</th><th>تعداد</th><th>قیمت واحد</th><th>مبلغ ردیف</th></tr></thead><tbody>'+itemRows+'</tbody></table></div>';
       showModal(`
-        <h3>فاکتور ${invoiceKindLabel(inv.type)}${inv.type==='purchase' ? ' · شماره ' + (inv.invoiceNumber||inv.id) : (inv.invoiceNumber ? ' · شماره ' + inv.invoiceNumber : '')}</h3>
+        <div class="invoice-document">
+        <div class="invoice-document-heading"><div><div class="invoice-eyebrow">سند حسابداری</div><h3>فاکتور ${invoiceKindLabel(inv.type)}</h3></div><div class="invoice-document-number">شماره <b>${escapeCategoryHtml(String(inv.invoiceNumber||inv.id))}</b></div></div>
         ${inv.voided ? '<div class="card" style="padding:8px;color:var(--danger);font-weight:700">این فاکتور باطل شده است؛ فقط برای مشاهده سوابق نگهداری می‌شود.</div>' : ''}
         ${originalInvoice ? `<div class="card" style="padding:10px;margin:8px 0"><div class="text-sm">فاکتور مرجع: <b>${invoiceKindLabel(originalInvoice.type)} · شماره ${originalInvoice.invoiceNumber || originalInvoice.id}</b></div><button class="btn btn-outline btn-sm mt-2" onclick="viewInvoice(${originalInvoice.id})">مشاهده فاکتور اصلی</button></div>` : ''}
         <div class="text-muted text-sm mb-2">${formatDate(inv.date)}${party ? ' · ' + party.name : ''}</div>
@@ -3023,10 +3089,10 @@
         ${['sale','purchase'].includes(inv.type)&&!inv.voided?'<button class="btn btn-outline btn-block mt-2" onclick="openInvoiceRefundModal('+inv.id+')">'+(inv.type==='purchase'?'ثبت برگشت وجه واقعی از تأمین‌کننده':'ثبت استرداد وجه واقعی به مشتری')+'</button>':''}
         ${['sale','purchase'].includes(inv.type)?(()=>{const direction=inv.type==='purchase'?'receive':'pay';const rows=paymentDocuments.filter(d=>d.kind==='invoiceRefund'&&Number(d.refundForInvoiceId)===Number(inv.id)&&(d.direction||'pay')===direction);const total=rows.reduce((s,d)=>s+Number(d.amount||0),0);return rows.length?`<div class="card" style="padding:10px;margin-top:8px"><b class="text-sm">${inv.type==='purchase'?'سوابق برگشت وجه از تأمین‌کننده':'سوابق استرداد وجه به مشتری'}</b><div class="text-sm">جمع استرداد: ${formatMoney(total)}</div>${rows.map(d=>`<div class="text-muted text-sm">${d.jalaliDate||jalaliParts(d.date)} · ${paymentMethodLabel(d.method)} · ${formatMoney(d.amount)}</div>`).join('')}</div>`:'';})():''}
         ${inv.note ? `<div class="text-muted text-sm mb-2">توضیحات: ${inv.note}</div>` : ''}
-        <div class="flex mt-2" style="flex-wrap:wrap">
+        <div class="invoice-document-actions flex mt-2" style="flex-wrap:wrap">
           ${!inv.voided ? `<button class="btn btn-primary flex-1" onclick="editInvoice(${inv.id})">ویرایش فاکتور</button>${['sale','purchase'].includes(inv.type)?`<button class="btn btn-outline flex-1" onclick="openReturnModal(${inv.id})">ثبت برگشت</button>`:''}${inv.type!=='saleReturn'? `<button class="btn btn-danger flex-1" onclick="deleteInvoice(${inv.id})">ابطال فاکتور</button>` : ''}` : ''}
           <button class="btn btn-outline" onclick="closeModal()">بستن</button>
-        </div>
+        </div></div>
       `);
     }
 
