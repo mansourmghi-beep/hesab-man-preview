@@ -864,7 +864,7 @@
         <img src="icon-192.png?v=6" alt="لوگوی گالری پرشین" style="width:64px;height:64px;border-radius:14px;background:#000;object-fit:cover">
         <div><div style="font-weight:700;font-size:1.05rem">حسابداری گالری پرشین</div><div class="text-muted">مدیریت فروشگاه پوشاک زنانه</div></div>
       </div>
-      <div class="list-item"><span>آخرین نسخه</span><strong id="appVersionLabel">نسخه ۲۱.۷ آزمایشی</strong></div>
+      <div class="list-item"><span>آخرین نسخه</span><strong id="appVersionLabel">نسخه ۲۱.۸ آزمایشی</strong></div>
       <p class="text-muted" style="margin-top:12px">در هر به‌روزرسانی برنامه، شماره نسخه در همین بخش تغییر می‌کند.</p>
     </div>
   </div>
@@ -1216,7 +1216,7 @@
       window.HesabManErrorLogV21?.clear();refreshErrorLogSummary();showErrorLog();
     }
     function captureAppError(error,area='system',action='runtime'){
-      try{return window.HesabManErrorLogV21?.capture(error,{area,action,version:document.getElementById('appVersionLabel')?.textContent||'21.7',page:document.querySelector('.page.active')?.id||''});}catch(_){return null;}
+      try{return window.HesabManErrorLogV21?.capture(error,{area,action,version:document.getElementById('appVersionLabel')?.textContent||'21.8',page:document.querySelector('.page.active')?.id||''});}catch(_){return null;}
     }
     const originalConsoleError=console.error.bind(console);
     console.error=function(...args){
@@ -1478,7 +1478,8 @@
       if(!purchasePinEnabled){reveal();return;}
       requirePrivacyPin('برای مشاهده بهای خرید هر لایه، رمز محرمانگی را وارد کنید.',reveal);
     }
-    function openProductModal(id) {
+    async function openProductModal(id) {
+      await loadVariantCatalog();
       productBuyPriceVisible=false;
       const p = id ? products.find(x => x.id === id) : null;
       const categories = getProductCategories();
@@ -1494,7 +1495,7 @@
         <div class="form-row"><label>دسته‌بندی (اختیاری) — همه دسته‌ها</label><select id="p-cat-select"><option value="">بدون دسته‌بندی</option>${categoryOptions}<option value="__new__">+ ثبت دسته‌بندی جدید</option></select><input id="p-cat-new" style="display:none;margin-top:6px" placeholder="نام دسته‌بندی جدید را بنویسید" /></div>
         <div class="form-row"><label>قیمت خرید (مخفی)</label><div class="flex" style="gap:8px"><input id="p-buy" type="password" inputmode="numeric" value="${p?.buyPrice || 0}" placeholder="••••••" readonly /><button class="btn btn-outline btn-sm" type="button" onclick="unlockProductBuyPrice()" aria-label="نمایش قیمت خرید"><span id="buy-eye-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></span></button></div></div>
         <div class="form-row"><label>قیمت فروش</label><input id="p-sale" type="number" value="${p?.salePrice || ''}" placeholder="0" /></div>
-        <div class="form-row"><label>موجودی فعلی</label><input id="p-stock" type="number" value="${p?.stock ?? 0}" /></div><div class="form-row"><label>رنگ‌بندی کالا (اختیاری؛ فهرست مشترک)</label><select id="p-colors" multiple size="4" style="min-height:96px">\${[...new Set([...variantCatalog.colors,...(p?.variantConfig?.colors||[])])].map(c=>'<option value="'+escapeCategoryHtml(c)+'">'+escapeCategoryHtml(c)+'</option>').join('')}</select><button class="btn btn-outline btn-sm" type="button" onclick="addSharedColorFromProduct()">+ افزودن رنگ جدید</button><div class="text-muted text-sm">برای انتخاب چند رنگ، گزینه‌ها را لمس کن. رنگ جدید در فهرست همهٔ کالاها ذخیره می‌شود.</div></div><div class="form-row"><label>گروه سایزبندی (اختیاری)</label><select id="p-size-group"><option value="">بدون سایزبندی</option>${variantCatalog.sizeGroups.map(g=>'<option value="'+escapeCategoryHtml(g.id)+'">'+escapeCategoryHtml(g.name)+'</option>').join('')}</select><button class="btn btn-outline btn-sm" type="button" onclick="addSizeGroupFromProduct()">+ تعریف گروه سایزبندی</button></div><div class="form-row"><label>سایزهای این کالا (اختیاری)</label><select id="p-sizes" multiple size="4" style="min-height:96px"></select><div class="text-muted text-sm">گروه‌ها مستقل‌اند؛ مثلاً سایز ۳۸ شلوار خارجی با ۳۸ شلوار ایرانی قاطی نمی‌شود.</div></div><div class="text-muted text-sm">انتخاب رنگ و سایز در فاکتور اختیاری است؛ اگر لازم بود، هنگام ثبت ردیف انتخاب می‌کنی.</div><div class="form-row"><label>توضیحات کالا</label><textarea id="p-description" rows="2" placeholder="مثلاً ۲۰ عدد مشکی، ۱۰ عدد آبی">${escapeCategoryHtml(p?.description || '')}</textarea></div>
+        <div class="form-row"><label>موجودی فعلی</label><input id="p-stock" type="number" value="${p?.stock ?? 0}" /></div><div class="form-row"><label>رنگ‌بندی کالا (اختیاری؛ فهرست مشترک)</label><select id="p-colors" multiple size="4" style="min-height:96px"></select><button class="btn btn-outline btn-sm" type="button" onclick="addSharedColorFromProduct()">+ افزودن رنگ جدید</button><div class="text-muted text-sm">برای انتخاب چند رنگ، گزینه‌ها را لمس کن. رنگ جدید در فهرست همهٔ کالاها ذخیره می‌شود.</div></div><div class="form-row"><label>گروه سایزبندی (اختیاری)</label><select id="p-size-group"></select><button class="btn btn-outline btn-sm" type="button" onclick="addSizeGroupFromProduct()">+ تعریف گروه سایزبندی</button></div><div class="form-row"><label>سایزهای این کالا (اختیاری)</label><select id="p-sizes" multiple size="4" style="min-height:96px"></select><div class="text-muted text-sm">گروه‌ها مستقل‌اند؛ مثلاً سایز ۳۸ شلوار خارجی با ۳۸ شلوار ایرانی قاطی نمی‌شود.</div></div><div class="text-muted text-sm">انتخاب رنگ و سایز در فاکتور اختیاری است؛ اگر لازم بود، هنگام ثبت ردیف انتخاب می‌کنی.</div><div class="form-row"><label>توضیحات کالا</label><textarea id="p-description" rows="2" placeholder="مثلاً ۲۰ عدد مشکی، ۱۰ عدد آبی">${escapeCategoryHtml(p?.description || '')}</textarea></div>
         <div class="flex mt-2">
           <button class="btn btn-primary flex-1" onclick="saveProduct(${p?.id || 'null'})">ذخیره</button>
           ${p ? `<button class="btn btn-danger btn-sm" onclick="deleteProduct(${p.id})">حذف</button>` : ''}
@@ -1505,8 +1506,12 @@
       const newCategoryInput = document.getElementById('p-cat-new');
       if (currentCategory) categorySelect.value = currentCategory;
       const colorSelect=document.getElementById('p-colors');
+      const availableColors=[...new Set([...(variantCatalog.colors||[]),...(p?.variantConfig?.colors||[])])];
+      colorSelect.replaceChildren(...availableColors.map(color=>new Option(color,color)));
       for(const option of colorSelect.options)option.selected=(p?.variantConfig?.colors||[]).includes(option.value);
       const sizeGroupSelect=document.getElementById('p-size-group');
+      sizeGroupSelect.replaceChildren(new Option('بدون سایزبندی',''));
+      for(const group of (variantCatalog.sizeGroups||[]))sizeGroupSelect.add(new Option(group.name,group.id));
       const legacyGroupId=p?.variantConfig?.sizeGroupId||'legacy-sizes';
       if(p?.variantConfig?.sizes?.length&&!variantCatalog.sizeGroups.some(g=>g.id===legacyGroupId))sizeGroupSelect.add(new Option((p.variantConfig.sizeGroupName||'گروه سایزبندی قبلی')+' (حفظ مشخصات فعلی)',legacyGroupId));
       sizeGroupSelect.value=p?.variantConfig?.sizeGroupId||(p?.variantConfig?.sizes?.length?'legacy-sizes':'');
@@ -1516,7 +1521,7 @@
         const available=isCurrentLegacy?(p.variantConfig.sizes||[]):(group?.sizes||[]);
         const selected=new Set(isCurrentLegacy?(p.variantConfig.sizes||[]):(p?.variantConfig?.sizeGroupId===sizeGroupSelect.value?(p?.variantConfig?.sizes||[]):[]));
         const sizeSelect=document.getElementById('p-sizes');
-        sizeSelect.innerHTML=available.map(v=>'<option value="'+escapeCategoryHtml(v)+'">'+escapeCategoryHtml(v)+'</option>').join('');
+        sizeSelect.replaceChildren(...available.map(value=>new Option(value,value)));
         for(const option of sizeSelect.options)option.selected=selected.has(option.value);
       }
       sizeGroupSelect.addEventListener('change',()=>refreshProductSizeOptions());
