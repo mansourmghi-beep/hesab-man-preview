@@ -3468,7 +3468,7 @@
         await window.HesabManInventoryCostLayersV21.ensureCostLayers(db);
         await loadAll();
         if ('serviceWorker' in navigator) {
-          try { await navigator.serviceWorker.register('sw.js'); } catch (e) {}
+          try { await navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}); } catch (e) {}
         }
       } catch (error) {
         hesabManStarted = false;
