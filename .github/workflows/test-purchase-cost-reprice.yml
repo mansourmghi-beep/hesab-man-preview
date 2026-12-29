@@ -25,6 +25,8 @@ jobs:
         run: node v19-mobile-test/tests/purchase-cost-reprice-v21.test.js
       - name: Test shared variant catalog
         run: node --test v19-mobile-test/src/core/variant-catalog-v21.test.js
+      - name: Test product editor variant selectors
+        run: node --test v19-mobile-test/src/core/product-editor-variants-v21.test.js
       - name: Test product variant inventory flows
         run: node --test v19-mobile-test/src/core/product-variants-v21.test.js
       - name: Test variant-aware return limits
