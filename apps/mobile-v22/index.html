@@ -1115,6 +1115,7 @@
       if(name!=='reports'&&purchaseReportsUnlocked)lockPurchaseReports();
       if(name==='purchase'&&privacyAuthorized){purchasePageUnlocked=true;purchasePricesVisible=true;syncPurchasePrivacyUI();}
       document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+      document.querySelectorAll('.nav-group[open]').forEach(group => group.removeAttribute('open'));
       document.getElementById('page-' + name).classList.add('active');
       document.querySelectorAll('.nav button').forEach(b => {
         b.classList.toggle('active', b.dataset.page === name);
