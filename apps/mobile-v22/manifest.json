@@ -1,0 +1,17 @@
+{
+  "name": "حساب من ۲۲ - محیط آزمایشی",
+  "short_name": "حساب من ۲۲",
+  "description": "نسخه آزمایشی مستقل رابط موبایل حساب من ۲۲",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f9fbfd",
+  "theme_color": "#173b4b",
+  "orientation": "portrait",
+  "lang": "fa",
+  "dir": "rtl",
+  "icons": [
+    {"src": "../../icon-192.png?v=5", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "../../icon-512.png?v=5", "sizes": "512x512", "type": "image/png", "purpose": "any"}
+  ]
+}
