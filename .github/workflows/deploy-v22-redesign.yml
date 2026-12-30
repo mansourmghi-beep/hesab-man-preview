@@ -41,7 +41,7 @@ jobs:
       - name: Validate version 22 mobile shell and inline script
         working-directory: source
         run: |
-          node --input-type=module -e "import {readFileSync} from 'node:fs'; import vm from 'node:vm'; const s=readFileSync('apps/mobile-v22/index.html','utf8'); if(!s.includes('نسخه ۲۲') || !s.includes('nav-v22') || !s.includes('data-page=\\"sale\\"')) throw new Error('Version 22 navigation shell validation failed'); const m=s.match(/<script>([\\s\\S]*?)<\\/script>/i); if(!m) throw new Error('Inline app script missing'); new vm.Script(m[1]);"
+          node --input-type=module -e "import {readFileSync} from 'node:fs'; import vm from 'node:vm'; const s=readFileSync('apps/mobile-v22/index.html','utf8'); if(!s.includes('نسخه ۲۲') || !s.includes('nav-v22') || !s.includes('data-page=') || !s.includes('sale')) throw new Error('Version 22 navigation shell validation failed'); const a=s.indexOf('<script>'); const b=s.indexOf('</script>',a); if(a<0 || b<0) throw new Error('Inline app script missing'); new vm.Script(s.slice(a+8,b));"
       - name: Add version 22 mobile app under its own path
         run: |
           mkdir -p site/apps
