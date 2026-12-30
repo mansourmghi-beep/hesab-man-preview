@@ -1,0 +1,61 @@
+name: Deploy Hesab Man 22 isolated mobile preview
+
+on:
+  push:
+    branches:
+      - hesab-man-22-redesign
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: hesab-man-preview-pages
+  cancel-in-progress: true
+
+jobs:
+  test-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout stable preview site
+        uses: actions/checkout@v4
+        with:
+          ref: hesab-man-21-v19-mobile-test
+          path: site
+      - name: Checkout version 22 redesign
+        uses: actions/checkout@v4
+        with:
+          ref: hesab-man-22-redesign
+          path: source
+      - name: Run focused shared-core regression tests
+        working-directory: source
+        run: |
+          node --test apps/shared/app-shell.test.js
+          node --check apps/shared/core-bridge.js
+          node --check apps/shared/invoice-service.js
+          node --check apps/shared/stock-service.js
+      - name: Validate version 22 mobile shell and inline script
+        working-directory: source
+        run: |
+          node --input-type=module -e "import {readFileSync} from 'node:fs'; import vm from 'node:vm'; const s=readFileSync('apps/mobile-v22/index.html','utf8'); if(!s.includes('نسخه ۲۲') || !s.includes('nav-v22') || !s.includes('data-page=\\"sale\\"')) throw new Error('Version 22 navigation shell validation failed'); const m=s.match(/<script>([\\s\\S]*?)<\\/script>/i); if(!m) throw new Error('Inline app script missing'); new vm.Script(m[1]);"
+      - name: Add version 22 mobile app under its own path
+        run: |
+          mkdir -p site/apps
+          rm -rf site/apps/mobile-v22
+          cp -R source/apps/mobile-v22 site/apps/mobile-v22
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+      - name: Upload isolated preview
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+          name: github-pages-v22-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Deploy version 22 preview
+        id: deployment
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-v22-${{ github.run_id }}-${{ github.run_attempt }}
