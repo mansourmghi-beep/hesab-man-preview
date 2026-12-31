@@ -1,0 +1,1 @@
+Preview build trigger. The deployed application source is fetched from mansourmghi-beep/hesab-man-v19@hesab-man-22-redesign.
