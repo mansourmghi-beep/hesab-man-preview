@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - hesab-man-22-redesign
+  workflow_dispatch:
 
 permissions:
   contents: read
