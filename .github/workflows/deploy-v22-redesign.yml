@@ -1,6 +1,7 @@
 name: Deploy Hesab Man 22 from canonical 21.8 source
 
 # Deployment source remains the canonical v22 branch in the main repository.
+# Trigger a fresh preview build after approved navigation icon polish in the canonical source.
 on:
   push:
     branches:
