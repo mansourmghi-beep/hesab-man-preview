@@ -1,4 +1,4 @@
-name: Deploy Hesab Man 22 isolated mobile preview
+name: Deploy Hesab Man 22 from canonical 21.8 source
 
 on:
   push:
@@ -26,27 +26,30 @@ jobs:
         with:
           ref: hesab-man-21-v19-mobile-test
           path: site
-      - name: Checkout version 22 redesign
+      - name: Checkout canonical version 22 source from main repository
         uses: actions/checkout@v4
         with:
+          repository: mansourmghi-beep/hesab-man-v19
           ref: hesab-man-22-redesign
           path: source
-      - name: Run focused shared-core regression tests
+      - name: Validate JavaScript source files
         working-directory: source
         run: |
-          node --test apps/shared/app-shell.test.js
-          node --check apps/shared/core-bridge.js
-          node --check apps/shared/invoice-service.js
-          node --check apps/shared/stock-service.js
-      - name: Validate version 22 mobile shell and inline script
+          find src/core vendor -type f -name '*.js' -print0 | while IFS= read -r -d '' file; do
+            node --check "$file"
+          done
+      - name: Validate version 22 root app and inline scripts
         working-directory: source
         run: |
-          node --input-type=module -e "import {readFileSync} from 'node:fs'; import vm from 'node:vm'; const s=readFileSync('apps/mobile-v22/index.html','utf8'); if(!s.includes('نسخه ۲۲') || !s.includes('nav-v22') || !s.includes('data-page=') || !s.includes('sale')) throw new Error('Version 22 navigation shell validation failed'); const a=s.indexOf('<script>'); const b=s.indexOf('</script>',a); if(a<0 || b<0) throw new Error('Inline app script missing'); new vm.Script(s.slice(a+8,b));"
-      - name: Add version 22 mobile app under its own path
+          node --input-type=module -e "import {readFileSync} from 'node:fs'; import vm from 'node:vm'; const s=readFileSync('index.html','utf8'); if(!s.includes('نسخه ۲۲') || !s.includes('nav-v22') || !s.includes('data-page=') || !s.includes('sale')) throw new Error('Version 22 navigation shell validation failed'); const scripts=[...s.matchAll(/<script(?![^>]*\\bsrc=)[^>]*>([\\s\\S]*?)<\\/script>/gi)]; if(!scripts.length) throw new Error('Inline app script missing'); for(const m of scripts) if(m[1].trim()) new vm.Script(m[1]);"
+      - name: Assemble isolated version 22 mobile preview
         run: |
-          mkdir -p site/apps
-          rm -rf site/apps/mobile-v22
-          cp -R source/apps/mobile-v22 site/apps/mobile-v22
+          mkdir -p site/apps/mobile-v22
+          cp source/index.html site/apps/mobile-v22/index.html
+          cp source/manifest.json site/apps/mobile-v22/manifest.json
+          cp source/apple-touch-icon.png source/icon-192.png site/apps/mobile-v22/
+          cp -R source/src site/apps/mobile-v22/src
+          cp -R source/vendor site/apps/mobile-v22/vendor
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
       - name: Upload isolated preview
