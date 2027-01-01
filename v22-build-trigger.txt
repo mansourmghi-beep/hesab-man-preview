@@ -1,5 +1,4 @@
 Preview deployment trigger for Hesab Man version 22.
 Canonical application source: mansourmghi-beep/hesab-man-v19@hesab-man-22-redesign
-Source commit at trigger time: d53d047782896f7d897cbe5dea08c28deeccd7b4
+Source commit at trigger time: c56f7313dc1b84299b13197a39f935f36a31ffd8
 This file only triggers the preview workflow; it does not change application code.
-Retry deployment after GitHub Pages deployment attempt failure.
