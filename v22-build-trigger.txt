@@ -1,1 +1,4 @@
-Preview build trigger. The deployed application source is fetched from mansourmghi-beep/hesab-man-v19@hesab-man-22-redesign.
+Preview deployment trigger for Hesab Man version 22.
+Canonical application source: mansourmghi-beep/hesab-man-v19@hesab-man-22-redesign
+Source commit at trigger time: 790e348b9dd9af14c983bcbc312d82a061e9cf66
+This file only triggers the preview workflow; it does not change application code.
